@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v3.8.1';
+const CACHE_NAME = 'dearest-chat-v4.0.0';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
@@ -24,6 +24,7 @@ const STATIC_ASSETS = [
   './cloud/dearest-colab-bridge.ipynb',
   './css/mac.css',
   './css/app.css',
+  './css/crack-mirror.css',
   './js/pixel-icons.js',
   './js/qr-sync.js',
   './js/crack-txt-parser.js',

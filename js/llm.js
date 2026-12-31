@@ -5,16 +5,25 @@
   const R = global.DearestRenderer;
   const S = global.DearestStorage;
 
-  // ==================== 1. 제공자 및 모델 프리셋 ====================
+  // ==================== 1. 제공자 및 모델 프리셋 (크랙 RP 도우미 v3.1.12 최신 라인업 1:1 동기화) ====================
   const BUILTIN_PROVIDERS = {
     gemini: {
       name: 'Google Gemini',
       keyPlaceholder: 'AIzaSy...',
       keyHelpUrl: 'https://aistudio.google.com/apikey',
-      badge: '무료 티어 지원',
+      badge: 'Gemini 4 · 무료 티어 지원',
+      sampleModel: 'gemini-4-neon',
       presets: [
-        ['gemini-2.5-flash', 'Gemini 2.5 Flash'],
+        ['gemini-4-neon', 'Gemini 4 Neon · 고밀도 서사·추론'],
+        ['gemini-4-carbon', 'Gemini 4 Carbon · 최상위 플래그십'],
+        ['gemini-helium', 'Gemini 4 Helium · 고속 고지능'],
+        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen · 균형 올라운더'],
+        ['gemini-3.8-flash', 'Gemini 3.8 Flash · 빠른 대화'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash'],
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite · 초경량'],
+        ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro · 탄탄한 전개'],
         ['gemini-2.5-pro', 'Gemini 2.5 Pro'],
+        ['gemini-2.5-flash', 'Gemini 2.5 Flash'],
         ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash-Lite'],
       ],
     },
@@ -22,22 +31,20 @@
       name: 'Anthropic Claude',
       keyPlaceholder: 'sk-ant-api03-...',
       keyHelpUrl: 'https://console.anthropic.com/settings/keys',
+      badge: 'Opus 5.6 · Sonnet 5.6',
+      sampleModel: 'claude-opus-5-6',
       presets: [
-        ['claude-opus-4-6', 'Claude Opus 4.6'],
-        ['claude-sonnet-4-6', 'Claude Sonnet 4.6'],
+        ['claude-opus-5-6', 'Claude Opus 5.6 · 살아 숨쉬는 캐릭터'],
+        ['claude-sonnet-5-6', 'Claude Sonnet 5.6 · 속도·필력 균형'],
+        ['claude-fable-5-2', 'Claude Fable 5.2 · 문학적 장편 서사'],
+        ['claude-opus-5-5', 'Claude Opus 5.5 · 하이퍼 서사'],
+        ['claude-sonnet-5-5', 'Claude Sonnet 5.5 · 맞춤형 스토리'],
+        ['claude-haiku-5-5', 'Claude Haiku 5.5 · 경량·고속'],
+        ['claude-opus-4-6', 'Claude Opus 4.6 · 섬세한 묘사'],
+        ['claude-sonnet-4-6', 'Claude Sonnet 4.6 · 다채로운 스토리'],
         ['claude-opus-4-5', 'Claude Opus 4.5'],
         ['claude-sonnet-4-5', 'Claude Sonnet 4.5'],
         ['claude-haiku-4-5', 'Claude Haiku 4.5'],
-      ],
-    },
-    deepseek: {
-      name: 'DeepSeek',
-      baseUrl: 'https://api.deepseek.com',
-      keyPlaceholder: 'sk-...',
-      keyHelpUrl: 'https://platform.deepseek.com/api_keys',
-      presets: [
-        ['deepseek-chat', 'DeepSeek V3'],
-        ['deepseek-reasoner', 'DeepSeek R1'],
       ],
     },
     openai: {
@@ -45,13 +52,53 @@
       baseUrl: 'https://api.openai.com/v1',
       keyPlaceholder: 'sk-proj-...',
       keyHelpUrl: 'https://platform.openai.com/api-keys',
+      badge: 'GPT-6.3 Astra · Sol',
+      sampleModel: 'gpt-6.3-astra',
       presets: [
+        ['gpt-6.3-astra', 'GPT-6.3 Astra · 최상위 추론·서사'],
+        ['gpt-6.2-sol', 'GPT-6.2 Sol · 주력 밸런스'],
+        ['gpt-6.1-terra', 'GPT-6.1 Terra · 빠른 호흡'],
+        ['gpt-6-luna', 'GPT-6 Luna · 초경량·초저가'],
         ['gpt-5', 'GPT-5'],
         ['gpt-5-mini', 'GPT-5 Mini'],
         ['gpt-4.1', 'GPT-4.1'],
         ['gpt-4.1-mini', 'GPT-4.1 Mini'],
         ['gpt-4o', 'GPT-4o'],
         ['gpt-4o-mini', 'GPT-4o Mini'],
+      ],
+    },
+    deepseek: {
+      name: 'DeepSeek',
+      baseUrl: 'https://api.deepseek.com',
+      keyPlaceholder: 'sk-...',
+      keyHelpUrl: 'https://platform.deepseek.com/api_keys',
+      badge: 'V4 Pro · 초저가',
+      sampleModel: 'deepseek-v4-pro',
+      presets: [
+        ['deepseek-v4-pro', 'DeepSeek V4 Pro · 고밀도 추론'],
+        ['deepseek-flash', 'DeepSeek V4.1 Flash · 고속·초저가'],
+        ['deepseek-chat', 'DeepSeek V3 (Chat)'],
+        ['deepseek-reasoner', 'DeepSeek R1 (Reasoner)'],
+      ],
+    },
+    openrouter: {
+      name: 'OpenRouter (통합)',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      keyPlaceholder: 'sk-or-v1-...',
+      keyHelpUrl: 'https://openrouter.ai/keys',
+      badge: '모든 모델 1키 통합',
+      sampleModel: 'google/gemini-4-neon',
+      presets: [
+        ['google/gemini-4-neon', 'OpenRouter · Gemini 4 Neon'],
+        ['google/gemini-4-carbon', 'OpenRouter · Gemini 4 Carbon'],
+        ['google/gemini-helium', 'OpenRouter · Gemini 4 Helium'],
+        ['anthropic/claude-opus-5.6', 'OpenRouter · Claude Opus 5.6'],
+        ['anthropic/claude-sonnet-5.6', 'OpenRouter · Claude Sonnet 5.6'],
+        ['openai/gpt-6.3-astra', 'OpenRouter · GPT-6.3 Astra'],
+        ['openai/gpt-6.2-sol', 'OpenRouter · GPT-6.2 Sol'],
+        ['deepseek/deepseek-v4-pro', 'OpenRouter · DeepSeek V4 Pro'],
+        ['deepseek/deepseek-v4.1-flash', 'OpenRouter · DeepSeek V4.1 Flash'],
+        ['x-ai/grok-4.7', 'OpenRouter · Grok 4.7'],
       ],
     },
     groq: {
@@ -71,6 +118,7 @@
       baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key',
+      badge: 'Qwen3 · Max · Plus',
       presets: [
         ['qwen-plus', 'Qwen-Plus'],
         ['qwen-max', 'Qwen-Max'],
@@ -208,12 +256,82 @@
     if (!spec) return 'generic';
     const id = String(spec.model || '').toLowerCase();
     const prov = String(spec.provKey || spec.kind || '').toLowerCase();
-    if (prov === 'colab' || prov === 'gemini' || /gemini|carbon|neon|hydrogen/.test(id)) return 'gemini';
-    if (prov === 'claude' || /claude/.test(id)) return 'claude';
+    if (prov === 'colab' || prov === 'gemini' || /gemini|carbon|neon|hydrogen|helium/.test(id)) return 'gemini';
+    if (prov === 'claude' || /claude|fable/.test(id)) return 'claude';
     if (prov === 'qwen' || /qwen|qwq|tongyi/.test(id)) return 'qwen';
     if (prov === 'deepseek' || /deepseek/.test(id)) return 'deepseek';
     if (prov === 'openai' || /(^|\/)(gpt-|o1|o3|o4|chatgpt)/.test(id)) return 'gpt';
     return 'generic';
+  }
+
+  function supportsThinkingLevel(specOrModelId) {
+    const raw = typeof specOrModelId === 'string'
+      ? (specOrModelId.includes(':') ? specOrModelId.slice(specOrModelId.indexOf(':') + 1) : specOrModelId)
+      : String(specOrModelId?.model || '');
+    return /^(?:google\/|anthropic\/|openai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-5|fable-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(raw);
+  }
+
+  async function fetchLiveProviderModels(provKey, apiKey) {
+    const key = String(apiKey || '').trim();
+    if (!key) throw new Error('먼저 API 키를 입력해 주세요.');
+    const meta = BUILTIN_PROVIDERS[provKey];
+    if (!meta) throw new Error('지원하지 않는 제공자입니다.');
+
+    if (provKey === 'gemini') {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(key)}`);
+      if (!res.ok) {
+        const ej = await res.json().catch(() => ({}));
+        throw new Error(ej?.error?.message || `Google 모델 목록 조회 실패 (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      const presetIds = new Set(meta.presets.map((p) => p[0]));
+      const out = [];
+      for (const m of data?.models || []) {
+        const methods = m?.supportedGenerationMethods || [];
+        if (!methods.includes('generateContent')) continue;
+        const id = String(m.name || '').replace(/^models\//, '').trim();
+        if (!id || /embedding|imagen|veo|aqa|tts|whisper|moderation/i.test(id)) continue;
+        if (presetIds.has(id)) continue;
+        const label = String(m.displayName || id).trim();
+        out.push([id, label.includes(id) ? label : `${label} (${id})`]);
+      }
+      return out;
+    }
+
+    if (provKey === 'claude') {
+      const res = await fetch('https://api.anthropic.com/v1/models?limit=100', {
+        headers: {
+          'x-api-key': key,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+        },
+      });
+      if (!res.ok) {
+        const ej = await res.json().catch(() => ({}));
+        throw new Error(ej?.error?.message || `Claude 모델 목록 조회 실패 (HTTP ${res.status})`);
+      }
+      const data = await res.json();
+      const presetIds = new Set(meta.presets.map((p) => p[0]));
+      return (data?.data || [])
+        .map((m) => [String(m.id || '').trim(), String(m.display_name || m.id || '').trim()])
+        .filter(([id]) => id && !presetIds.has(id));
+    }
+
+    const base = String(meta.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+    const res = await fetch(`${base}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok) {
+      const ej = await res.json().catch(() => ({}));
+      throw new Error(ej?.error?.message || `${meta.name} 모델 목록 조회 실패 (HTTP ${res.status})`);
+    }
+    const data = await res.json();
+    const presetIds = new Set(meta.presets.map((p) => p[0]));
+    return (data?.data || [])
+      .map((m) => String(m.id || '').trim())
+      .filter((id) => id && !presetIds.has(id) && !/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe/i.test(id))
+      .slice(0, 120)
+      .map((id) => [id, id]);
   }
 
   function listSelectableModels(prefs, secrets) {
@@ -758,6 +876,19 @@
       if (botTune) postGuardLines.push(R.applyMacros(botTune, ctx));
     }
 
+    // 문체 프리셋 오버라이드 (크랙 우측 패널 › 문체 변경)
+    const prosePreset = String(room?.proseStylePreset || prefs?.proseStylePreset || 'default');
+    const PROSE_STYLE_PRESETS = {
+      lyric: '[문체 변경 — 섬세한 서정]\n감정을 직접 명명하지 않고 시선이 머무는 시간, 호흡의 떨림, 손끝의 거리감과 공간의 공기로 내면을 서정적이고 밀도 있게 묘사하라.',
+      romance: '[문체 변경 — 로맨스 · 내면과 감정 중심]\n인물 사이의 미묘한 감정 기류, 시선 교환, 설렘과 텐션, 말 뒤에 숨긴 속내의 흔들림을 섬세하게 부각해 서술하라.',
+      hardboiled: '[문체 변경 — 하드보일드 · 속도감 있는 전개]\n장황한 수식과 감상적 해설을 덜어내고, 건조하고 간결한 동선·행동·날 선 대사 위주로 속도감 있게 전개하라.',
+      comic: '[문체 변경 — 코믹 · 가볍고 유쾌한 톤]\n무겁게 가라앉지 않도록 인물 특유의 재치 있는 티키타카와 경쾌한 리듬감, 능청스러운 상황 연출을 살려 서술하라.',
+      literary: '[문체 변경 — 문학적 · 감각적인 묘사]\n빛과 그림자, 계절의 냄새, 촉감과 청각 등 구체적인 감각 이미지와 정교한 한국어 문학 문장으로 장면을 빚어내라.',
+    };
+    if (!isCodeBlockShortcut && PROSE_STYLE_PRESETS[prosePreset]) {
+      postGuardLines.push(PROSE_STYLE_PRESETS[prosePreset]);
+    }
+
     if (story?.postHistoryPrompt?.trim()) {
       postGuardLines.push(R.applyMacros(story.postHistoryPrompt.trim(), ctx));
     }
@@ -820,26 +951,46 @@
     return Math.max(1, Math.round(cjk * 0.88 + other * 0.27));
   }
 
-  // [입력 1M토큰당 USD, 출력 1M토큰당 USD, 무료 여부]
+  // [입력 1M토큰당 USD, 출력 1M토큰당 USD, 무료 여부] — 크랙 RP 도우미 v3.1.12 공식 단가표 기준
   function lookupModelPricingPerM(spec) {
     const prov = String(spec?.provKey || spec?.kind || '').toLowerCase();
     const m = String(spec?.model || '').toLowerCase();
     if (prov === 'colab' || prov === 'groq' || m.endsWith(':free')) {
       return { inPerM: 0, outPerM: 0, isFree: true };
     }
-    if (prov === 'gemini' && /flash-lite|2\.5-flash(?!-pro)/i.test(m)) {
+    if (prov === 'gemini' && /2\.5-flash-lite|2\.5-flash(?!-pro)/i.test(m)) {
       return { inPerM: 0, outPerM: 0, isFree: true };
     }
+    // Gemini 4 & 3.x
+    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return { inPerM: 4.0, outPerM: 20.0, isFree: false };
+    if (/gemini-4-neon/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
+    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return { inPerM: 1.5, outPerM: 7.5, isFree: false };
+    if (/gemini-3\.[678]-flash/.test(m)) return { inPerM: 0.75, outPerM: 3.75, isFree: false };
+    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite/.test(m)) return { inPerM: 0.3, outPerM: 2.5, isFree: false };
+    if (/gemini-3\.1-pro/.test(m)) return { inPerM: 2.0, outPerM: 12.0, isFree: false };
+    // Claude 5.x & 4.x
+    if (/claude-fable-5/.test(m)) return { inPerM: 8.0, outPerM: 40.0, isFree: false };
+    if (/claude-opus-5/.test(m)) return { inPerM: 4.0, outPerM: 20.0, isFree: false };
+    if (/claude-sonnet-5/.test(m)) return { inPerM: 2.0, outPerM: 10.0, isFree: false };
+    if (/claude-haiku-5/.test(m)) return { inPerM: 0.1, outPerM: 0.5, isFree: false };
     if (/claude-opus-4-[56]|claude-opus-4\.[56]/.test(m)) return { inPerM: 5.0, outPerM: 25.0, isFree: false };
     if (/claude-opus/.test(m)) return { inPerM: 15.0, outPerM: 75.0, isFree: false };
     if (/claude-sonnet/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
     if (/claude-haiku/.test(m)) return { inPerM: 1.0, outPerM: 5.0, isFree: false };
+    // OpenAI GPT-6 & 5 & 4
+    if (/gpt-6\.3-astra/.test(m)) return { inPerM: 8.0, outPerM: 40.0, isFree: false };
+    if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return { inPerM: 2.0, outPerM: 10.0, isFree: false };
+    if (/gpt-6\.1-terra/.test(m)) return { inPerM: 1.0, outPerM: 5.0, isFree: false };
+    if (/gpt-6-luna/.test(m)) return { inPerM: 0.1, outPerM: 0.5, isFree: false };
     if (/gpt-5-mini/.test(m)) return { inPerM: 0.25, outPerM: 2.0, isFree: false };
     if (/gpt-5/.test(m)) return { inPerM: 1.25, outPerM: 10.0, isFree: false };
     if (/gpt-4\.1-mini/.test(m)) return { inPerM: 0.4, outPerM: 1.6, isFree: false };
     if (/gpt-4\.1/.test(m)) return { inPerM: 2.0, outPerM: 8.0, isFree: false };
     if (/gpt-4o-mini/.test(m)) return { inPerM: 0.15, outPerM: 0.6, isFree: false };
     if (/gpt-4o/.test(m)) return { inPerM: 2.5, outPerM: 10.0, isFree: false };
+    // DeepSeek V4 & V3/R1
+    if (/deepseek-v4-pro/.test(m)) return { inPerM: 0.66, outPerM: 1.98, isFree: false };
+    if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return { inPerM: 0.15, outPerM: 0.6, isFree: false };
     if (/deepseek-reasoner|deepseek-r1/.test(m)) return { inPerM: 0.55, outPerM: 2.19, isFree: false };
     if (/deepseek/.test(m)) return { inPerM: 0.27, outPerM: 1.1, isFree: false };
     if (/gemini.*pro/.test(m)) return { inPerM: 1.25, outPerM: 10.0, isFree: false };
@@ -847,6 +998,7 @@
     if (/qwen-max/.test(m)) return { inPerM: 1.6, outPerM: 6.4, isFree: false };
     if (/qwen-turbo/.test(m)) return { inPerM: 0.05, outPerM: 0.2, isFree: false };
     if (/qwen/.test(m)) return { inPerM: 0.4, outPerM: 1.2, isFree: false };
+    if (/grok-4/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
     return { inPerM: 0, outPerM: 0, isFree: !spec?.apiKey };
   }
 
@@ -1065,20 +1217,25 @@
   }
 
   async function streamLlmCall(spec, payload, prefs = {}, onChunk = null, signal = null) {
-    const maxTokens = Math.max(512, Number(prefs.maxTokens) || 4096);
+    const isProbe = Boolean(prefs._isConnectionTest);
+    const baseMaxTokens = Math.max(512, Number(prefs.maxTokens) || 4096);
+    const rawThinkPick = String(prefs.thinkLevel || 'low').toLowerCase();
+    const thinkLevel = isProbe ? 'low' : ['low', 'medium', 'high'].includes(rawThinkPick) ? rawThinkPick : 'low';
+    const thinkRoom = isProbe ? 0 : thinkLevel === 'high' ? 24576 : thinkLevel === 'medium' ? 8192 : 0;
     const temperature = Number.isFinite(Number(prefs.temperature)) ? Number(prefs.temperature) : 0.85;
     const sendTemp = prefs.sendTemperature !== false;
     const turns = normalizeAlternatingTurns(payload.messages);
 
-    // 1) Anthropic Claude — 리수AI(RisuAI)식 3단 automaticCachePoint + claude1HourCaching(5m/1h 선택) 완벽 이식!
-    // ① Breakpoint 1: 100% 불변 정적 system
-    // ② Breakpoint 2: 대화 히스토리 내 4왕복(8메시지) 단위 고정 마일스톤 앵커
-    // ③ Breakpoint 3: 직전 완료된 assistant 턴 (이전 대화 100% 0.1x 캐시 읽기 + 직전 1턴 증분만 캐시 기록!)
+    // 1) Anthropic Claude — Claude 5 (output_config.effort + 추론 토큰 여유분) & RisuAI 3단 캐싱 완벽 지원!
     if (spec.kind === 'claude') {
+      const isClaude5 = /^claude-(?:(?:opus|sonnet|haiku)-5|fable-5)/i.test(spec.model);
+      const effectiveClaudeMaxTokens = isClaude5
+        ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + thinkRoom)
+        : baseMaxTokens;
       const want1h = prefs?.claudeCacheTtl === '1h';
       const makeCacheCtrl = (use1h) => (use1h ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' });
 
-      const buildClaudePayload = (usePromptCache, use1h) => {
+      const buildClaudePayload = (usePromptCache, use1h, withPrefill) => {
         const msgs = turns.map((m) => ({ role: m.role, content: m.content }));
         if (usePromptCache) {
           const cacheCtrl = makeCacheCtrl(use1h);
@@ -1102,7 +1259,7 @@
           if (last && last.role === 'user' && typeof last.content === 'string') last.content += `\n\n${payload.bottomForce}`;
           else msgs.push({ role: 'user', content: payload.bottomForce });
         }
-        if (payload.prefill) msgs.push({ role: 'assistant', content: payload.prefill });
+        if (withPrefill && payload.prefill) msgs.push({ role: 'assistant', content: payload.prefill });
 
         const staticSys = payload.systemStatic || payload.systemTop || '';
         const sysField =
@@ -1112,16 +1269,17 @@
         return { sysField, msgs };
       };
 
-      const callClaude = async (withTemp, usePromptCache = true, use1h = want1h) => {
-        const { sysField, msgs } = buildClaudePayload(usePromptCache, use1h);
+      const callClaude = async ({ withTemp, withEffort, withPrefill, usePromptCache, use1h }) => {
+        const { sysField, msgs } = buildClaudePayload(usePromptCache, use1h, withPrefill);
         const body = {
           model: spec.model,
-          max_tokens: maxTokens,
+          max_tokens: effectiveClaudeMaxTokens,
           stream: true,
           system: sysField,
           messages: msgs,
         };
         if (withTemp) body.temperature = temperature;
+        if (withEffort) body.output_config = { effort: thinkLevel };
 
         const claudeHeaders = {
           'x-api-key': spec.apiKey,
@@ -1169,9 +1327,9 @@
             } catch (_) {}
             return '';
           },
-          payload.prefill ? (acc) => onChunk && onChunk(payload.prefill + acc) : onChunk
+          withPrefill && payload.prefill ? (acc) => onChunk && onChunk(payload.prefill + acc) : onChunk
         );
-        const finalOut = payload.prefill ? payload.prefill + text : text;
+        const finalOut = withPrefill && payload.prefill ? payload.prefill + text : text;
         streamLlmCall.lastUsage = computeCallUsageSummary({
           spec,
           payload,
@@ -1186,19 +1344,44 @@
         return finalOut;
       };
 
-      try {
-        return await callClaude(sendTemp, true, want1h);
-      } catch (e) {
-        if (want1h && e.status === 400 && /ttl|beta|cache_control/i.test(e.message)) {
-          return callClaude(sendTemp, true, false);
+      let opt = {
+        withTemp: Boolean(sendTemp && !isClaude5),
+        withEffort: isClaude5,
+        withPrefill: Boolean(payload.prefill && !isClaude5),
+        usePromptCache: !isProbe,
+        use1h: want1h && !isProbe,
+      };
+      for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+          return await callClaude(opt);
+        } catch (e) {
+          if (e.status === 400 && opt.use1h && /ttl|beta|cache_control/i.test(e.message)) {
+            opt = { ...opt, use1h: false };
+            continue;
+          }
+          if (e.status === 400 && opt.usePromptCache && /cache_control/i.test(e.message)) {
+            opt = { ...opt, usePromptCache: false, use1h: false };
+            continue;
+          }
+          if (e.status === 400 && opt.withEffort && /output_config|effort/i.test(e.message)) {
+            opt = { ...opt, withEffort: false };
+            continue;
+          }
+          if (e.status === 400 && opt.withTemp && /temperature/i.test(e.message)) {
+            opt = { ...opt, withTemp: false };
+            continue;
+          }
+          if (e.status === 400 && opt.withPrefill && /prefill|assistant|trailing/i.test(e.message)) {
+            opt = { ...opt, withPrefill: false };
+            continue;
+          }
+          throw e;
         }
-        if (e.status === 400 && /cache_control/i.test(e.message)) return callClaude(sendTemp, false, false);
-        if (sendTemp && e.status === 400 && /temperature/i.test(e.message)) return callClaude(false, true, want1h);
-        throw e;
       }
+      return callClaude(opt);
     }
 
-    // 2) Google Gemini
+    // 2) Google Gemini (Gemini 4 Neon · Carbon · Helium · Hydrogen · 3.8 Flash · 3.1 Pro thinkingConfig 완벽 대응!)
     if (spec.kind === 'gemini') {
       const contents = turns.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -1220,83 +1403,113 @@
         spec.model
       )}:streamGenerateContent?alt=sse`;
 
-      const generationConfig = { maxOutputTokens: maxTokens };
-      if (sendTemp) generationConfig.temperature = temperature;
+      const isGemThinkModel = /^gemini-(?:4|helium|3\.8|3\.6|3\.1)/i.test(spec.model);
+      const sendGemini = async (useThink, includeTemp = sendTemp) => {
+        const effectiveGemMaxTokens = (useThink || isGemThinkModel)
+          ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + (useThink ? thinkRoom : 0))
+          : baseMaxTokens;
+        const generationConfig = { maxOutputTokens: effectiveGemMaxTokens };
+        if (includeTemp) generationConfig.temperature = temperature;
+        if (useThink) generationConfig.thinkingConfig = { thinkingLevel };
 
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'x-goog-api-key': spec.apiKey,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: payload.systemTop }] },
-          contents,
-          generationConfig,
-          safetySettings,
-        }),
-        signal,
-      });
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson?.error?.message || `Gemini API 오류 (HTTP ${res.status})`);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'x-goog-api-key': spec.apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: payload.systemTop }] },
+            contents,
+            generationConfig,
+            safetySettings,
+          }),
+          signal,
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          const err = new Error(errJson?.error?.message || `Gemini API 오류 (HTTP ${res.status})`);
+          err.status = res.status;
+          throw err;
+        }
+        let gemInTok = 0;
+        let gemCachedTok = 0;
+        let gemOutTok = 0;
+        const gemOutText = await readSseStream(
+          res,
+          (line) => {
+            const t = line.trim();
+            if (!t.startsWith('data:')) return '';
+            const data = t.slice(5).trim();
+            if (!data || data === '[DONE]') return '';
+            try {
+              const j = JSON.parse(data);
+              if (j?.usageMetadata) {
+                gemInTok = Number(j.usageMetadata.promptTokenCount) || gemInTok;
+                gemCachedTok = Number(j.usageMetadata.cachedContentTokenCount) || gemCachedTok;
+                gemOutTok =
+                  (Number(j.usageMetadata.candidatesTokenCount) || 0) +
+                    (Number(j.usageMetadata.thoughtsTokenCount) || 0) || gemOutTok;
+              }
+              const parts = j?.candidates?.[0]?.content?.parts || [];
+              return parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
+            } catch (_) {}
+            return '';
+          },
+          onChunk
+        );
+        streamLlmCall.lastUsage = computeCallUsageSummary({
+          spec,
+          payload,
+          outputText: gemOutText,
+          rawInTok: Math.max(0, gemInTok - gemCachedTok),
+          cachedReadTok: gemCachedTok,
+          cacheDiscountRatio: 0.25,
+          rawOutTok: gemOutTok,
+          usdToKrw: prefs?.usdToKrw,
+        });
+        return gemOutText;
+      };
+
+      try {
+        return await sendGemini(isGemThinkModel, sendTemp);
+      } catch (e) {
+        if (isGemThinkModel && e.status === 400 && /thinking|unknown name|invalid json payload/i.test(e.message)) {
+          return sendGemini(false, sendTemp);
+        }
+        if (sendTemp && e.status === 400 && /temperature/i.test(e.message)) {
+          return sendGemini(false, false);
+        }
+        throw e;
       }
-      let gemInTok = 0;
-      let gemCachedTok = 0;
-      let gemOutTok = 0;
-      const gemOutText = await readSseStream(
-        res,
-        (line) => {
-          const t = line.trim();
-          if (!t.startsWith('data:')) return '';
-          const data = t.slice(5).trim();
-          if (!data || data === '[DONE]') return '';
-          try {
-            const j = JSON.parse(data);
-            if (j?.usageMetadata) {
-              gemInTok = Number(j.usageMetadata.promptTokenCount) || gemInTok;
-              gemCachedTok = Number(j.usageMetadata.cachedContentTokenCount) || gemCachedTok;
-              gemOutTok =
-                (Number(j.usageMetadata.candidatesTokenCount) || 0) +
-                  (Number(j.usageMetadata.thoughtsTokenCount) || 0) || gemOutTok;
-            }
-            const parts = j?.candidates?.[0]?.content?.parts || [];
-            return parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
-          } catch (_) {}
-          return '';
-        },
-        onChunk
-      );
-      streamLlmCall.lastUsage = computeCallUsageSummary({
-        spec,
-        payload,
-        outputText: gemOutText,
-        rawInTok: Math.max(0, gemInTok - gemCachedTok),
-        cachedReadTok: gemCachedTok,
-        cacheDiscountRatio: 0.25,
-        rawOutTok: gemOutTok,
-        usdToKrw: prefs?.usdToKrw,
-      });
-      return gemOutText;
     }
 
-    // 3) OpenAI 호환 (Groq · DeepSeek · OpenAI · Qwen · 커스텀 API — 프리픽스 캐싱 지원)
+    // 3) OpenAI 호환 (OpenAI GPT-6.3/6.2/5 · DeepSeek V4/V3/R1 · OpenRouter · Groq · Qwen · 커스텀 API)
     const cleanBase = String(spec.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const endpoint = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+
+    const isOaReasoning = /^(?:openai\/)?(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(String(spec.model || ''));
+    const effectiveOaMaxTokens = isOaReasoning
+      ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + thinkRoom)
+      : baseMaxTokens;
+    const useOaPrefill = Boolean(payload.prefill && !isOaReasoning);
 
     const buildOaMessages = () => {
       const plain = [{ role: 'system', content: payload.systemTop }, ...turns];
       if (payload.bottomForce) plain.push({ role: 'system', content: payload.bottomForce });
-      if (payload.prefill) plain.push({ role: 'assistant', content: payload.prefill });
+      if (useOaPrefill) plain.push({ role: 'assistant', content: payload.prefill });
       return plain;
     };
 
     const headers = { 'Content-Type': 'application/json' };
     if (spec.apiKey) headers.Authorization = `Bearer ${spec.apiKey}`;
+    if (/openrouter\.ai/i.test(endpoint)) {
+      headers['HTTP-Referer'] = 'https://dear-my-mrs.github.io/dearest-chat/';
+      headers['X-Title'] = 'Dearest Chat';
+    }
 
-    const isOpenAiReasoningOrGpt5 =
-      /api\.openai\.com/i.test(endpoint) && /^(gpt-5|o1|o3|o4)/i.test(String(spec.model || ''));
-    const isNoTempModel = isOpenAiReasoningOrGpt5 || /reasoner|\br1\b|\bo1\b|\bo3\b|\bo4\b|\bqwq\b/i.test(spec.model);
+    const isNoTempModel = isOaReasoning || /reasoner|\br1\b|\bo1\b|\bo3\b|\bo4\b|\bqwq\b/i.test(spec.model);
+    const dsNonReasoner = spec.provKey === 'deepseek' && !/reasoner|r1/i.test(spec.model);
 
     const stripThinkStream = (rawText, isFinal = false) => {
       let cleaned = String(rawText || '').replace(/<think>[\s\S]*?<\/think>\s*/gi, '');
@@ -1307,18 +1520,25 @@
       return cleaned;
     };
 
-    const runOpenAiCompat = async (useMaxCompletionTok, includeTemp, withUsageOpt = true) => {
+    let tokenKey = (/api\.openai\.com/i.test(endpoint) && isOaReasoning) ? 'max_completion_tokens' : 'max_tokens';
+    let useOaEffort = isOaReasoning;
+    let allowOaTemp = sendTemp && !isNoTempModel;
+    let withUsageOpt = spec.provKey !== 'colab';
+    let curDsThinkOff = dsNonReasoner && thinkLevel === 'low';
+
+    const runOpenAiCompat = async () => {
       const body = {
         model: spec.model,
+        [tokenKey]: effectiveOaMaxTokens,
         stream: true,
         messages: buildOaMessages(),
       };
-      if (withUsageOpt && spec.provKey !== 'colab') {
+      if (withUsageOpt) {
         body.stream_options = { include_usage: true };
       }
-      if (useMaxCompletionTok) body.max_completion_tokens = maxTokens;
-      else body.max_tokens = maxTokens;
-      if (includeTemp) body.temperature = temperature;
+      if (useOaEffort) body.reasoning_effort = thinkLevel;
+      if (allowOaTemp) body.temperature = temperature;
+      if (curDsThinkOff) body.thinking = { type: 'disabled' };
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -1363,11 +1583,11 @@
         },
         (acc) => {
           if (!onChunk) return;
-          const visible = stripThinkStream(payload.prefill ? payload.prefill + acc : acc, false);
+          const visible = stripThinkStream(useOaPrefill ? payload.prefill + acc : acc, false);
           onChunk(visible);
         }
       );
-      const finalOut = stripThinkStream(payload.prefill ? payload.prefill + rawOut : rawOut, true);
+      const finalOut = stripThinkStream(useOaPrefill ? payload.prefill + rawOut : rawOut, true);
       const isDeepSeek = /deepseek/i.test(String(spec.model || ''));
       const discountRatio = isDeepSeek ? 0.1 : 0.5;
       streamLlmCall.lastUsage = computeCallUsageSummary({
@@ -1384,20 +1604,34 @@
       return finalOut;
     };
 
-    try {
-      return await runOpenAiCompat(isOpenAiReasoningOrGpt5, sendTemp && !isNoTempModel, true);
-    } catch (e) {
-      if (e.status === 400 && /stream_options|include_usage/i.test(e.message)) {
-        return runOpenAiCompat(isOpenAiReasoningOrGpt5, sendTemp && !isNoTempModel, false);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        return await runOpenAiCompat();
+      } catch (e) {
+        if (curDsThinkOff && e.status === 400 && /thinking/i.test(e.message)) {
+          curDsThinkOff = false;
+          continue;
+        }
+        if (withUsageOpt && e.status === 400 && /stream_options|include_usage/i.test(e.message)) {
+          withUsageOpt = false;
+          continue;
+        }
+        if (tokenKey === 'max_tokens' && e.status === 400 && /max_completion_tokens|max_tokens/i.test(e.message)) {
+          tokenKey = 'max_completion_tokens';
+          continue;
+        }
+        if (useOaEffort && e.status === 400 && /reasoning_effort|reasoning/i.test(e.message)) {
+          useOaEffort = false;
+          continue;
+        }
+        if (allowOaTemp && e.status === 400 && /temperature/i.test(e.message)) {
+          allowOaTemp = false;
+          continue;
+        }
+        throw e;
       }
-      if (e.status === 400 && /max_completion_tokens/i.test(e.message)) {
-        return runOpenAiCompat(true, false, false);
-      }
-      if (e.status === 400 && /temperature/i.test(e.message)) {
-        return runOpenAiCompat(isOpenAiReasoningOrGpt5, false, false);
-      }
-      throw e;
     }
+    return runOpenAiCompat();
   }
 
   global.DearestLlm = {
@@ -1406,6 +1640,8 @@
     DEAREST_COMMON_SYSTEM_BLOCKS,
     MODEL_TUNING_PROFILES,
     detectModelFamily,
+    supportsThinkingLevel,
+    fetchLiveProviderModels,
     listSelectableModels,
     resolveModelSpec,
     detectShortcutCommand,

@@ -65,12 +65,24 @@
   const CHAT_VIEW_MODES = {
     crack_light: { key: 'crack_light', label: '라이트', short: '라이트' },
     crack_dark: { key: 'crack_dark', label: '다크', short: '다크' },
-    pastel_theme: { key: 'pastel_theme', label: '테마', short: '테마' },
+    pastel_theme: { key: 'pastel_theme', label: '홈피', short: '홈피' },
   };
 
+  const PROSE_STYLE_CHOICES = [
+    { key: 'default', label: '기본', desc: '제작자 의도대로 · 작품 본연의 문체 유지', sample: '*창밖의 빗소리가 잦아들 무렵, 그가 잔을 내려놓으며 천천히 시선을 들었다.*\n\n— **인물**\n"생각보다 일찍 왔네."' },
+    { key: 'lyric', label: '섬세한 서정', desc: '시선·호흡·거리감으로 감정을 길어 올리는 서정 묘사', sample: '*찻잔 끝에서 피어오르던 김이 두 사람 사이의 짧은 침묵 위로 흩어졌고, 먼저 눈을 피하지 못하는 쪽의 숨결만이 미세하게 흔들렸다.*' },
+    { key: 'romance', label: '로맨스', desc: '내면과 감정 중심 · 미묘한 텐션과 설렘 부각', sample: '*스치듯 닿은 손등의 온기가 채 가시기도 전에, 짐짓 아무렇지 않은 척 고개를 돌린 그의 귓바퀴가 붉게 물들어 있었다.*' },
+    { key: 'hardboiled', label: '하드보일드', desc: '속도감 있는 전개 · 간결한 동선과 날 선 대사', sample: '*문이 닫혔다. 구둣발 소리가 세 걸음 만에 책상 앞에 멈춰 섰다.*\n\n— **인물**\n"용건만 말해. 시간 없으니까."' },
+    { key: 'comic', label: '코믹', desc: '가볍고 유쾌한 톤 · 재치 있는 티키타카', sample: '*그는 기가 막힌다는 듯 헛웃음을 터뜨리더니, 보란 듯이 팔짱을 끼고 턱을 치켜들었다.*\n\n— **인물**\n"아니, 양심이 있으면 방금 그 말은 취소해야지?"' },
+    { key: 'literary', label: '문학적', desc: '감각적인 묘사 · 빛·공기·질감 중심의 정교한 문장', sample: '*오후 네 시의 비스듬한 햇살이 먼지 낀 유리창을 통과해 마룻바닥 위에 길고 창백한 사각형의 그늘을 드리우고 있었다.*' },
+  ];
+
   const DEFAULT_PREFS = {
+    shellMode: 'crack', // crack(100% 크랙 미러링 전체 셸) | home(쿠로미·산리오 파스텔 픽셀 홈피버전)
     theme: 'kuromi', // kuromi | mymelody | cinnamoroll | keroppi | dark
-    chatViewMode: 'crack_light', // crack_light(흰색 깔끔 크랙) | crack_dark(검정 깔끔 크랙) | pastel_theme(서재 테마 유지)
+    chatViewMode: 'crack_light', // crack_light(크랙 라이트 풀 셸) | crack_dark(크랙 다크 풀 셸) | pastel_theme(홈피버전)
+    _lastCrackTheme: 'crack_light',
+    crackChatUi: 'novel', // novel(크랙 스토리 소설형 UI 기본) | bubble(크랙 채팅형 말풍선 UI)
     paper: 'default', // default | cream | sepia | oled
     renderMode: 'auto', // auto | pure | novel
     userBubbleStyle: 'bubble', // bubble | novel
@@ -84,6 +96,8 @@
     sidebarCollapsed: false,
     winMaximized: false,
     showSituationImages: true,
+    userNoteExpanded: false,
+    proseStylePreset: 'default',
     roomFolders: [
       { id: 'fld_story', name: '서사' },
       { id: 'fld_fav', name: '애정작' },
@@ -91,14 +105,15 @@
     ],
     userShortcuts: [],
 
-    activeModel: 'gemini:gemini-2.5-flash',
+    activeModel: 'gemini:gemini-4-neon',
+    thinkLevel: 'medium', // low(빠름) | medium(보통) | high(깊게)
     commonRules: { ...L.DEFAULT_COMMON_RULES_CFG },
     tuningMode: 'auto',
     tuningOverrides: {},
     replyLengthMode: 'dearest_1500', // dearest_1500(1,500~2,000자 기본!) | mid_1200(1,150~1,500자) | compact(750~1,100자) | long(2,100~2,700자) | free
     claudeCacheTtl: '5m', // 5m(기본 1.25x 쓰기) | 1h(리수식 claude1HourCaching 1시간 유지)
     contextMessages: 20, // 리수식 계단식 청크 슬라이딩(20기본 + 12단위 블록 컷)으로 6~16턴 연속 100% 히스토리 캐시 적중!
-    maxTokens: 3200,
+    maxTokens: 4096,
     temperature: 0.85,
     sendTemperature: true,
     extraModels: {},
@@ -112,7 +127,7 @@
 
     rpAutoEveryTurns: 0,
     rpSummarizerModel: 'same', // same | <provider:model>
-    rpFallbackApiModel: 'gemini:gemini-2.5-flash',
+    rpFallbackApiModel: 'gemini:gemini-3.8-flash',
     colabBridgeUrl: '',
     oocChips: RP.DEFAULT_OOC_CHIPS,
 
@@ -121,7 +136,7 @@
     painterStyleTags: 'masterpiece, very aesthetic, cinematic lighting',
     painterCharTags: '',
 
-    weatherEffect: 'auto',
+    weatherEffect: 'off',
     ambientSound: 'off',
     ambientVolume: 0.25,
     customBgmUrl: '',
@@ -293,10 +308,43 @@
     applyChatViewMode();
   }
 
+  function isCrackShell() {
+    return state.prefs?.chatViewMode !== 'pastel_theme';
+  }
+
   function applyChatViewMode() {
     const raw = state.prefs?.chatViewMode;
     const mode = CHAT_VIEW_MODES[raw] ? raw : 'crack_light';
     state.prefs.chatViewMode = mode;
+
+    const root = document.documentElement;
+    const isCrack = mode === 'crack_light' || mode === 'crack_dark';
+    const crTheme = mode === 'crack_dark' ? 'dark' : 'light';
+    if (isCrack) {
+      state.prefs.shellMode = 'crack';
+      state.prefs._lastCrackTheme = mode;
+      root.setAttribute('data-shell', 'crack');
+      root.setAttribute('data-crack-theme', crTheme);
+      root.setAttribute('data-crack-chat-ui', state.prefs.crackChatUi === 'bubble' ? 'bubble' : 'novel');
+      const tcMeta = $('themeColorMeta');
+      if (tcMeta) tcMeta.setAttribute('content', crTheme === 'dark' ? '#141413' : '#ffffff');
+      try {
+        localStorage.setItem('dearest_shell_mode_v1', 'crack');
+        localStorage.setItem('dearest_crack_theme_v1', crTheme);
+      } catch (_) {}
+    } else {
+      state.prefs.shellMode = 'home';
+      root.setAttribute('data-shell', 'home');
+      try {
+        localStorage.setItem('dearest_shell_mode_v1', 'home');
+      } catch (_) {}
+    }
+
+    const toggleLbl = $('lblCrackThemeToggle');
+    if (toggleLbl) {
+      toggleLbl.textContent = crTheme === 'dark' ? '다크 모드' : '라이트 모드';
+    }
+
     const chatPane = $('viewChatRoom');
     if (chatPane) chatPane.setAttribute('data-chat-mode', mode);
     const lbl = $('lblChatModeBtn');
@@ -388,13 +436,10 @@
 
   function autoPickAvailableModelIfNeeded() {
     const keys = state.secrets?.keys || {};
-    if (state.prefs?.extraModels?.openrouter) {
-      delete state.prefs.extraModels.openrouter;
+    if (/^colab:/i.test(String(state.prefs.activeModel || ''))) {
+      state.prefs.activeModel = 'gemini:gemini-4-neon';
     }
-    if (/^(?:colab|openrouter):/i.test(String(state.prefs.activeModel || ''))) {
-      state.prefs.activeModel = 'gemini:gemini-2.5-flash';
-    }
-    if (/colab|openrouter|_web$/i.test(String(state.prefs.rpSummarizerModel || ''))) {
+    if (/colab|_web$/i.test(String(state.prefs.rpSummarizerModel || ''))) {
       state.prefs.rpSummarizerModel = 'same';
     }
     const curProv = String(state.prefs.activeModel || '').split(':')[0];
@@ -465,12 +510,23 @@
     }
 
     // 첫 세팅 알림 바 (AI 키가 하나도 없을 때만 노출, 있으면 완전 숨김!)
+    const hasKeyNow = hasAnyLlmKey();
     const slimBanner = $('slimSetupBanner');
     if (slimBanner) {
-      slimBanner.hidden = hasAnyLlmKey();
+      slimBanner.hidden = hasKeyNow;
+    }
+    const crApiDot = $('crackGnbApiDot');
+    if (crApiDot) {
+      crApiDot.className = hasKeyNow ? 'dot ok' : 'dot warn';
     }
 
-    // 내 서재: 위쪽 [보관함] + 아래쪽 [최근 대화] 세로 동시 표시 (탭 분리 제거!)
+    const inCrack = isCrackShell();
+    const crSideMode = state.crSideMode || 'all';
+    document.querySelectorAll('[data-cr-sidetab]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.crSidetab === crSideMode);
+    });
+
+    // 내 서재 / 크랙 좌측 사이드바: 위쪽 [보관함] + 아래쪽 [채팅 목록]
     const folders = Array.isArray(state.prefs.roomFolders) ? state.prefs.roomFolders : [];
     const folderWrap = $('sideFoldersSection');
     const episodesWrap = $('sideEpisodesSection');
@@ -478,12 +534,17 @@
     const resetBtn = $('btnResetFolderFilter');
 
     if (folderWrap) folderWrap.hidden = false;
-    if (episodesWrap) episodesWrap.hidden = false;
+    if (episodesWrap) episodesWrap.hidden = Boolean(inCrack && crSideMode === 'folders' && !state.activeFolderId);
     if (resetBtn) resetBtn.hidden = !state.activeFolderId;
+
+    const folderHeadSpan = document.querySelector('#sideFoldersSection .side-sec-head > span:first-child');
+    if (folderHeadSpan) {
+      folderHeadSpan.textContent = inCrack ? '보관함' : '♥ 보관함';
+    }
 
     if (folderListEl) {
       if (!folders.length) {
-        folderListEl.innerHTML = `<div class="sub small" style="padding:8px 6px;text-align:center"><b>[+ 새 보관함]</b>으로 원하는 폴더를 만들어 보세요.</div>`;
+        folderListEl.innerHTML = `<div class="sub small" style="padding:8px 6px;text-align:center"><b>[+ 보관함 만들기]</b>로 폴더를 만들어 보세요.</div>`;
       } else {
         folderListEl.innerHTML = folders
           .map((fld) => {
@@ -501,13 +562,15 @@
                         : `<span style="background:var(--fill)"></span>`
                     )
                     .join('')}</div>`
+                : covers.length === 1
+                ? `<div class="folder-collage" style="display:block"><span style="display:block;width:100%;height:100%;background-image:url('${esc(covers[0])}');background-size:cover;background-position:center"></span></div>`
                 : `<div class="folder-collage single-ico"><img src="${pxIcon('px_folder.png')}" alt="" width="18" height="18" class="px-img"></div>`;
             return `
               <div class="folder-row ${state.activeFolderId === fld.id ? 'on' : ''}" data-pick-folder="${esc(fld.id)}">
                 ${collageHtml}
                 <div class="folder-meta">
                   <div class="folder-name">${esc(fld.name)}</div>
-                  <div class="folder-cnt">대화 ${inFld.length}개</div>
+                  <div class="folder-cnt">${inCrack ? `${inFld.length}개` : `대화 ${inFld.length}개`}</div>
                 </div>
                 <button type="button" class="room-more-btn" style="opacity:1" data-folder-menu="${esc(fld.id)}" title="보관함 메뉴">⋯</button>
               </div>`;
@@ -531,7 +594,9 @@
 
     const lblEl = $('sideChatListLabel');
     if (lblEl) {
-      lblEl.innerHTML = `♥ 최근 대화 (<span id="cntChats">${filteredSideRooms.length}</span>)`;
+      lblEl.innerHTML = inCrack
+        ? `채팅 목록 (<span id="cntChats">${filteredSideRooms.length}</span>)`
+        : `♥ 최근 대화 (<span id="cntChats">${filteredSideRooms.length}</span>)`;
     }
 
     const listEl = $('sideRoomList');
@@ -587,6 +652,9 @@
 
     document.querySelectorAll('.desk-ico-btn[data-nav]').forEach((b) => {
       b.classList.toggle('on', b.dataset.nav === nav);
+    });
+    document.querySelectorAll('[data-crack-nav]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.crackNav === nav);
     });
     document.querySelectorAll('[data-task-nav]').forEach((b) => {
       b.classList.toggle('on', b.dataset.taskNav === nav);
@@ -1122,8 +1190,14 @@
         paint();
       });
       $('btnJumpPersonasFromModal')?.addEventListener('click', () => {
-        closeModal();
-        switchNav('personas');
+        if (isCrackShell()) {
+          openCrackPersonaModal(null, () => {
+            openStoryStartModal(story.id);
+          });
+        } else {
+          closeModal();
+          switchNav('personas');
+        }
       });
       $('btnDetailMoreMenu')?.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1636,7 +1710,29 @@
               <span>시작 상황 (AI에게만 전달되는 첫 배경 설정)</span>
               <span class="char-counter" id="bSitLen">${(cur.situation || '').length.toLocaleString()}자</span>
             </div>
-            <textarea class="inp" id="bStartSit" rows="6">${esc(cur.situation)}</textarea>
+            <textarea class="inp" id="bStartSit" rows="5">${esc(cur.situation)}</textarea>
+          </div>
+          <div class="field-block">
+            <div class="field-head">
+              <span>플레이 가이드 (유저에게 안내할 팁 · 선택)</span>
+              <span class="char-counter" id="bGuideLen">${(cur.playGuide || '').length.toLocaleString()}자</span>
+            </div>
+            <textarea class="inp" id="bStartGuide" rows="3" placeholder="우측 채팅방 설정 › 플레이 가이드에서 확인할 안내 문구">${esc(
+              cur.playGuide || ''
+            )}</textarea>
+          </div>
+          <div class="field-block" style="gap:6px">
+            <div class="field-head">
+              <span>시작 추천답변 (최대 3개 · 첫 턴 입력창 위에 칩으로 표시)</span>
+            </div>
+            ${[0, 1, 2]
+              .map(
+                (rIdx) =>
+                  `<textarea class="inp" data-bstart-rec="${rIdx}" rows="2" placeholder="추천답변 ${
+                    rIdx + 1
+                  } (예: *우산을 접으며 다가간다.* &quot;기다렸어?&quot;)">${esc((cur.recommendations || [])[rIdx] || '')}</textarea>`
+              )
+              .join('')}
           </div>
         </div>`;
 
@@ -1647,7 +1743,7 @@
         };
       });
       $('btnAddStartSet').onclick = () => {
-        sets.push({ name: `설정 ${sets.length + 1}`, prologue: '', situation: '', recommendations: [] });
+        sets.push({ name: `설정 ${sets.length + 1}`, prologue: '', situation: '', playGuide: '', recommendations: [] });
         state.builderStartIdx = sets.length - 1;
         renderBuilderView();
       };
@@ -1665,6 +1761,18 @@
         cur.situation = e.target.value;
         $('bSitLen').textContent = `${cur.situation.length.toLocaleString()}자`;
       };
+      $('bStartGuide').oninput = (e) => {
+        cur.playGuide = e.target.value;
+        $('bGuideLen').textContent = `${cur.playGuide.length.toLocaleString()}자`;
+      };
+      const syncStartRecs = () => {
+        cur.recommendations = [0, 1, 2]
+          .map((i) => (pane.querySelector(`[data-bstart-rec="${i}"]`)?.value || '').trim())
+          .filter(Boolean);
+      };
+      pane.querySelectorAll('[data-bstart-rec]').forEach((ta) => {
+        ta.oninput = syncStartRecs;
+      });
       return;
     }
 
@@ -2086,12 +2194,25 @@
       switchNav('stories');
       return;
     }
-    const { room, story, persona } = ctxObj;
+    const { room, story, persona, startSet } = ctxObj;
     const macroCtx = { userName: persona.name || '유저', charName: story.title || '캐릭터' };
+    const inCrack = isCrackShell();
 
     if ($('chatRoomStoryTitle')) $('chatRoomStoryTitle').textContent = story.title || room.title || '대화방';
     applyChatViewMode();
     refreshModelCapsule();
+
+    // 방별 작성 중이던 임시 초안 복원 (방 전환 직후 1회)
+    const chatInpEl = $('chatInput');
+    if (chatInpEl && state._draftLoadedRoomId !== room.id) {
+      state._draftLoadedRoomId = room.id;
+      try {
+        const savedDraft = localStorage.getItem(`dearest_draft_${room.id}`) || '';
+        chatInpEl.value = savedDraft;
+        chatInpEl.style.height = 'auto';
+        if (savedDraft) chatInpEl.style.height = `${Math.min(168, chatInpEl.scrollHeight)}px`;
+      } catch (_) {}
+    }
 
     const rphStats = RP.getMemoryInjectionStats(room, story, persona, state.prefs);
     const monBtn = $('btnRpHelperMonitor');
@@ -2099,18 +2220,53 @@
     if (monBtn) {
       monBtn.classList.toggle('is-off', !rphStats.masterOn);
       monBtn.title = !rphStats.masterOn
-        ? 'RP 도우미 (장기 기억 꺼짐)'
-        : rphStats.activeInjectedChars > 0
-        ? `RP 도우미 · ${rphStats.activeInjectedChars.toLocaleString()}자 전달 중`
-        : 'RP 도우미 (기억 전달 · 요약 메모리 · 인물 관계 · RP 상담)';
+        ? '크랙 RP 도우미 (장기 기억 꺼짐 · 클릭하여 주입 내역 보기)'
+        : `크랙 RP 도우미 · 총 ${rphStats.totalSystemInjectedChars.toLocaleString()}자 주입 중 (기억·노트 ${rphStats.memoryOnlyChars.toLocaleString()}자)`;
     }
     if (monArc) {
       const ratio = !rphStats.masterOn
         ? 0
-        : rphStats.activeInjectedChars > 0
-        ? Math.max(0.16, Math.min(1, rphStats.activeInjectedChars / 4500))
-        : 0.14;
+        : rphStats.totalSystemInjectedChars > 0
+        ? Math.max(0.18, Math.min(1, rphStats.memoryOnlyChars > 0 ? rphStats.memoryOnlyChars / 4500 : 0.24))
+        : 0.16;
       monArc.style.strokeDashoffset = (81.7 * (1 - ratio)).toFixed(1);
+    }
+
+    // 크랙 추천답변 바 (#chatRecBar): 첫 턴 시작 추천답변 또는 추천답변 버튼으로 생성한 3개 선택지 표시
+    const recBar = $('chatRecBar');
+    if (recBar) {
+      const realTurnsCnt = (room.turns || []).filter((t) => !t.prologue).length;
+      const startRecs = realTurnsCnt === 0 && Array.isArray(startSet?.recommendations) ? startSet.recommendations.filter(Boolean) : [];
+      const activeRecs = Array.isArray(room._tempRecs) && room._tempRecs.length ? room._tempRecs : startRecs;
+      if (state.showRecs && activeRecs.length) {
+        recBar.hidden = false;
+        recBar.innerHTML =
+          activeRecs
+            .map((rawRec, idx) => {
+              const applied = R.applyMacros(String(rawRec || '').trim(), macroCtx);
+              return `<button type="button" class="cr-rec-item" data-pick-rec="${idx}" title="클릭하면 입력창에 들어갑니다">${esc(
+                applied
+              )}</button>`;
+            })
+            .join('') +
+          `<button type="button" class="tbtn icon" id="btnHideRecBar" title="추천답변 접기" style="flex:none;align-self:center;width:26px;height:26px">✕</button>`;
+        recBar.querySelectorAll('[data-pick-rec]').forEach((b) => {
+          b.onclick = () => {
+            const picked = R.applyMacros(String(activeRecs[Number(b.dataset.pickRec)] || '').trim(), macroCtx);
+            if (!picked || !chatInpEl) return;
+            chatInpEl.value = picked;
+            chatInpEl.dispatchEvent(new Event('input'));
+            chatInpEl.focus();
+          };
+        });
+        $('btnHideRecBar')?.addEventListener('click', () => {
+          state.showRecs = false;
+          recBar.hidden = true;
+        });
+      } else {
+        recBar.hidden = true;
+        recBar.innerHTML = '';
+      }
     }
 
     // 이번 턴 지시문(OOC) 적용 대기 상태 스트립 표시
@@ -2125,7 +2281,7 @@
       }
       if (oocStrip) {
         oocStrip.innerHTML = `
-          <span class="ooc-txt">이번 턴 지시문 대기 중: ${esc(room.pendingOoc.trim())}</span>
+          <span class="ooc-txt">이번 턴 숨김 OOC 대기 중: ${esc(room.pendingOoc.trim())}</span>
           <button type="button" class="tbtn small" id="btnClearPendingOocInline" style="min-height:20px;padding:0 6px">해제</button>`;
         $('btnClearPendingOocInline').onclick = async () => {
           room.pendingOoc = '';
@@ -2140,7 +2296,7 @@
     const streamEl = $('chatMessages');
     streamEl.classList.toggle('hide-sit-images', state.prefs.showSituationImages === false);
     const findQ = (state.roomMsgSearch || '').trim().toLowerCase();
-    const useDlgHl = state.prefs.chatViewMode === 'pastel_theme' && state.prefs.dialogueHighlight;
+    const useDlgHl = !inCrack && state.prefs.dialogueHighlight;
     let hitCnt = 0;
 
     streamEl.innerHTML = (room.turns || [])
@@ -2168,7 +2324,7 @@
               </div>
               <div class="msg-footer">
                 <div class="msg-actions" style="margin-left:auto">
-                  <button type="button" class="act-btn" data-user-more="${tIdx}" title="수정하기 · 삭제하기">${UI_ICONS.more}</button>
+                  <button type="button" class="act-btn" data-user-more="${tIdx}" title="옵션">${UI_ICONS.more}</button>
                 </div>
               </div>
             </div>`);
@@ -2208,7 +2364,6 @@
               ? `<div class="hidden-comment-box">${esc(aRes.comments.join('\n'))}</div>`
               : '';
 
-          // 크랙 실화면 하단 바 1:1 (단색 SVG 아이콘만 사용): 좌측 [사용금액 · 삽화 · 버전 ‹› · 다시 쓰기], 우측 [자수 · 보낸날짜 · 재생성 · ⋯]
           const sentAtText = fmtCrackFooterTime(rep.createdAt);
           const costBadgeText = fmtKrwCostBadge(rep.usage, Boolean(turn.prologue));
           const costTitle = rep.usage
@@ -2216,6 +2371,33 @@
                 rep.usage.cachedTokens ? ` (캐시 ${rep.usage.cachedTokens.toLocaleString()} 적중)` : ''
               } / 출력 ${(rep.usage.outputTokens || 0).toLocaleString()} 토큰`
             : '내 AI 사용량 · 예상 금액 내역 열기';
+
+          const leftActionsHtml = inCrack
+            ? `${
+                replies.length > 1
+                  ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}" aria-label="이전 답변">‹</button>
+                     <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
+                     <button type="button" class="act-btn" data-next-rep="${tIdx}" aria-label="다음 답변">›</button>`
+                  : ''
+              }
+              ${
+                !turn.prologue
+                  ? `<button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>`
+                  : ''
+              }`
+            : `<button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
+                costBadgeText
+              )}</span></button>
+               <button type="button" class="act-btn" data-paint-turn="${tIdx}" title="AI 삽화 그리기 (NovelAI)">${UI_ICONS.imagePlus}</button>
+               ${
+                 replies.length > 1
+                   ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}">‹</button>
+                      <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
+                      <button type="button" class="act-btn" data-next-rep="${tIdx}">›</button>`
+                   : ''
+               }
+               <button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>`;
+
           parts.push(`
             <div class="msg-row assistant ${aHit ? 'search-hit' : ''}" id="aiTurnCard_${tIdx}" data-turn-idx="${tIdx}">
               <div class="ai-card" id="aiCardBody_${tIdx}">
@@ -2225,21 +2407,12 @@
               </div>
               <div class="msg-footer">
                 <div class="msg-actions">
-                  <button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(costBadgeText)}</span></button>
-                  <button type="button" class="act-btn" data-paint-turn="${tIdx}" title="AI 삽화 그리기 (NovelAI)">${UI_ICONS.imagePlus}</button>
-                  ${
-                    replies.length > 1
-                      ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}">‹</button>
-                         <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
-                         <button type="button" class="act-btn" data-next-rep="${tIdx}">›</button>`
-                      : ''
-                  }
-                  <button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>
+                  ${leftActionsHtml}
                 </div>
                 <div class="msg-actions" style="margin-left:auto">
                   <span class="msg-badge">${aRes.charCount.toLocaleString()}자${sentAtText ? ` · ${esc(sentAtText)}` : ''}</span>
-                  ${!turn.prologue ? `<button type="button" class="act-btn" data-reroll="${tIdx}" title="바로 재생성">${UI_ICONS.refresh}</button>` : ''}
-                  <button type="button" class="act-btn" data-more-turn="${tIdx}:${rIdx}:${aRes.comments.length}" title="더보기">${UI_ICONS.more}</button>
+                  ${!turn.prologue ? `<button type="button" class="act-btn" data-reroll="${tIdx}" title="재생성">${UI_ICONS.refresh}</button>` : ''}
+                  <button type="button" class="act-btn" data-more-turn="${tIdx}:${rIdx}:${aRes.comments.length}" title="옵션">${UI_ICONS.more}</button>
                 </div>
               </div>
             </div>`);
@@ -2332,6 +2505,7 @@
       userText = targetTurn.user?.content || '';
       isContinue = !userText;
     } else {
+      room._tempRecs = null;
       payloadRoomSnap = JSON.parse(JSON.stringify(room));
       const newTurn = {
         id: S.uid('turn'),
@@ -2454,7 +2628,18 @@
     }
   }
 
-  // ==================== 6. 크랙 친화 우측 '채팅방 설정' 드로어 + 내장 RP 도우미 (전달 현황 · 요약 메모리 · 인물 관계 · 자료집 · RP 상담) ====================
+  // ==================== 6. 크랙 1:1 우측 '채팅방 설정' 패널 (260px) & 크랙 실화면 모달 세트 ====================
+  const CRACK_ICONS = {
+    guide: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H11v17H4.5A2.5 2.5 0 0 0 2 22.5v-17Z"/><path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H13v17h6.5a2.5 2.5 0 0 1 2.5 2.5v-17Z"/></svg>',
+    penStyle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+    keyboard: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="M6.5 9.5h.01M10 9.5h.01M14 9.5h.01M17.5 9.5h.01M6.5 13h.01M17.5 13h.01M9 15.5h6"/></svg>',
+    uiLayout: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="M7 9h10M7 13.5h6"/></svg>',
+    threads: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg>',
+    sendOoc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.5 3.5-10 10"/><path d="m21.5 3.5-6.5 18-3.5-8-8-3.5 18-6.5Z"/></svg>',
+    help: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.5 2.5 0 0 1 4.8.9c0 1.7-2.3 2.1-2.3 3.4"/><circle cx="12" cy="17" r="0.8" fill="currentColor" stroke="none"/></svg>',
+    search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>',
+  };
+
   function ensureRoomMemoryAndFlags(room) {
     if (!room.rpMemory || typeof room.rpMemory !== 'object') {
       room.rpMemory = RP.createEmptyMemory();
@@ -2467,6 +2652,1126 @@
     }
     room.rpFlags = RP.normalizeRpFlags(room);
     return { mem: room.rpMemory, flags: room.rpFlags };
+  }
+
+  function openImageLightbox(srcUrl) {
+    if (!srcUrl) return;
+    const lb = $('lightboxRoot');
+    if (!lb) return;
+    lb.innerHTML = `<img src="${esc(srcUrl)}" alt="">`;
+    lb.hidden = false;
+    lb.onclick = () => {
+      lb.hidden = true;
+      lb.innerHTML = '';
+    };
+  }
+
+  function openCrackMediaGalleryModal(story) {
+    const entries = Object.entries(story?.mediaMap || {});
+    openModal(`
+      <div class="modal-sheet wide" style="max-width:680px">
+        <div class="modal-header">
+          <h2>미디어 보관함 (${entries.length})</h2>
+          <button type="button" class="tbtn icon" data-close-modal>✕</button>
+        </div>
+        <div class="modal-content">
+          ${
+            !entries.length
+              ? `<div class="sub small" style="padding:24px 8px;text-align:center">등록된 상황 미디어가 없습니다.</div>`
+              : `<div class="media-grid">
+                  ${entries
+                    .map(
+                      ([k, url]) => `
+                    <div class="media-tile" data-gal-zoom="${esc(url)}" style="padding:8px;gap:6px;display:flex;flex-direction:column;cursor:pointer">
+                      <img src="${esc(url)}" alt="${esc(k)}" loading="lazy">
+                      <span class="small" style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(
+                        k.replace(/::/g, ' · ')
+                      )}</span>
+                    </div>`
+                    )
+                    .join('')}
+                </div>`
+          }
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn primary" data-close-modal>닫기</button>
+        </div>
+      </div>`);
+    document.querySelectorAll('[data-gal-zoom]').forEach((el) => {
+      el.onclick = () => openImageLightbox(el.dataset.galZoom);
+    });
+  }
+
+  function openCrackPlayGuideModal(story, startSet) {
+    const guideText = (startSet?.playGuide || '').trim();
+    const descText = (story?.description || story?.summary || '').trim();
+    openModal(`
+      <div class="modal-sheet" style="max-width:540px">
+        <div class="modal-header">
+          <h2>플레이 가이드</h2>
+          <button type="button" class="tbtn icon" data-close-modal>✕</button>
+        </div>
+        <div class="modal-content" style="gap:14px">
+          ${
+            guideText
+              ? `<div class="sub-card" style="gap:6px">
+                  <strong style="font-size:13px">${esc(startSet?.name || '시작 설정')} 가이드</strong>
+                  <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65">${esc(guideText)}</div>
+                </div>`
+              : ''
+          }
+          ${
+            descText
+              ? `<div class="sub-card" style="gap:6px">
+                  <strong style="font-size:13px">작품 소개</strong>
+                  <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.65;color:var(--label-2)">${esc(descText)}</div>
+                </div>`
+              : ''
+          }
+          ${
+            (story?.shortcuts || []).length
+              ? `<div class="sub-card" style="gap:6px">
+                  <strong style="font-size:13px">작품 전용 단축어 (${story.shortcuts.length}개)</strong>
+                  <div style="display:flex;flex-direction:column;gap:5px">
+                    ${story.shortcuts
+                      .map(
+                        (sc) =>
+                          `<div style="font-size:12.5px"><code>/${esc(sc.name)}</code> — <span class="sub">${esc(
+                            sc.description || sc.body?.slice(0, 60) || ''
+                          )}</span></div>`
+                      )
+                      .join('')}
+                  </div>
+                </div>`
+              : ''
+          }
+          ${
+            !guideText && !descText && !(story?.shortcuts || []).length
+              ? `<div class="sub small" style="padding:20px 8px;text-align:center">이 작품에 별도로 등록된 플레이 가이드가 없습니다.</div>`
+              : ''
+          }
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn primary" style="width:100%" data-close-modal>확인</button>
+        </div>
+      </div>`);
+  }
+
+  // 실제 크랙 444px 대화 프로필 모달 (검색 + 내 프로필 N + 44x44 원형 아바타 + '현재' 알약 배지 + 2줄 소개 + ⋯ + 프로필 추가)
+  function openCrackPersonaModal(room = null, onPicked = null) {
+    let query = '';
+    let editingPersona = null;
+
+    const getActivePid = () => {
+      if (room?.personaId && state.personas.some((p) => p.id === room.personaId)) return room.personaId;
+      return (state.personas.find((p) => p.isDefault) || state.personas[0])?.id || '';
+    };
+
+    const paintPersonaModal = () => {
+      if (editingPersona) {
+        const ep = editingPersona;
+        openModal(`
+          <div class="modal-sheet cr-profile-modal">
+            <div class="modal-header">
+              <h2>${ep.id ? '프로필 수정' : '프로필 추가'}</h2>
+              <button type="button" class="tbtn icon" id="btnCrPersonaBackList" title="목록으로">✕</button>
+            </div>
+            <div class="modal-content" style="gap:14px">
+              <div style="display:flex;align-items:center;gap:14px">
+                <div class="cr-persona-avatar" id="btnCrPickAvatar" style="width:60px;height:60px;font-size:20px;cursor:pointer" title="프로필 이미지 변경">
+                  ${ep.avatarUrl ? `<img src="${esc(ep.avatarUrl)}" alt="">` : `<span>${esc((ep.name || '나')[0])}</span>`}
+                </div>
+                <div style="display:flex;flex-direction:column;gap:5px">
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="btn sm soft" id="btnCrUploadAvatar">${ep.avatarUrl ? '이미지 변경' : '이미지 등록'}</button>
+                    ${ep.avatarUrl ? `<button type="button" class="btn sm" id="btnCrClearAvatar">제거</button>` : ''}
+                  </div>
+                  <span class="sub small">대화창과 프로필 목록에 원형 이미지로 표시됩니다.</span>
+                  <input type="file" id="inpCrAvatarFile" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif" hidden>
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 120px;gap:8px">
+                <div class="field-block">
+                  <div class="field-head"><span>이름</span><span class="char-counter" id="crPNameCnt">${(ep.name || '').length}/20</span></div>
+                  <input class="inp" id="inpCrPName" maxlength="20" value="${esc(ep.name || '')}" placeholder="캐릭터가 부를 내 이름">
+                </div>
+                <div class="field-block">
+                  <div class="field-head"><span>성별 (선택)</span></div>
+                  <input class="inp" id="inpCrPGender" maxlength="16" value="${esc(ep.gender || '')}" placeholder="예: 여성, 남성">
+                </div>
+              </div>
+
+              <div class="field-block">
+                <div class="field-head"><span>내 정보</span><span class="char-counter" id="crPBioCnt">${(ep.profile || '').length}/1000</span></div>
+                <textarea class="inp" id="inpCrPBio" rows="5" maxlength="1000" placeholder="외모, 성격, 나이, 관계나 배경 등 AI가 참고할 내 프로필 정보를 적어 주세요.">${esc(
+                  ep.profile || ''
+                )}</textarea>
+              </div>
+
+              <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
+                <div>
+                  <div style="font-weight:600;font-size:13px">기본 대화 프로필로 설정</div>
+                  <div class="sub small">새 작품을 시작할 때 이 프로필이 기본으로 선택됩니다.</div>
+                </div>
+                <input type="checkbox" class="switch" id="chkCrPDefault" ${ep.isDefault ? 'checked' : ''}>
+              </label>
+            </div>
+            <div class="modal-footer" style="gap:8px">
+              <button type="button" class="btn" style="flex:1" id="btnCrCancelEdit">취소</button>
+              <button type="button" class="btn primary" style="flex:1.4" id="btnCrSavePersona">저장</button>
+            </div>
+          </div>`);
+
+        const syncDraft = () => {
+          ep.name = ($('inpCrPName')?.value || '').trim();
+          ep.gender = ($('inpCrPGender')?.value || '').trim();
+          ep.profile = $('inpCrPBio')?.value || '';
+          ep.isDefault = Boolean($('chkCrPDefault')?.checked);
+        };
+        $('inpCrPName')?.addEventListener('input', (e) => {
+          $('crPNameCnt').textContent = `${e.target.value.length}/20`;
+        });
+        $('inpCrPBio')?.addEventListener('input', (e) => {
+          $('crPBioCnt').textContent = `${e.target.value.length}/1000`;
+        });
+        $('btnCrPickAvatar').onclick = () => $('inpCrAvatarFile').click();
+        $('btnCrUploadAvatar').onclick = () => $('inpCrAvatarFile').click();
+        $('btnCrClearAvatar')?.addEventListener('click', () => {
+          syncDraft();
+          ep.avatarUrl = '';
+          paintPersonaModal();
+        });
+        $('inpCrAvatarFile').onchange = async (e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (!f) return;
+          syncDraft();
+          ep.avatarUrl = await compressImageToDataUrl(f, 360, 0.88);
+          paintPersonaModal();
+        };
+        const backToList = () => {
+          editingPersona = null;
+          paintPersonaModal();
+        };
+        $('btnCrPersonaBackList').onclick = backToList;
+        $('btnCrCancelEdit').onclick = backToList;
+        $('btnCrSavePersona').onclick = async () => {
+          syncDraft();
+          if (!ep.name) {
+            toast('프로필 이름을 입력해 주세요.', 'warn');
+            $('inpCrPName')?.focus();
+            return;
+          }
+          if (ep.isDefault) {
+            for (const other of state.personas) {
+              if (other.id !== ep.id && other.isDefault) {
+                other.isDefault = false;
+                await S.savePersona(other);
+              }
+            }
+          }
+          const saved = await S.savePersona(ep);
+          state.personas = await S.listPersonasForCurrentUser();
+          if (room && (!room.personaId || room.personaId === saved.id)) {
+            room.personaId = saved.id;
+            room.userName = saved.name;
+            await S.saveRoom(room);
+          }
+          editingPersona = null;
+          if (state.nav === 'personas') renderPersonasView();
+          if (state.nav === 'chatroom') renderActiveChatRoom();
+          paintPersonaModal();
+          toast('대화 프로필을 저장했어요.');
+        };
+        return;
+      }
+
+      const activePid = getActivePid();
+      const q = query.trim().toLowerCase();
+      const filtered = state.personas.filter((ps) => {
+        if (!q) return true;
+        return `${ps.name || ''} ${ps.gender || ''} ${ps.profile || ''}`.toLowerCase().includes(q);
+      });
+
+      openModal(`
+        <div class="modal-sheet cr-profile-modal">
+          <div class="modal-header">
+            <h2>대화 프로필</h2>
+            <button type="button" class="tbtn icon" data-close-modal>✕</button>
+          </div>
+          <div class="modal-content" style="gap:12px">
+            <div class="cr-search-input-wrap">
+              ${CRACK_ICONS.search}
+              <input type="search" id="inpCrPersonaSearch" value="${esc(query)}" placeholder="이름이나 정보로 검색">
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px">
+              <span style="font-size:12.5px;font-weight:700;color:var(--label-2)">내 프로필 ${filtered.length}</span>
+              <span class="sub small">${room ? '클릭하면 이 채팅방에 바로 적용됩니다' : '클릭하면 기본 프로필로 설정됩니다'}</span>
+            </div>
+
+            <div class="cr-persona-list" id="crPersonaListBox">
+              ${
+                !filtered.length
+                  ? `<div class="sub small" style="padding:28px 10px;text-align:center">검색 결과가 없습니다.</div>`
+                  : filtered
+                      .map((ps) => {
+                        const isCur = ps.id === activePid;
+                        const bioText = [ps.gender ? `${ps.gender}` : '', (ps.profile || '').trim()]
+                          .filter(Boolean)
+                          .join(' · ');
+                        return `
+                          <div class="cr-persona-item ${isCur ? 'is-current' : ''}" data-cr-pick-persona="${esc(ps.id)}">
+                            <div class="cr-persona-avatar">
+                              ${
+                                ps.avatarUrl
+                                  ? `<img src="${esc(ps.avatarUrl)}" alt="${esc(ps.name)}">`
+                                  : `<span>${esc((ps.name || '나')[0])}</span>`
+                              }
+                            </div>
+                            <div style="flex:1;min-width:0">
+                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                <strong style="font-size:14px">${esc(ps.name || '유저')}</strong>
+                                ${isCur ? `<span class="cr-current-pill">현재</span>` : ''}
+                                ${ps.isDefault && !isCur ? `<span class="tag" style="font-size:10.5px;padding:1px 7px">기본</span>` : ''}
+                              </div>
+                              <div class="cr-persona-bio">${esc(bioText || '등록된 세부 프로필 정보가 없습니다.')}</div>
+                            </div>
+                            <button type="button" class="room-more-btn" style="opacity:1;align-self:center" data-cr-persona-menu="${esc(
+                              ps.id
+                            )}" title="프로필 메뉴">⋯</button>
+                          </div>`;
+                      })
+                      .join('')
+              }
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn primary big" id="btnCrAddNewPersona" style="width:100%">프로필 추가</button>
+          </div>
+        </div>`);
+
+      const applyPersonaChoice = async (pid) => {
+        const picked = state.personas.find((x) => x.id === pid);
+        if (!picked) return;
+        if (onPicked) {
+          closeModal();
+          onPicked(picked);
+          return;
+        }
+        if (room) {
+          room.personaId = picked.id;
+          room.userName = picked.name;
+          await S.saveRoom(room);
+          closeModal();
+          renderActiveChatRoom();
+          toast(`대화 프로필을 「${picked.name}」(으)로 변경했어요.`);
+        } else {
+          for (const other of state.personas) {
+            const nextDef = other.id === picked.id;
+            if (Boolean(other.isDefault) !== nextDef) {
+              other.isDefault = nextDef;
+              await S.savePersona(other);
+            }
+          }
+          state.personas = await S.listPersonasForCurrentUser();
+          if (state.nav === 'personas') renderPersonasView();
+          paintPersonaModal();
+          toast(`기본 대화 프로필: ${picked.name}`);
+        }
+      };
+
+      const searchInp = $('inpCrPersonaSearch');
+      searchInp?.addEventListener('input', (e) => {
+        const pos = e.target.selectionStart;
+        query = e.target.value;
+        paintPersonaModal();
+        const nextInp = $('inpCrPersonaSearch');
+        if (nextInp) {
+          nextInp.focus();
+          try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      });
+
+      $('btnCrAddNewPersona').onclick = () => {
+        editingPersona = { id: '', name: '', gender: '', profile: '', avatarUrl: '', isDefault: state.personas.length === 0 };
+        paintPersonaModal();
+      };
+
+      $('crPersonaListBox')?.addEventListener('click', (e) => {
+        const menuBtn = e.target.closest('[data-cr-persona-menu]');
+        if (menuBtn) {
+          e.stopPropagation();
+          const pid = menuBtn.dataset.crPersonaMenu;
+          const target = state.personas.find((x) => x.id === pid);
+          if (!target) return;
+          openPopoverNear(
+            menuBtn,
+            `<div style="display:flex;flex-direction:column;gap:2px">
+               <button type="button" class="nav-btn" id="popCrPersonaUse">${room ? '이 채팅방에 적용' : '기본 프로필로 지정'}</button>
+               <button type="button" class="nav-btn" id="popCrPersonaEdit">수정하기</button>
+               ${
+                 !target.isDefault && room
+                   ? `<button type="button" class="nav-btn" id="popCrPersonaMakeDef">기본 프로필로 지정</button>`
+                   : ''
+               }
+               ${
+                 state.personas.length > 1
+                   ? `<button type="button" class="nav-btn" style="color:var(--down)" id="popCrPersonaDel">삭제하기</button>`
+                   : ''
+               }
+             </div>`,
+            { compact: true }
+          );
+          $('popCrPersonaUse').onclick = () => {
+            closePopover();
+            applyPersonaChoice(target.id);
+          };
+          $('popCrPersonaEdit').onclick = () => {
+            closePopover();
+            editingPersona = JSON.parse(JSON.stringify(target));
+            paintPersonaModal();
+          };
+          $('popCrPersonaMakeDef')?.addEventListener('click', async () => {
+            closePopover();
+            for (const other of state.personas) {
+              const nextDef = other.id === target.id;
+              if (Boolean(other.isDefault) !== nextDef) {
+                other.isDefault = nextDef;
+                await S.savePersona(other);
+              }
+            }
+            state.personas = await S.listPersonasForCurrentUser();
+            paintPersonaModal();
+            toast(`「${target.name}」 프로필을 기본으로 지정했어요.`);
+          });
+          $('popCrPersonaDel')?.addEventListener('click', async () => {
+            closePopover();
+            if (!confirm(`「${target.name}」 프로필을 삭제할까요?`)) return;
+            await S.deletePersona(target.id);
+            state.personas = await S.listPersonasForCurrentUser();
+            if (room && room.personaId === target.id && state.personas[0]) {
+              room.personaId = state.personas[0].id;
+              room.userName = state.personas[0].name;
+              await S.saveRoom(room);
+              if (state.nav === 'chatroom') renderActiveChatRoom();
+            }
+            if (state.nav === 'personas') renderPersonasView();
+            paintPersonaModal();
+            toast('프로필을 삭제했어요.');
+          });
+          return;
+        }
+
+        const itemEl = e.target.closest('[data-cr-pick-persona]');
+        if (itemEl) {
+          applyPersonaChoice(itemEl.dataset.crPickPersona);
+        }
+      });
+    };
+
+    paintPersonaModal();
+  }
+
+  // 실제 크랙 511px 유저노트 모달 (0/500 카운터 + 유저노트 확장 토글 + 등록)
+  function openCrackUserNoteModal(room, story) {
+    ensureRoomMemoryAndFlags(room);
+    let expanded = Boolean(state.prefs.userNoteExpanded || (room.userNote || '').length > 500);
+    let noteVal = room.userNote || '';
+    let useNote = room.rpFlags.useUserNote !== false;
+    let saveAsStoryDef = false;
+
+    const paintNoteModal = () => {
+      const limit = expanded ? 12000 : 500;
+      openModal(`
+        <div class="modal-sheet" style="max-width:511px">
+          <div class="modal-header">
+            <h2>유저노트</h2>
+            <button type="button" class="tbtn icon" data-close-modal>✕</button>
+          </div>
+          <div class="modal-content" style="gap:13px">
+            <div class="sub" style="font-size:13px;line-height:1.5">이 채팅방에서 AI가 반드시 기억해 줬으면 하는 설정이나 진행 방향을 적어 주세요.</div>
+
+            <div class="field-block" style="gap:6px">
+              <textarea class="inp" id="inpCrUserNote" rows="7" ${expanded ? '' : 'maxlength="500"'} placeholder="예: 주인공과 남주는 3년 전 헤어진 사이이며, 아직 서로 연락처를 지우지 못했다.">${esc(
+                expanded ? noteVal : noteVal.slice(0, 500)
+              )}</textarea>
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="sub small">${useNote ? '매 턴 상단 고정 노트로 전달 중' : '현재 전달 꺼짐'}</span>
+                <span class="char-counter" id="lblCrUserNoteCnt">${
+                  expanded ? `${noteVal.length.toLocaleString()}자 (확장)` : `${Math.min(500, noteVal.length)}/500`
+                }</span>
+              </div>
+            </div>
+
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
+              <div>
+                <div style="font-weight:600;font-size:13px">유저노트 확장</div>
+                <div class="sub small">500자 제한을 풀고 긴 세계관·규칙 노트를 자유롭게 입력합니다.</div>
+              </div>
+              <input type="checkbox" class="switch" id="chkCrNoteExpand" ${expanded ? 'checked' : ''}>
+            </label>
+
+            <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
+              <div style="font-weight:600;font-size:13px">대화에 유저노트 반영</div>
+              <input type="checkbox" class="switch" id="chkCrNoteActive" ${useNote ? 'checked' : ''}>
+            </label>
+
+            ${
+              story?.id
+                ? `<label class="small" style="display:flex;align-items:center;gap:7px;cursor:pointer;padding:0 2px">
+                    <input type="checkbox" id="chkCrSaveStoryDefNote" ${saveAsStoryDef ? 'checked' : ''}>
+                    <span>이 작품에서 새 대화를 시작할 때도 기본 유저노트로 자동 적용</span>
+                  </label>`
+                : ''
+            }
+
+            <details style="padding:2px">
+              <summary class="small sub" style="cursor:pointer;font-weight:600">고급 메모 (현재 장면 메모 · 최하단 고정 지침)</summary>
+              <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
+                <textarea class="inp" id="inpCrSceneMemo" rows="2" placeholder="현재 장면 메모 (선택)">${esc(room.roomMemo || '')}</textarea>
+                <textarea class="inp" id="inpCrBottomForce" rows="2" placeholder="매 턴 최하단 고정 지침 (선택)">${esc(room.bottomForce || '')}</textarea>
+              </div>
+            </details>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn primary big" id="btnCrSaveUserNote" style="width:100%">등록</button>
+          </div>
+        </div>`);
+
+      $('inpCrUserNote').oninput = (e) => {
+        noteVal = e.target.value;
+        $('lblCrUserNoteCnt').textContent = expanded
+          ? `${noteVal.length.toLocaleString()}자 (확장)`
+          : `${Math.min(limit, noteVal.length)}/500`;
+      };
+      $('chkCrNoteExpand').onchange = (e) => {
+        noteVal = $('inpCrUserNote').value;
+        useNote = $('chkCrNoteActive').checked;
+        saveAsStoryDef = Boolean($('chkCrSaveStoryDefNote')?.checked);
+        expanded = e.target.checked;
+        paintNoteModal();
+      };
+      $('chkCrNoteActive').onchange = (e) => {
+        useNote = e.target.checked;
+      };
+      $('btnCrSaveUserNote').onclick = async () => {
+        state.prefs.userNoteExpanded = expanded;
+        room.userNote = $('inpCrUserNote').value;
+        room.rpFlags.useUserNote = $('chkCrNoteActive').checked;
+        if ($('inpCrSceneMemo')) room.roomMemo = $('inpCrSceneMemo').value;
+        if ($('inpCrBottomForce')) room.bottomForce = $('inpCrBottomForce').value;
+        if (story?.id && $('chkCrSaveStoryDefNote')?.checked) {
+          state.prefs.storyDefaultNotes = state.prefs.storyDefaultNotes || {};
+          const trimmed = room.userNote.trim();
+          if (trimmed) state.prefs.storyDefaultNotes[story.id] = trimmed;
+          else delete state.prefs.storyDefaultNotes[story.id];
+        }
+        await savePrefs();
+        await S.saveRoom(room);
+        closeModal();
+        renderActiveChatRoom();
+        toast('유저노트를 등록했어요.');
+      };
+    };
+
+    paintNoteModal();
+  }
+
+  // 크랙 '답변 길이 및 생각 조절' 모달
+  function openCrackLengthThinkModal() {
+    const p = state.prefs;
+    let pickedLen = p.replyLengthMode === 'crack_std' || !p.replyLengthMode ? 'dearest_1500' : p.replyLengthMode;
+    let pickedThink = ['low', 'medium', 'high'].includes(p.thinkLevel) ? p.thinkLevel : 'medium';
+
+    const lenItems = [
+      ['compact', '짧게', '750 ~ 1,100자 · 빠른 대화 호흡'],
+      ['mid_1200', '보통', '1,150 ~ 1,500자 · 균형 잡힌 묘사와 대사'],
+      ['dearest_1500', '길게 (권장)', '1,500 ~ 2,000자 · 밀도 높은 소설 서사'],
+      ['long', '장문', '2,100 ~ 2,700자 · 깊이 있는 장편 호흡'],
+      ['free', '자유 분량', '글자 수 제한 없이 모델 자율 출력'],
+    ];
+    const thinkItems = [
+      ['low', '낮게 (빠름)', '생각 시간을 줄여 빠르게 답변'],
+      ['medium', '보통 (균형)', '속도와 서사 정합성 균형'],
+      ['high', '깊게 (정밀)', '복선·심리·인과를 깊게 추론 (Neon · Opus · Astra 최적화)'],
+    ];
+
+    const paint = () => {
+      openModal(`
+        <div class="modal-sheet" style="max-width:480px">
+          <div class="modal-header">
+            <h2>답변 길이 및 생각 조절</h2>
+            <button type="button" class="tbtn icon" data-close-modal>✕</button>
+          </div>
+          <div class="modal-content" style="gap:16px">
+            <div class="field-block" style="gap:8px">
+              <strong style="font-size:13.5px">답변 길이</strong>
+              <div class="cr-font-grid">
+                ${lenItems
+                  .map(
+                    ([k, title, sub]) => `
+                  <button type="button" class="cr-radio-card ${pickedLen === k ? 'on' : ''}" data-pick-len="${k}">
+                    <strong style="font-size:13.5px">${esc(title)}</strong>
+                    <span class="sub small">${esc(sub)}</span>
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="field-block" style="gap:8px">
+              <div>
+                <strong style="font-size:13.5px">생각 조절 (추론 깊이)</strong>
+                <div class="sub small" style="margin-top:2px">Gemini 4 (Neon/Carbon), Claude 5.6, GPT-6.3 등 추론 지원 모델의 생각 예산을 조절합니다.</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:7px">
+                ${thinkItems
+                  .map(
+                    ([k, title, sub]) => `
+                  <button type="button" class="cr-radio-card ${pickedThink === k ? 'on' : ''}" data-pick-think="${k}" style="flex-direction:row;align-items:center;justify-content:space-between;padding:10px 14px">
+                    <div>
+                      <strong style="font-size:13px">${esc(title)}</strong>
+                      <div class="sub small">${esc(sub)}</div>
+                    </div>
+                    <span style="font-weight:700;color:${pickedThink === k ? '#ff4432' : 'var(--label-3)'}">${pickedThink === k ? '●' : '○'}</span>
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer" style="gap:8px">
+            <button type="button" class="btn" style="flex:1" data-close-modal>취소</button>
+            <button type="button" class="btn primary" style="flex:1.4" id="btnSaveLenThink">적용</button>
+          </div>
+        </div>`);
+
+      document.querySelectorAll('[data-pick-len]').forEach((b) => {
+        b.onclick = () => {
+          pickedLen = b.dataset.pickLen;
+          paint();
+        };
+      });
+      document.querySelectorAll('[data-pick-think]').forEach((b) => {
+        b.onclick = () => {
+          pickedThink = b.dataset.pickThink;
+          paint();
+        };
+      });
+      $('btnSaveLenThink').onclick = async () => {
+        p.replyLengthMode = pickedLen;
+        p.thinkLevel = pickedThink;
+        await savePrefs();
+        closeModal();
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+        toast('답변 길이와 생각 깊이를 적용했어요.');
+      };
+    };
+
+    paint();
+  }
+
+  // 크랙 '문체 변경' 모달
+  function openCrackProseStyleModal(room) {
+    let picked = String(room?.proseStylePreset || state.prefs.proseStylePreset || 'default');
+    let applyGlobal = false;
+
+    const paint = () => {
+      const curObj = PROSE_STYLE_CHOICES.find((c) => c.key === picked) || PROSE_STYLE_CHOICES[0];
+      openModal(`
+        <div class="modal-sheet" style="max-width:500px">
+          <div class="modal-header">
+            <h2>문체 변경</h2>
+            <button type="button" class="tbtn icon" data-close-modal>✕</button>
+          </div>
+          <div class="modal-content" style="gap:14px">
+            <div class="sub small">작품 고유의 설정은 유지하면서 서술의 결만 원하는 분위기로 조율합니다.</div>
+            <div class="cr-font-grid">
+              ${PROSE_STYLE_CHOICES.map(
+                (ch) => `
+                <button type="button" class="cr-radio-card ${picked === ch.key ? 'on' : ''}" data-pick-pstyle="${esc(ch.key)}">
+                  <strong style="font-size:13.5px">${esc(ch.label)}</strong>
+                  <span class="sub small" style="line-height:1.4">${esc(ch.desc)}</span>
+                </button>`
+              ).join('')}
+            </div>
+
+            <div class="sub-card" style="gap:6px">
+              <span class="small sub" style="font-weight:700">문체 미리보기 · ${esc(curObj.label)}</span>
+              <div style="font-size:13.5px;line-height:1.7">${
+                R.renderMarkdown(curObj.sample, { mode: 'auto', highlightDialogue: false, applyMacro: false }).html
+              }</div>
+            </div>
+
+            <label class="small" style="display:flex;align-items:center;gap:7px;cursor:pointer">
+              <input type="checkbox" id="chkProseGlobal" ${applyGlobal ? 'checked' : ''}>
+              <span>다른 모든 대화방의 기본 문체로도 함께 적용</span>
+            </label>
+          </div>
+          <div class="modal-footer" style="gap:8px">
+            <button type="button" class="btn" style="flex:1" data-close-modal>취소</button>
+            <button type="button" class="btn primary" style="flex:1.4" id="btnConfirmProseStyle">확인</button>
+          </div>
+        </div>`);
+
+      document.querySelectorAll('[data-pick-pstyle]').forEach((b) => {
+        b.onclick = () => {
+          applyGlobal = Boolean($('chkProseGlobal')?.checked);
+          picked = b.dataset.pickPstyle;
+          paint();
+        };
+      });
+      $('btnConfirmProseStyle').onclick = async () => {
+        if (room) {
+          room.proseStylePreset = picked;
+          await S.saveRoom(room);
+        }
+        if ($('chkProseGlobal')?.checked || !room) {
+          state.prefs.proseStylePreset = picked;
+          await savePrefs();
+        }
+        closeModal();
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+        toast(`문체를 「${curObj.label}」(으)로 변경했어요.`);
+      };
+    };
+
+    paint();
+  }
+
+  // 크랙 '글꼴' 2x2 라디오 카드 모달 (#FF4432 활성 보더 + 미리보기 + 크기/줄간격)
+  function openCrackFontModal() {
+    const p = state.prefs;
+    let fontKey = p.fontFamily || 'sans';
+    let fSize = Number(p.fontSize) || 16;
+    let lHeight = Number(p.lineHeight) || 1.78;
+    let italicNar = Boolean(p.italicNarration);
+
+    const fontChoices = [
+      ['sans', '기본 (프리텐다드)', '깔끔하고 선명한 크랙 기본 본문체', 'var(--font)'],
+      ['serif', '고운바탕', '부드럽고 단정한 한국어 바탕체', 'var(--font-serif)'],
+      ['maru', '마루부리', '따뜻한 인상의 현대 명조체', 'var(--font-maru)'],
+      ['kopub', 'KoPub 바탕', '전자책·장편 소설에 최적화된 바탕체', 'var(--font-kopub)'],
+      ['bookk', '부크크명조', '종이책 감성의 진한 명조체', 'var(--font-bookk)'],
+      ['ridi', '리디바탕', '긴 문장도 눈이 편안한 웹소설 바탕체', 'var(--font-ridi)'],
+    ];
+
+    const paint = () => {
+      const activeCssFont = (fontChoices.find((f) => f[0] === fontKey) || fontChoices[0])[3];
+      openModal(`
+        <div class="modal-sheet" style="max-width:480px">
+          <div class="modal-header">
+            <h2>글꼴 설정</h2>
+            <button type="button" class="tbtn icon" data-close-modal>✕</button>
+          </div>
+          <div class="modal-content" style="gap:14px">
+            <div class="cr-font-grid">
+              ${fontChoices
+                .map(
+                  ([k, name, desc, cssF]) => `
+                <button type="button" class="cr-radio-card ${fontKey === k ? 'on' : ''}" data-pick-crfont="${k}" style="font-family:${cssF}">
+                  <strong style="font-size:14px">${esc(name)}</strong>
+                  <span class="sub small" style="font-family:var(--font);line-height:1.38">${esc(desc)}</span>
+                </button>`
+                )
+                .join('')}
+            </div>
+
+            <div class="sub-card" id="crFontPreviewBox" style="font-family:${activeCssFont};font-size:${fSize}px;line-height:${lHeight};padding:14px">
+              <div style="color:var(--chat-nar-ink);font-style:${italicNar ? 'italic' : 'normal'};margin-bottom:8px">창밖으로 느리게 빗방울이 흘러내리고, 조용한 방 안에는 찻잔을 내려놓는 소리만이 낮게 울렸다.</div>
+              <div>"기다리고 있었어. 이리 와 앉아."</div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div class="field-block">
+                <div class="field-head"><span class="small">글자 크기</span><span class="small num" id="lblCrFSize">${fSize}px</span></div>
+                <input type="range" min="13" max="22" step="0.5" value="${fSize}" id="rngCrFSize">
+              </div>
+              <div class="field-block">
+                <div class="field-head"><span class="small">줄간격</span><span class="small num" id="lblCrLHeight">${lHeight.toFixed(2)}</span></div>
+                <input type="range" min="1.45" max="2.15" step="0.05" value="${lHeight}" id="rngCrLHeight">
+              </div>
+            </div>
+
+            <label style="display:flex;align-items:center;justify-content:space-between;padding:9px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
+              <span style="font-size:13px;font-weight:600">서술 지문 기울임꼴(이탤릭) 표시</span>
+              <input type="checkbox" class="switch" id="chkCrItalicNar" ${italicNar ? 'checked' : ''}>
+            </label>
+          </div>
+          <div class="modal-footer" style="gap:8px">
+            <button type="button" class="btn" style="flex:1" data-close-modal>취소</button>
+            <button type="button" class="btn primary" style="flex:1.4" id="btnConfirmCrFont">확인</button>
+          </div>
+        </div>`);
+
+      document.querySelectorAll('[data-pick-crfont]').forEach((b) => {
+        b.onclick = () => {
+          fontKey = b.dataset.pickCrfont;
+          paint();
+        };
+      });
+      $('rngCrFSize').oninput = (e) => {
+        fSize = Number(e.target.value);
+        $('lblCrFSize').textContent = `${fSize}px`;
+        const box = $('crFontPreviewBox');
+        if (box) box.style.fontSize = `${fSize}px`;
+      };
+      $('rngCrLHeight').oninput = (e) => {
+        lHeight = Number(e.target.value);
+        $('lblCrLHeight').textContent = lHeight.toFixed(2);
+        const box = $('crFontPreviewBox');
+        if (box) box.style.lineHeight = String(lHeight);
+      };
+      $('chkCrItalicNar').onchange = (e) => {
+        italicNar = e.target.checked;
+        const firstDiv = $('crFontPreviewBox')?.firstElementChild;
+        if (firstDiv) firstDiv.style.fontStyle = italicNar ? 'italic' : 'normal';
+      };
+      $('btnConfirmCrFont').onclick = async () => {
+        p.fontFamily = fontKey;
+        p.fontSize = fSize;
+        p.lineHeight = lHeight;
+        p.italicNarration = italicNar;
+        await savePrefs();
+        closeModal();
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+        toast('글꼴 설정을 적용했어요.');
+      };
+    };
+
+    paint();
+  }
+
+  // 크랙 '요약 메모리' 모달
+  function openCrackSummaryMemoryModal(room, story, persona) {
+    ensureRoomMemoryAndFlags(room);
+    let mTab = 'cards';
+
+    const paint = () => {
+      const { mem } = ensureRoomMemoryAndFlags(room);
+      const cards = mem.summaryCards;
+      openModal(`
+        <div class="modal-sheet wide" style="max-width:580px">
+          <div class="modal-header">
+            <h2>요약 메모리</h2>
+            <div style="display:flex;align-items:center;gap:6px">
+              <button type="button" class="btn sm soft" id="btnCrMemOpenFullRph">RP 도우미 전체 창 ›</button>
+              <button type="button" class="tbtn icon" data-close-modal>✕</button>
+            </div>
+          </div>
+          <div class="modal-content" style="gap:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--panel-2)">
+              <div>
+                <div style="font-weight:700;font-size:13.5px">대화에 요약 메모리 반영</div>
+                <div class="sub small">마지막 요약: ${mem.lastSummarizedTurn || 0}턴 · 활성 카드 ${
+                  cards.filter((c) => c.enabled !== false).length
+                }/${cards.length}장</div>
+              </div>
+              <input type="checkbox" class="switch" id="chkCrMemMaster" ${room.rpMemoryEnabled !== false ? 'checked' : ''}>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+              <div class="seg">
+                <button type="button" class="${mTab === 'cards' ? 'on' : ''}" data-crmtab="cards">장기 기억 (${cards.length})</button>
+                <button type="button" class="${mTab === 'sit' ? 'on' : ''}" data-crmtab="sit">상황 · 사건 · 복선</button>
+                <button type="button" class="${mTab === 'rel' ? 'on' : ''}" data-crmtab="rel">관계도 (${mem.relations.length})</button>
+              </div>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn sm primary" id="btnCrMemAutoSum">자동 요약</button>
+                ${
+                  mTab === 'cards'
+                    ? `<button type="button" class="btn sm" id="btnCrMemAddCard">+ 기억 추가</button>`
+                    : mTab === 'rel'
+                    ? `<button type="button" class="btn sm" id="btnCrMemAddRel">+ 인물 추가</button>`
+                    : ''
+                }
+              </div>
+            </div>
+
+            ${
+              mTab === 'cards'
+                ? `<div style="display:flex;flex-direction:column;gap:8px;max-height:330px;overflow-y:auto">
+                    ${
+                      !cards.length
+                        ? `<div class="sub-card" style="padding:22px 12px;text-align:center"><span class="sub small">저장된 장기 기억 카드가 없습니다. <b>[자동 요약]</b> 또는 <b>[+ 기억 추가]</b>를 눌러 보세요.</span></div>`
+                        : cards
+                            .map(
+                              (c, idx) => `
+                            <div class="sub-card" style="padding:10px 12px;gap:6px">
+                              <div style="display:flex;align-items:center;gap:8px">
+                                <input type="checkbox" class="switch" data-crm-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
+                                <input class="inp" data-crm-title="${idx}" maxlength="24" value="${esc(c.title || '')}" placeholder="제목 (20자 이내)" style="font-weight:700;flex:1;padding:5px 9px">
+                                <button type="button" class="tbtn icon" data-crm-del="${idx}" title="삭제">✕</button>
+                              </div>
+                              <textarea class="inp" data-crm-body="${idx}" rows="2" maxlength="340" placeholder="기억할 핵심 사건 · 관계 변화 · 약속 (300자 이내)">${esc(
+                                c.summary || ''
+                              )}</textarea>
+                            </div>`
+                            )
+                            .join('')
+                    }
+                  </div>`
+                : mTab === 'sit'
+                ? `<div style="display:flex;flex-direction:column;gap:10px">
+                    <div class="field-block">
+                      <span class="small sub" style="font-weight:600">현재 상황</span>
+                      <textarea class="inp" id="inpCrMemSit" rows="2" placeholder="현재 날짜·장소와 직전 장면 요약">${esc(
+                        mem.currentSituation || ''
+                      )}</textarea>
+                    </div>
+                    <div class="field-block">
+                      <span class="small sub" style="font-weight:600">주요 사건 일지</span>
+                      <textarea class="inp" id="inpCrMemLog" rows="3" placeholder="시간순 핵심 사건 요약">${esc(mem.eventLog || '')}</textarea>
+                    </div>
+                    <div class="field-block">
+                      <span class="small sub" style="font-weight:600">미회수 복선 · 약속</span>
+                      <textarea class="inp" id="inpCrMemFore" rows="2" placeholder="아직 회수되지 않은 약속·기한·비밀">${esc(
+                        mem.foreshadowing || ''
+                      )}</textarea>
+                    </div>
+                  </div>`
+                : `<div style="display:flex;flex-direction:column;gap:8px;max-height:330px;overflow-y:auto">
+                    ${
+                      !mem.relations.length
+                        ? `<div class="sub-card" style="padding:22px 12px;text-align:center"><span class="sub small">등록된 인물 관계가 없습니다.</span></div>`
+                        : mem.relations
+                            .map(
+                              (r, idx) => `
+                            <div class="sub-card" style="padding:10px 12px;gap:6px">
+                              <div style="display:flex;gap:6px;align-items:center">
+                                <input class="inp" data-crmr-from="${idx}" value="${esc(r.from || '')}" placeholder="인물명" style="max-width:130px;font-weight:700">
+                                <span class="sub small">→</span>
+                                <input class="inp" data-crmr-to="${idx}" value="${esc(r.to || persona.name)}" placeholder="상대" style="max-width:120px">
+                                <input class="inp" data-crmr-sp="${idx}" value="${esc(r.speech || '')}" placeholder="호칭 · 말투" style="flex:1">
+                                <button type="button" class="tbtn icon" data-crmr-del="${idx}">✕</button>
+                              </div>
+                              <input class="inp" data-crmr-rel="${idx}" value="${esc(r.relation || '')}" placeholder="현재 관계 · 감정선">
+                              <input class="inp" data-crmr-kn="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실 (직접 확인한 것)">
+                              <input class="inp" data-crmr-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 · 오해 (독심 금지)">
+                            </div>`
+                            )
+                            .join('')
+                    }
+                  </div>`
+            }
+          </div>
+          <div class="modal-footer" style="gap:8px">
+            <button type="button" class="btn" style="flex:1" data-close-modal>닫기</button>
+            <button type="button" class="btn primary" style="flex:1.4" id="btnCrMemSave">저장</button>
+          </div>
+        </div>`);
+
+      const syncMemDom = () => {
+        if ($('chkCrMemMaster')) room.rpMemoryEnabled = $('chkCrMemMaster').checked;
+        if (mTab === 'cards') {
+          cards.forEach((c, idx) => {
+            const onEl = document.querySelector(`[data-crm-on="${idx}"]`);
+            const tEl = document.querySelector(`[data-crm-title="${idx}"]`);
+            const bEl = document.querySelector(`[data-crm-body="${idx}"]`);
+            if (onEl) c.enabled = onEl.checked;
+            if (tEl) c.title = tEl.value.trim();
+            if (bEl) c.summary = bEl.value.trim();
+          });
+        } else if (mTab === 'sit') {
+          if ($('inpCrMemSit')) mem.currentSituation = $('inpCrMemSit').value;
+          if ($('inpCrMemLog')) mem.eventLog = $('inpCrMemLog').value;
+          if ($('inpCrMemFore')) mem.foreshadowing = $('inpCrMemFore').value;
+        } else if (mTab === 'rel') {
+          mem.relations.forEach((r, idx) => {
+            r.from = document.querySelector(`[data-crmr-from="${idx}"]`)?.value.trim() || '';
+            r.to = document.querySelector(`[data-crmr-to="${idx}"]`)?.value.trim() || '';
+            r.speech = document.querySelector(`[data-crmr-sp="${idx}"]`)?.value.trim() || '';
+            r.relation = document.querySelector(`[data-crmr-rel="${idx}"]`)?.value.trim() || '';
+            r.knows = document.querySelector(`[data-crmr-kn="${idx}"]`)?.value.trim() || '';
+            r.secrets = document.querySelector(`[data-crmr-sec="${idx}"]`)?.value.trim() || '';
+          });
+        }
+      };
+
+      document.querySelectorAll('[data-crmtab]').forEach((b) => {
+        b.onclick = () => {
+          syncMemDom();
+          mTab = b.dataset.crmtab;
+          paint();
+        };
+      });
+      $('btnCrMemOpenFullRph').onclick = async () => {
+        syncMemDom();
+        await S.saveRoom(room);
+        openRpHelperModal('ltm');
+      };
+      $('btnCrMemAddCard')?.addEventListener('click', () => {
+        syncMemDom();
+        cards.unshift({ id: S.uid('ltm'), title: '', summary: '', enabled: true, updatedAt: Date.now() });
+        paint();
+      });
+      $('btnCrMemAddRel')?.addEventListener('click', () => {
+        syncMemDom();
+        mem.relations.push({ from: '', to: persona.name, relation: '', speech: '', knows: '', secrets: '' });
+        paint();
+      });
+      document.querySelectorAll('[data-crm-del]').forEach((b) => {
+        b.onclick = () => {
+          syncMemDom();
+          cards.splice(Number(b.dataset.crmDel), 1);
+          paint();
+        };
+      });
+      document.querySelectorAll('[data-crmr-del]').forEach((b) => {
+        b.onclick = () => {
+          syncMemDom();
+          mem.relations.splice(Number(b.dataset.crmrDel), 1);
+          paint();
+        };
+      });
+      $('btnCrMemAutoSum').onclick = async () => {
+        if (!hasAnyLlmKey()) {
+          closeModal();
+          toast('먼저 [설정 → AI 연결]에서 API 키를 등록해 주세요.', 'warn');
+          openSettingsModal('ai');
+          return;
+        }
+        syncMemDom();
+        const btn = $('btnCrMemAutoSum');
+        btn.disabled = true;
+        btn.textContent = '요약 중…';
+        try {
+          const res = await RP.organizeRoomMemory({
+            story,
+            room,
+            persona,
+            prefs: state.prefs,
+            secrets: state.secrets,
+            onStatus: (m) => toast(m, 'ok', 2200),
+          });
+          room.rpMemory = res.memory;
+          room.rpMemoryEnabled = true;
+          await S.saveRoom(room);
+          renderActiveChatRoom();
+          paint();
+          toast(`요약 메모리 갱신 완료 (${res.usedChannel})`);
+        } catch (err) {
+          toast(err.message || '자동 요약 실패', 'err', 4200);
+          btn.disabled = false;
+          btn.textContent = '자동 요약';
+        }
+      };
+      $('btnCrMemSave').onclick = async () => {
+        syncMemDom();
+        mem.updatedAt = Date.now();
+        await S.saveRoom(room);
+        closeModal();
+        renderActiveChatRoom();
+        toast('요약 메모리를 저장했어요.');
+      };
+    };
+
+    paint();
+  }
+
+  function openCrackShortcutsGuideModal() {
+    openModal(`
+      <div class="modal-sheet" style="max-width:440px">
+        <div class="modal-header">
+          <h2>키보드 단축키</h2>
+          <button type="button" class="tbtn icon" data-close-modal>✕</button>
+        </div>
+        <div class="modal-content" style="gap:12px">
+          <label style="display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
+            <div>
+              <div style="font-weight:600;font-size:13px">Enter 키로 바로 전송</div>
+              <div class="sub small">끄면 Enter는 줄바꿈으로 작동합니다.</div>
+            </div>
+            <input type="checkbox" class="switch" id="chkCrEnterSend" ${state.prefs.enterToSend !== false ? 'checked' : ''}>
+          </label>
+          <div class="sub-card" style="gap:8px;font-size:13px">
+            <div style="display:flex;justify-content:space-between"><span>메시지 보내기</span><code>Enter</code></div>
+            <div style="display:flex;justify-content:space-between"><span>줄바꿈</span><code>Shift + Enter</code></div>
+            <div style="display:flex;justify-content:space-between"><span>상황·행동 지문 입력</span><code>*지문*</code></div>
+            <div style="display:flex;justify-content:space-between"><span>단축어 실행</span><code>/단축어이름</code></div>
+            <div style="display:flex;justify-content:space-between"><span>열린 모달 · 팝오버 닫기</span><code>Esc</code></div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn primary" style="width:100%" data-close-modal>확인</button>
+        </div>
+      </div>`);
+    $('chkCrEnterSend')?.addEventListener('change', async (e) => {
+      state.prefs.enterToSend = e.target.checked;
+      await savePrefs();
+    });
+  }
+
+  function openCrackRoomFolderModal(room) {
+    const folders = Array.isArray(state.prefs.roomFolders) ? state.prefs.roomFolders : [];
+    openModal(`
+      <div class="modal-sheet narrow" style="max-width:400px">
+        <div class="modal-header">
+          <h2>보관함 지정</h2>
+          <button type="button" class="tbtn icon" data-close-modal>✕</button>
+        </div>
+        <div class="modal-content" style="gap:6px">
+          <button type="button" class="nav-btn ${!room.folderId ? 'on' : ''}" data-pick-rmfld="">선택 안 함</button>
+          ${folders
+            .map(
+              (f) =>
+                `<button type="button" class="nav-btn ${room.folderId === f.id ? 'on' : ''}" data-pick-rmfld="${esc(f.id)}">${esc(
+                  f.name
+                )}</button>`
+            )
+            .join('')}
+        </div>
+        <div class="modal-footer" style="justify-content:space-between">
+          <button type="button" class="btn soft" id="btnCrNewFldInModal">+ 새 보관함 만들기</button>
+          <button type="button" class="btn" data-close-modal>닫기</button>
+        </div>
+      </div>`);
+
+    document.querySelectorAll('[data-pick-rmfld]').forEach((b) => {
+      b.onclick = async () => {
+        room.folderId = b.dataset.pickRmfld;
+        await S.saveRoom(room);
+        closeModal();
+        renderSidebarAndCounts();
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+        toast(room.folderId ? '보관함에 담았어요.' : '보관함 지정을 해제했어요.');
+      };
+    });
+    $('btnCrNewFldInModal').onclick = () => {
+      closeModal();
+      window.__openCreateFolderModal?.();
+    };
+  }
+
+  function openCrackExportModal(story, room, persona) {
+    openModal(`
+      <div class="modal-sheet narrow" style="max-width:420px">
+        <div class="modal-header">
+          <h2>대화 내보내기</h2>
+          <button type="button" class="tbtn icon" data-close-modal>✕</button>
+        </div>
+        <div class="modal-content" style="gap:10px">
+          <button type="button" class="btn primary" id="btnCrSendLibrary">크랙 라이브러리 서재로 보내기</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+            <button type="button" class="btn" data-crexp-fmt="html">단행본 HTML</button>
+            <button type="button" class="btn" data-crexp-fmt="epub">EPUB 전자책</button>
+            <button type="button" class="btn" data-crexp-fmt="txt">TXT 텍스트</button>
+            <button type="button" class="btn" data-crexp-fmt="json">원본 JSON</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn" style="width:100%" data-close-modal>닫기</button>
+        </div>
+      </div>`);
+    $('btnCrSendLibrary').onclick = async () => {
+      const res = await FX.sendToCrackLibrary(story, room, persona, state.prefs.crackLibraryUrl);
+      toast(res.mode === 'direct' ? '크랙 라이브러리 서재로 전송했어요!' : '서재 호환 파일을 저장했어요!');
+    };
+    document.querySelectorAll('[data-crexp-fmt]').forEach((b) => {
+      b.onclick = () => FX.exportRoomLog(b.dataset.crexpFmt, story, room, persona);
+    });
   }
 
   function renderChatDrawer() {
@@ -2490,388 +3795,33 @@
     if ($('drawerEpisodeTitle')) $('drawerEpisodeTitle').textContent = room.title || story.title || '대화방';
     if ($('drawerStartMeta')) $('drawerStartMeta').textContent = room.startSetName || startSet?.name || '기본 시작';
 
-    // 2뎁스: 유저 노트 (부모 메뉴명 === 헤더명 100% 일치)
-    if (state.drawerSubView === 'notes') {
-      const stDefNote = (story?.id && state.prefs.storyDefaultNotes?.[story.id]) || '';
-      body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 채팅방 설정</button>
-          <strong style="font-size:13.5px">유저 노트</strong>
-        </div>
-        <label class="rph-status-row" style="cursor:pointer">
-          <span style="font-weight:700;font-size:13px">대화에 유저 노트 전달</span>
-          <input type="checkbox" class="switch" id="drChkUseUserNote" ${flags.useUserNote ? 'checked' : ''}>
-        </label>
-        <div class="field-block">
-          <div class="field-head"><span>이 대화방 유저 노트</span><span class="char-counter" id="drNoteLen">${(room.userNote || '').length.toLocaleString()}자</span></div>
-          <textarea class="inp" id="drInpUserNote" rows="6" placeholder="이번 대화방에서 AI가 기억할 내 설정이나 진행 방향">${esc(room.userNote || '')}</textarea>
-        </div>
-        ${
-          story?.id
-            ? `<div class="field-block">
-                <div class="field-head"><span>이 작품 기본 유저 노트 (새 대화방 자동 적용)</span></div>
-                <textarea class="inp" id="drInpStoryDefNote" rows="3" placeholder="이 작품에서 새 대화를 시작할 때마다 기본으로 넣을 설정">${esc(
-                  stDefNote
-                )}</textarea>
-              </div>`
-            : ''
-        }
-        <details>
-          <summary class="small sub" style="cursor:pointer;font-weight:650">고급: 장면 메모 · 하단 고정 지침</summary>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-            <textarea class="inp" id="drInpMemo" rows="2" placeholder="현재 장면 메모">${esc(room.roomMemo || '')}</textarea>
-            <textarea class="inp" id="drInpBottom" rows="2" placeholder="매 턴 하단 고정 지침">${esc(room.bottomForce || '')}</textarea>
-          </div>
-        </details>
-        <button type="button" class="btn primary" id="btnSaveDrawerNotes">저장</button>`;
-
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
-      $('drInpUserNote').oninput = (e) => {
-        $('drNoteLen').textContent = `${e.target.value.length.toLocaleString()}자`;
-      };
-      $('btnSaveDrawerNotes').onclick = async () => {
-        room.rpFlags.useUserNote = $('drChkUseUserNote').checked;
-        room.userNote = $('drInpUserNote').value;
-        if ($('drInpMemo')) room.roomMemo = $('drInpMemo').value;
-        if ($('drInpBottom')) room.bottomForce = $('drInpBottom').value;
-        if (story?.id && $('drInpStoryDefNote')) {
-          state.prefs.storyDefaultNotes = state.prefs.storyDefaultNotes || {};
-          const v = $('drInpStoryDefNote').value.trim();
-          if (v) state.prefs.storyDefaultNotes[story.id] = v;
-          else delete state.prefs.storyDefaultNotes[story.id];
-          await savePrefs();
-        }
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-        toast('유저 노트를 저장했어요.');
-      };
-      return;
-    }
-
-    // 2뎁스: 요약 메모리 (크랙 요약 메모리 카드 + 자동 요약)
-    if (state.drawerSubView === 'memory') {
-      const cards = mem.summaryCards;
-      body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 채팅방 설정</button>
-          <strong style="font-size:13.5px">요약 메모리</strong>
-        </div>
-
-        <div class="rph-status-row">
-          <div>
-            <div style="font-weight:700;font-size:13px">장기 기억 전달 ${room.rpMemoryEnabled !== false ? '켜짐' : '꺼짐'}</div>
-            <div class="sub small">마지막 요약: ${mem.lastSummarizedTurn || 0}턴 · 카드 ${cards.length}장</div>
-          </div>
-          <input type="checkbox" class="switch" id="drChkMemMaster" ${room.rpMemoryEnabled !== false ? 'checked' : ''}>
-        </div>
-
-        <div style="display:flex;gap:6px">
-          <button type="button" class="btn primary" style="flex:1" id="btnDrAutoSummarize">자동 요약</button>
-          <button type="button" class="btn" id="btnDrAddLtmCard">+ 카드 추가</button>
-          <button type="button" class="btn sm" id="btnDrOpenFullRph" title="전체 RP 도우미 창으로 보기">전체 창</button>
-        </div>
-
-        <div style="display:flex;flex-direction:column;gap:8px">
-          ${
-            !cards.length
-              ? `<div class="sub-card" style="padding:12px;text-align:center">
-                  <span class="sub small">아직 저장된 기억 카드가 없어요. <b>[자동 요약]</b>이나 <b>[+ 카드 추가]</b>를 눌러 보세요.</span>
-                </div>`
-              : cards
-                  .map(
-                    (c, idx) => `
-                  <div class="sub-card" style="padding:10px;gap:6px">
-                    <div style="display:flex;align-items:center;gap:6px">
-                      <input type="checkbox" data-dr-card-on="${idx}" ${c.enabled !== false ? 'checked' : ''} title="이 카드 전달 켜기/끄기">
-                      <input class="inp" data-dr-card-title="${idx}" maxlength="24" value="${esc(c.title || '')}" placeholder="제목 (20자 이내)" style="padding:4px 8px;font-size:12.5px;font-weight:700;flex:1">
-                      <button type="button" class="tbtn icon" data-dr-card-del="${idx}" title="삭제" style="width:24px;height:24px">✕</button>
-                    </div>
-                    <textarea class="inp" data-dr-card-body="${idx}" rows="3" maxlength="340" placeholder="기억할 핵심 사건·약속·관계 변화 (300자 이내)" style="font-size:12.5px">${esc(
-                      c.summary || ''
-                    )}</textarea>
-                  </div>`
-                  )
-                  .join('')
-          }
-        </div>
-
-        <details class="sub-card" style="padding:10px 12px" ${mem.currentSituation || mem.eventLog || mem.foreshadowing ? 'open' : ''}>
-          <summary class="small" style="cursor:pointer;font-weight:700">현재 상황 · 사건 일지 · 복선</summary>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:8px">
-            <textarea class="inp" id="drMemCur" rows="2" placeholder="현재 상황">${esc(mem.currentSituation || '')}</textarea>
-            <textarea class="inp" id="drMemLog" rows="3" placeholder="주요 사건 일지">${esc(mem.eventLog || '')}</textarea>
-            <textarea class="inp" id="drMemFore" rows="2" placeholder="복선 · 약속">${esc(mem.foreshadowing || '')}</textarea>
-          </div>
-        </details>
-
-        <button type="button" class="btn primary" id="btnDrSaveLtm">요약 메모리 저장</button>`;
-
-      const syncDraftFromDom = () => {
-        cards.forEach((c, idx) => {
-          const onEl = body.querySelector(`[data-dr-card-on="${idx}"]`);
-          const tEl = body.querySelector(`[data-dr-card-title="${idx}"]`);
-          const bEl = body.querySelector(`[data-dr-card-body="${idx}"]`);
-          if (onEl) c.enabled = onEl.checked;
-          if (tEl) c.title = tEl.value.trim();
-          if (bEl) c.summary = bEl.value.trim();
-        });
-        if ($('drMemCur')) mem.currentSituation = $('drMemCur').value;
-        if ($('drMemLog')) mem.eventLog = $('drMemLog').value;
-        if ($('drMemFore')) mem.foreshadowing = $('drMemFore').value;
-      };
-
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
-      $('btnDrOpenFullRph').onclick = () => openRpHelperModal('ltm');
-      $('drChkMemMaster').onchange = async (e) => {
-        room.rpMemoryEnabled = e.target.checked;
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-      };
-      $('btnDrAddLtmCard').onclick = () => {
-        syncDraftFromDom();
-        cards.unshift({ id: S.uid('ltm'), title: '', summary: '', enabled: true, updatedAt: Date.now() });
-        renderChatDrawer();
-      };
-      body.querySelectorAll('[data-dr-card-del]').forEach((b) => {
-        b.onclick = async () => {
-          syncDraftFromDom();
-          cards.splice(Number(b.dataset.drCardDel), 1);
-          await S.saveRoom(room);
-          renderActiveChatRoom();
-        };
-      });
-      $('btnDrAutoSummarize').onclick = async () => {
-        if (!hasAnyLlmKey()) {
-          toast('먼저 [설정 → AI 연결]에서 API 키를 등록해 주세요.', 'warn');
-          openSettingsModal('ai');
-          return;
-        }
-        const btn = $('btnDrAutoSummarize');
-        btn.disabled = true;
-        btn.textContent = '요약 중…';
-        try {
-          syncDraftFromDom();
-          const res = await RP.organizeRoomMemory({
-            story,
-            room,
-            persona,
-            prefs: state.prefs,
-            secrets: state.secrets,
-            onStatus: (m) => toast(m, 'ok', 2200),
-          });
-          room.rpMemory = res.memory;
-          room.rpMemoryEnabled = true;
-          await S.saveRoom(room);
-          renderActiveChatRoom();
-          toast(`요약 메모리 갱신 완료! (${res.usedChannel})`);
-        } catch (err) {
-          toast(err.message || '자동 요약 실패', 'err', 4200);
-          btn.disabled = false;
-          btn.textContent = '자동 요약';
-        }
-      };
-      $('btnDrSaveLtm').onclick = async () => {
-        syncDraftFromDom();
-        mem.updatedAt = Date.now();
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-        toast('요약 메모리를 저장했어요.');
-      };
-      return;
-    }
-
-    // 2뎁스: 글꼴 · 크기 (부모 메뉴명 === 헤더명 100% 일치)
-    if (state.drawerSubView === 'style') {
-      body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 채팅방 설정</button>
-          <strong style="font-size:13.5px">글꼴 · 크기</strong>
-        </div>
-        <div class="sub-card">
-          <div class="field-block">
-            <span class="small sub">채팅 본문 글꼴</span>
-            <select class="inp" id="drSelFont">
-              <option value="sans" ${p.fontFamily === 'sans' ? 'selected' : ''}>프리텐다드 (크랙 기본 고딕)</option>
-              <option value="bookk" ${p.fontFamily === 'bookk' ? 'selected' : ''}>부크크명조</option>
-              <option value="kopub" ${p.fontFamily === 'kopub' ? 'selected' : ''}>코펍바탕</option>
-              <option value="ridi" ${p.fontFamily === 'ridi' ? 'selected' : ''}>리디바탕</option>
-              <option value="maru" ${p.fontFamily === 'maru' ? 'selected' : ''}>마루부리</option>
-              <option value="serif" ${p.fontFamily === 'serif' ? 'selected' : ''}>고운바탕</option>
-              <option value="dodum" ${p.fontFamily === 'dodum' ? 'selected' : ''}>고운돋움</option>
-              <option value="pixel" ${p.fontFamily === 'pixel' ? 'selected' : ''}>네오둥근모</option>
-            </select>
-          </div>
-          <div class="field-block">
-            <div class="field-head"><span class="small">글자 크기</span><span class="small num" id="lblFontSize">${p.fontSize}px</span></div>
-            <input type="range" min="13" max="23" step="0.5" value="${p.fontSize}" id="rngFontSize">
-          </div>
-          <div class="field-block">
-            <div class="field-head"><span class="small">줄간격</span><span class="small num" id="lblLineHeight">${p.lineHeight}</span></div>
-            <input type="range" min="1.45" max="2.15" step="0.05" value="${p.lineHeight}" id="rngLineHeight">
-          </div>
-          <div class="field-block">
-            <span class="small sub">내 메시지 표시</span>
-            <select class="inp" id="drSelUserStyle">
-              <option value="bubble" ${p.userBubbleStyle === 'bubble' ? 'selected' : ''}>우측 말풍선 (크랙 기본)</option>
-              <option value="novel" ${p.userBubbleStyle === 'novel' ? 'selected' : ''}>소설 본문형</option>
-            </select>
-          </div>
-          ${
-            p.chatViewMode === 'pastel_theme'
-              ? `<div class="field-block">
-                  <div class="field-head"><span class="small">테마 모드 대사 형광펜 농도</span><span class="small num" id="lblDlgStr">${p.dialogueStrength}%</span></div>
-                  <input type="range" min="0" max="32" step="2" value="${p.dialogueStrength}" id="rngDlgStr">
-                </div>`
-              : ''
-          }
-        </div>
-        <div class="sub-card">
-          <strong style="font-size:12.5px">배경 효과 (선택)</strong>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <div>
-              <span class="small sub">날씨 효과</span>
-              <select class="inp" id="drSelWeather">
-                <option value="off" ${p.weatherEffect === 'off' ? 'selected' : ''}>끄기</option>
-                <option value="auto" ${p.weatherEffect === 'auto' ? 'selected' : ''}>자동 감지</option>
-                <option value="snow" ${p.weatherEffect === 'snow' ? 'selected' : ''}>첫눈</option>
-                <option value="rain" ${p.weatherEffect === 'rain' ? 'selected' : ''}>빗방울</option>
-                <option value="petal" ${p.weatherEffect === 'petal' ? 'selected' : ''}>벚꽃잎</option>
-                <option value="firefly" ${p.weatherEffect === 'firefly' ? 'selected' : ''}>반딧불이</option>
-              </select>
-            </div>
-            <div>
-              <span class="small sub">환경음</span>
-              <select class="inp" id="drSelSound">
-                <option value="off" ${p.ambientSound === 'off' ? 'selected' : ''}>끄기</option>
-                <option value="rain" ${p.ambientSound === 'rain' ? 'selected' : ''}>빗소리</option>
-                <option value="fire" ${p.ambientSound === 'fire' ? 'selected' : ''}>모닥불</option>
-                <option value="wind" ${p.ambientSound === 'wind' ? 'selected' : ''}>밤바람</option>
-              </select>
-            </div>
-          </div>
-        </div>`;
-
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
-      $('drSelFont').onchange = async (e) => { p.fontFamily = e.target.value; await savePrefs(); };
-      $('drSelUserStyle').onchange = async (e) => { p.userBubbleStyle = e.target.value; await savePrefs(); };
-      $('rngFontSize').oninput = async (e) => {
-        p.fontSize = Number(e.target.value);
-        $('lblFontSize').textContent = `${p.fontSize}px`;
-        await savePrefs();
-      };
-      $('rngLineHeight').oninput = async (e) => {
-        p.lineHeight = Number(e.target.value);
-        $('lblLineHeight').textContent = p.lineHeight.toFixed(2);
-        await savePrefs();
-      };
-      $('rngDlgStr')?.addEventListener('input', async (e) => {
-        p.dialogueStrength = Number(e.target.value);
-        p.dialogueHighlight = p.dialogueStrength > 0;
-        $('lblDlgStr').textContent = `${p.dialogueStrength}%`;
-        await savePrefs();
-        renderActiveChatRoom();
-      });
-      $('drSelWeather').onchange = async (e) => {
-        p.weatherEffect = e.target.value;
-        await savePrefs();
-        renderActiveChatRoom();
-      };
-      $('drSelSound').onchange = async (e) => {
-        p.ambientSound = e.target.value;
-        await savePrefs();
-        FX.SoundEngine.playAmbientPreset(p.ambientSound, p.ambientVolume, p.customBgmUrl);
-      };
-      return;
-    }
-
-    // 2뎁스: 답변 길이 (실제 크랙 사이드 패널의 '답변 길이' 메뉴)
-    if (state.drawerSubView === 'length') {
-      const lenChoices = [
-        ['dearest_1500', '기본 분량 · 1,500~2,000자'],
-        ['mid_1200', '중간 분량 · 1,150~1,500자'],
-        ['compact', '짧은 분량 · 750~1,100자'],
-        ['long', '장문 분량 · 2,100~2,700자'],
-        ['free', '자유 분량 (제한 없음)'],
-      ];
-      const curLen = p.replyLengthMode === 'crack_std' || !p.replyLengthMode ? 'dearest_1500' : p.replyLengthMode;
-      body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 사이드 패널</button>
-          <strong style="font-size:13.5px">답변 길이</strong>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">
-          ${lenChoices
-            .map(
-              ([val, lbl]) => `
-            <button type="button" class="drawer-flat-row ${curLen === val ? 'on' : ''}" data-dr-len="${val}" style="border:1px solid var(--border-subtle);background:${
-                curLen === val ? 'var(--panel-2)' : 'transparent'
-              }">
-              <span>${esc(lbl)}</span>
-              <span class="drawer-row-right">${curLen === val ? '선택됨' : ''}</span>
-            </button>`
-            )
-            .join('')}
-        </div>`;
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
-      body.querySelectorAll('[data-dr-len]').forEach((b) => {
-        b.onclick = async () => {
-          p.replyLengthMode = b.dataset.drLen;
-          await savePrefs();
-          renderChatDrawer();
-          toast('답변 분량을 변경했어요.');
-        };
-      });
-      return;
-    }
-
-    // 2뎁스: 대화 내보내기
-    if (state.drawerSubView === 'export') {
-      body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 사이드 패널</button>
-          <strong style="font-size:13.5px">대화 내보내기</strong>
-        </div>
-        <div class="sub-card">
-          <button type="button" class="btn primary" id="btnSendToCrackLibrary">크랙 라이브러리 서재로 보내기</button>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px">
-            <button type="button" class="btn" data-exp-fmt="html">단행본 HTML</button>
-            <button type="button" class="btn" data-exp-fmt="epub">EPUB 전자책</button>
-            <button type="button" class="btn" data-exp-fmt="txt">TXT 텍스트</button>
-            <button type="button" class="btn" data-exp-fmt="json">원본 JSON</button>
-          </div>
-        </div>`;
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
-      $('btnSendToCrackLibrary').onclick = async () => {
-        const res = await FX.sendToCrackLibrary(story, room, persona, p.crackLibraryUrl);
-        toast(res.mode === 'direct' ? '크랙 라이브러리 서재로 전송했어요!' : '서재 호환 파일을 저장했어요!');
-      };
-      body.querySelectorAll('[data-exp-fmt]').forEach((b) => {
-        b.onclick = () => FX.exportRoomLog(b.dataset.expFmt, story, room, persona);
-      });
-      return;
-    }
-
-    // 2뎁스: 스토리 이벤트
     if (state.drawerSubView === 'events') {
       const unlocked = L.findUnlockedEvents(story, room, startSet?.name);
       body.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <button type="button" class="btn sm" id="btnDrBackMenu">← 사이드 패널</button>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:6px">
+          <button type="button" class="btn sm" id="btnDrBackMenu">← 채팅방 설정</button>
           <strong style="font-size:13.5px">스토리 이벤트</strong>
         </div>
-        ${unlocked
-          .map(
-            (ev, idx) => `
-          <div class="sub-card" style="padding:11px;gap:6px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <strong style="font-size:13px">${ev.hidden ? '숨겨진 이벤트' : esc(ev.name)}</strong>
-              <button type="button" class="btn sm soft" data-trigger-ev="${idx}">이번 턴 진행</button>
-            </div>
-            <div class="sub small">${esc(ev.hidden ? '조건을 만족하면 열려요.' : ev.hint || ev.condition)}</div>
-          </div>`
-          )
-          .join('')}`;
-      $('btnDrBackMenu').onclick = () => { state.drawerSubView = ''; renderChatDrawer(); };
+        ${
+          !unlocked.length
+            ? `<div class="sub small" style="padding:18px 8px;text-align:center">현재 열려 있는 이벤트가 없습니다.</div>`
+            : unlocked
+                .map(
+                  (ev, idx) => `
+                <div class="sub-card" style="padding:11px;gap:6px">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <strong style="font-size:13px">${ev.hidden ? '숨겨진 이벤트' : esc(ev.name)}</strong>
+                    <button type="button" class="btn sm soft" data-trigger-ev="${idx}">이번 턴 진행</button>
+                  </div>
+                  <div class="sub small">${esc(ev.hidden ? '조건을 만족하면 열려요.' : ev.hint || ev.condition)}</div>
+                </div>`
+                )
+                .join('')
+        }`;
+      $('btnDrBackMenu').onclick = () => {
+        state.drawerSubView = '';
+        renderChatDrawer();
+      };
       body.querySelectorAll('[data-trigger-ev]').forEach((b) => {
         b.onclick = () => {
           const ev = unlocked[Number(b.dataset.triggerEv)];
@@ -2882,76 +3832,106 @@
       return;
     }
 
-    // 1뎁스: 실제 크랙 우측 사이드 패널 1:1 평면 섹션 (채팅방 설정 / 스토리 고급 설정 / 전체 설정 · 단색 18px SVG 아이콘)
     const stats = RP.getMemoryInjectionStats(room, story, persona, p);
+    const mediaEntries = Object.entries(story.mediaMap || {});
     const evCnt = (story.events || []).length;
+    const hasPlayGuide = Boolean((startSet?.playGuide || story?.description || story?.summary || '').trim() || (story?.shortcuts || []).length);
     const noteTrimLen = String(room.userNote || '').trim().length;
-    const noteStatus = !noteTrimLen ? '미입력' : flags.useUserNote ? `${noteTrimLen}자` : '꺼짐';
+    const noteStatus = !noteTrimLen ? '미입력' : flags.useUserNote ? `${noteTrimLen.toLocaleString()}자` : '꺼짐';
     const memStatus =
       room.rpMemoryEnabled === false
         ? '꺼짐'
         : stats.cardsActive > 0
-        ? `카드 ${stats.cardsActive}장`
+        ? `${stats.cardsActive}개`
         : mem.lastSummarizedTurn
         ? `${mem.lastSummarizedTurn}턴`
         : '켜짐';
     const lenShortMap = {
-      dearest_1500: '1,500~2,000자',
-      crack_std: '1,500~2,000자',
-      mid_1200: '1,150~1,500자',
-      compact: '750~1,100자',
-      long: '2,100~2,700자',
+      dearest_1500: '길게',
+      crack_std: '길게',
+      mid_1200: '보통',
+      compact: '짧게',
+      long: '장문',
       free: '자유',
     };
+    const thinkShortMap = { low: '낮게', medium: '보통', high: '깊게' };
+    const proseChoice = PROSE_STYLE_CHOICES.find((c) => c.key === (room.proseStylePreset || p.proseStylePreset || 'default')) || PROSE_STYLE_CHOICES[0];
     const curMode = CHAT_VIEW_MODES[p.chatViewMode] ? p.chatViewMode : 'crack_light';
-    const antiImpOn = (p.commonRules?.enabled ?? true) !== false;
+    const curChatUi = p.crackChatUi === 'bubble' ? 'bubble' : 'novel';
+    const antiImpOn = room.preventUserImpersonation !== false && (p.commonRules?.enabled ?? true) !== false;
+    const activeFldName = folders.find((f) => f.id === room.folderId)?.name || '선택 안 함';
 
     body.innerHTML = `
+      ${
+        mediaEntries.length
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px 2px">
+              <span class="drawer-sec-label" style="padding:0;margin:0">미디어 보관함 (${mediaEntries.length})</span>
+              <button type="button" class="tbtn small" id="drBtnMediaAll" style="font-size:11.5px;min-height:22px;padding:0 6px">전체 보기 ›</button>
+            </div>
+            <div class="cr-drawer-media-strip" id="drMediaStrip">
+              ${mediaEntries
+                .slice(0, 14)
+                .map(
+                  ([k, url]) =>
+                    `<img src="${esc(url)}" alt="${esc(k)}" title="${esc(k.replace(/::/g, ' · '))}" class="cr-drawer-media-thumb" data-dr-zoom="${esc(
+                      url
+                    )}" loading="lazy">`
+                )
+                .join('')}
+            </div>
+            <div class="cr-drawer-divider"></div>`
+          : ''
+      }
+
       <div class="drawer-sec-label">채팅방 설정</div>
       <div class="drawer-flat-list">
-        <div class="drawer-flat-row" style="cursor:default">
+        <button type="button" class="drawer-flat-row" id="drMenuPlayGuide">
+          <span class="drawer-row-left">${CRACK_ICONS.guide}<span>플레이 가이드</span></span>
+          <span class="drawer-row-right">${hasPlayGuide ? '보기 ›' : '›'}</span>
+        </button>
+        <button type="button" class="drawer-flat-row" id="drMenuPersona">
           <span class="drawer-row-left">${UI_ICONS.user}<span>대화 프로필</span></span>
-          <select class="inp" id="drSelPersona" style="width:112px;padding:3px 7px;font-size:12px">
-            ${state.personas
-              .map((ps) => `<option value="${esc(ps.id)}" ${ps.id === room.personaId ? 'selected' : ''}>${esc(ps.name)}</option>`)
-              .join('')}
-          </select>
-        </div>
+          <span class="drawer-row-right" style="display:inline-flex;align-items:center;gap:5px">
+            ${
+              persona?.avatarUrl
+                ? `<img src="${esc(persona.avatarUrl)}" alt="" style="width:18px;height:18px;border-radius:9999px;object-fit:cover">`
+                : ''
+            }
+            <span>${esc(persona?.name || '유저')}</span>
+            <span>›</span>
+          </span>
+        </button>
         <button type="button" class="drawer-flat-row" id="drMenuUserNote">
           <span class="drawer-row-left">${UI_ICONS.note}<span>유저 노트</span></span>
-          <span class="drawer-row-right">${esc(noteStatus)}</span>
+          <span class="drawer-row-right">${esc(noteStatus)} ›</span>
         </button>
-        <button type="button" class="drawer-flat-row" id="drMenuLength">
-          <span class="drawer-row-left">${UI_ICONS.length}<span>답변 길이</span></span>
-          <span class="drawer-row-right">${esc(lenShortMap[p.replyLengthMode] || '1,500~2,000자')}</span>
+        <button type="button" class="drawer-flat-row" id="drMenuLengthThink">
+          <span class="drawer-row-left">${UI_ICONS.length}<span>답변 길이 및 생각 조절</span></span>
+          <span class="drawer-row-right">${esc(lenShortMap[p.replyLengthMode] || '길게')} · ${esc(thinkShortMap[p.thinkLevel] || '보통')} ›</span>
+        </button>
+        <button type="button" class="drawer-flat-row" id="drMenuProseStyle">
+          <span class="drawer-row-left">${CRACK_ICONS.penStyle}<span>문체 변경</span></span>
+          <span class="drawer-row-right">${esc(proseChoice.label)} ›</span>
         </button>
         <button type="button" class="drawer-flat-row" id="drMenuMemory">
           <span class="drawer-row-left">${UI_ICONS.memory}<span>요약 메모리</span></span>
-          <span class="drawer-row-right">${esc(memStatus)}</span>
+          <span class="drawer-row-right">${esc(memStatus)} ›</span>
         </button>
-        <div class="drawer-flat-row" style="cursor:default">
-          <span class="drawer-row-left">${UI_ICONS.folder}<span>보관함</span></span>
-          <select class="inp" id="drSelRoomFolder" style="width:112px;padding:3px 7px;font-size:12px">
-            <option value="">선택 안 함</option>
-            ${folders
-              .map((f) => `<option value="${esc(f.id)}" ${room.folderId === f.id ? 'selected' : ''}>${esc(f.name)}</option>`)
-              .join('')}
-          </select>
-        </div>
         ${
           evCnt
             ? `<button type="button" class="drawer-flat-row" id="drMenuEvents">
                 <span class="drawer-row-left">${UI_ICONS.event}<span>스토리 이벤트</span></span>
-                <span class="drawer-row-right">${evCnt}개</span>
+                <span class="drawer-row-right">${evCnt}개 ›</span>
               </button>`
             : ''
         }
-        <button type="button" class="drawer-flat-row" id="drMenuExport">
-          <span class="drawer-row-left">${UI_ICONS.download}<span>대화 내보내기</span></span>
-          <span class="drawer-row-right">TXT · EPUB</span>
+        <button type="button" class="drawer-flat-row" id="drMenuShortcutsGuide">
+          <span class="drawer-row-left">${CRACK_ICONS.keyboard}<span>키보드 단축키</span></span>
+          <span class="drawer-row-right">›</span>
         </button>
       </div>
 
+      <div class="cr-drawer-divider"></div>
       <div class="drawer-sec-label">스토리 고급 설정</div>
       <div class="drawer-flat-list">
         <label class="drawer-flat-row" style="cursor:pointer">
@@ -2960,45 +3940,84 @@
         </label>
       </div>
 
+      <div class="cr-drawer-divider"></div>
       <div class="drawer-sec-label">전체 설정</div>
       <div class="drawer-flat-list">
         <div class="drawer-flat-row" style="cursor:default">
           <span class="drawer-row-left">${UI_ICONS.sun}<span>화면 모드</span></span>
-          <div class="seg" id="drSegChatMode" style="padding:2px">
-            <button type="button" class="${curMode === 'crack_light' ? 'on' : ''}" data-cmode="crack_light" style="padding:3px 6px;font-size:11px">라이트</button>
-            <button type="button" class="${curMode === 'crack_dark' ? 'on' : ''}" data-cmode="crack_dark" style="padding:3px 6px;font-size:11px">다크</button>
-            <button type="button" class="${curMode === 'pastel_theme' ? 'on' : ''}" data-cmode="pastel_theme" style="padding:3px 6px;font-size:11px">테마</button>
+          <div class="seg" id="drSegChatMode" style="padding:2px;flex-wrap:nowrap;flex:none">
+            <button type="button" class="${curMode === 'crack_light' ? 'on' : ''}" data-cmode="crack_light" style="padding:3px 6px;font-size:11px;white-space:nowrap">라이트</button>
+            <button type="button" class="${curMode === 'crack_dark' ? 'on' : ''}" data-cmode="crack_dark" style="padding:3px 6px;font-size:11px;white-space:nowrap">다크</button>
+            <button type="button" class="${curMode === 'pastel_theme' ? 'on' : ''}" data-cmode="pastel_theme" style="padding:3px 6px;font-size:11px;white-space:nowrap">홈피</button>
           </div>
         </div>
-        <button type="button" class="drawer-flat-row" id="drMenuStyle">
-          <span class="drawer-row-left">${UI_ICONS.font}<span>글꼴 · 크기</span></span>
-          <span class="drawer-row-right">${esc(FONT_LABELS[p.fontFamily] || '프리텐다드')} · ${p.fontSize}px</span>
+        ${
+          isCrackShell()
+            ? `<div class="drawer-flat-row" style="cursor:default">
+                <span class="drawer-row-left">${CRACK_ICONS.uiLayout}<span>대화 UI</span></span>
+                <div class="seg" id="drSegCrackUi" style="padding:2px">
+                  <button type="button" class="${curChatUi === 'novel' ? 'on' : ''}" data-cui="novel" style="padding:3px 8px;font-size:11.5px">소설형</button>
+                  <button type="button" class="${curChatUi === 'bubble' ? 'on' : ''}" data-cui="bubble" style="padding:3px 8px;font-size:11.5px">채팅형</button>
+                </div>
+              </div>`
+            : ''
+        }
+        <button type="button" class="drawer-flat-row" id="drMenuFont">
+          <span class="drawer-row-left">${UI_ICONS.font}<span>글꼴</span></span>
+          <span class="drawer-row-right">${esc(FONT_LABELS[p.fontFamily] || '프리텐다드')} · ${p.fontSize}px ›</span>
         </button>
         <label class="drawer-flat-row" style="cursor:pointer">
           <span class="drawer-row-left">${UI_ICONS.image}<span>상황 미디어 보기</span></span>
           <input type="checkbox" class="switch" id="drChkInlineImg" ${p.showSituationImages !== false ? 'checked' : ''}>
         </label>
-        <button type="button" class="drawer-flat-row" id="drMenuFullscreen">
-          <span class="drawer-row-left">${UI_ICONS.fullscreen}<span>전체화면 전환</span></span>
-          <span class="drawer-row-right">${document.fullscreenElement || document.webkitFullscreenElement ? '켜짐' : '전환'}</span>
+      </div>
+
+      <div class="cr-drawer-divider"></div>
+      <div class="cr-drawer-meta-row">
+        <span>시작설정</span>
+        <strong>${esc(room.startSetName || startSet?.name || '기본 시작')}</strong>
+      </div>
+      <div class="drawer-flat-list">
+        <button type="button" class="drawer-flat-row" id="drMenuFolderPick">
+          <span class="drawer-row-left">${UI_ICONS.folder}<span>보관함</span></span>
+          <span class="drawer-row-right">${esc(activeFldName)} ›</span>
+        </button>
+        <button type="button" class="drawer-flat-row" id="drMenuExport">
+          <span class="drawer-row-left">${UI_ICONS.download}<span>대화 내보내기</span></span>
+          <span class="drawer-row-right">TXT · EPUB ›</span>
         </button>
       </div>`;
 
-    $('drMenuUserNote').onclick = () => { state.drawerSubView = 'notes'; renderChatDrawer(); };
-    $('drMenuLength').onclick = () => { state.drawerSubView = 'length'; renderChatDrawer(); };
-    $('drMenuMemory').onclick = () => { state.drawerSubView = 'memory'; renderChatDrawer(); };
-    $('drMenuEvents')?.addEventListener('click', () => { state.drawerSubView = 'events'; renderChatDrawer(); });
-    $('drMenuStyle').onclick = () => { state.drawerSubView = 'style'; renderChatDrawer(); };
-    $('drMenuExport').onclick = () => { state.drawerSubView = 'export'; renderChatDrawer(); };
-    $('drMenuFullscreen').onclick = () => {
-      state.drawerOpen = false;
-      $('chatDrawer').hidden = true;
-      toggleBrowserFullscreen({ fallbackToModal: true });
-    };
+    $('drBtnMediaAll')?.addEventListener('click', () => openCrackMediaGalleryModal(story));
+    body.querySelectorAll('[data-dr-zoom]').forEach((img) => {
+      img.onclick = () => openImageLightbox(img.dataset.drZoom);
+    });
+    $('drMenuPlayGuide')?.addEventListener('click', () => openCrackPlayGuideModal(story, startSet));
+    $('drMenuPersona').onclick = () => openCrackPersonaModal(room);
+    $('drMenuUserNote').onclick = () => openCrackUserNoteModal(room, story);
+    $('drMenuLengthThink').onclick = () => openCrackLengthThinkModal();
+    $('drMenuProseStyle').onclick = () => openCrackProseStyleModal(room);
+    $('drMenuMemory').onclick = () => openCrackSummaryMemoryModal(room, story, persona);
+    $('drMenuEvents')?.addEventListener('click', () => {
+      state.drawerSubView = 'events';
+      renderChatDrawer();
+    });
+    $('drMenuShortcutsGuide').onclick = () => openCrackShortcutsGuideModal();
+    $('drMenuFont').onclick = () => openCrackFontModal();
+    $('drMenuFolderPick').onclick = () => openCrackRoomFolderModal(room);
+    $('drMenuExport').onclick = () => openCrackExportModal(story, room, persona);
 
     $('drSegChatMode').querySelectorAll('[data-cmode]').forEach((b) => {
       b.onclick = async () => {
         p.chatViewMode = b.dataset.cmode;
+        await savePrefs();
+        renderSidebarAndCounts();
+        renderActiveChatRoom();
+      };
+    });
+    $('drSegCrackUi')?.querySelectorAll('[data-cui]').forEach((b) => {
+      b.onclick = async () => {
+        p.crackChatUi = b.dataset.cui;
         await savePrefs();
         renderActiveChatRoom();
       };
@@ -3009,150 +4028,339 @@
       renderActiveChatRoom();
     };
     $('drChkAntiImp').onchange = async (e) => {
-      p.commonRules = { ...L.DEFAULT_COMMON_RULES_CFG, ...(p.commonRules || {}), enabled: e.target.checked };
-      await savePrefs();
-      toast(e.target.checked ? '유저 사칭 방지 규칙을 켰어요.' : '유저 사칭 방지 규칙을 껐어요.');
-    };
-    $('drSelPersona').onchange = async (e) => {
-      const pickedP = state.personas.find((x) => x.id === e.target.value);
-      if (pickedP) {
-        room.personaId = pickedP.id;
-        room.userName = pickedP.name;
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-        toast(`대화 프로필: ${pickedP.name}`);
+      room.preventUserImpersonation = e.target.checked;
+      if (e.target.checked && p.commonRules?.enabled === false) {
+        p.commonRules = { ...L.DEFAULT_COMMON_RULES_CFG, ...(p.commonRules || {}), enabled: true };
+        await savePrefs();
       }
-    };
-    $('drSelRoomFolder').onchange = async (e) => {
-      room.folderId = e.target.value;
       await S.saveRoom(room);
-      renderSidebarAndCounts();
-      toast(room.folderId ? '보관함에 담았어요.' : '보관함 지정을 해제했어요.');
+      toast(e.target.checked ? '유저 사칭 방지를 켰어요.' : '유저 사칭 방지를 껐어요.');
     };
   }
 
-  // ==================== 내장 크랙 RP 도우미 모달 (전달 현황 · 요약 메모리 · 인물 관계 · 자료집 · RP 상담) ====================
+  // ==================== 원본 크랙 RP 도우미 v3.1.12 macOS Sequoia 창 1:1 이식 (.rph-sw-shell) ====================
   function openRpHelperModal(initialTab = 'status') {
     const ctxObj = getCurrentChatContext();
     if (!ctxObj) return;
-    const { room, story, persona } = ctxObj;
+    const { room, story, persona, startSet } = ctxObj;
     ensureRoomMemoryAndFlags(room);
     room.lorebook = Array.isArray(room.lorebook) ? room.lorebook : [];
     room.rpCoachMsgs = Array.isArray(room.rpCoachMsgs) ? room.rpCoachMsgs : [];
 
     let curTab = initialTab || 'status';
+    let oocFilterCat = '전체';
+    let expandedPreviewKey = '';
     let coachBusyAbort = null;
+
+    const buildSafePromptPreview = () => {
+      const actVal = String(state.prefs.activeModel || 'gemini:gemini-4-neon');
+      const colonIdx = actVal.indexOf(':');
+      const fakeSpec =
+        colonIdx >= 0
+          ? { provKey: actVal.slice(0, colonIdx), model: actVal.slice(colonIdx + 1) }
+          : { provKey: 'gemini', model: 'gemini-4-neon' };
+      try {
+        return L.assemblePromptPayload({
+          story,
+          room,
+          persona,
+          prefs: state.prefs,
+          spec: fakeSpec,
+          extraUserText: ($('chatInput')?.value || '').trim(),
+          isContinue: false,
+        });
+      } catch (_) {
+        return { systemTop: '', bottomForce: '', messages: [] };
+      }
+    };
 
     const paintRph = () => {
       const { mem, flags } = ensureRoomMemoryAndFlags(room);
       const stats = RP.getMemoryInjectionStats(room, story, persona, state.prefs);
+      const macroCtx = { userName: persona.name || '유저', charName: story.title || '캐릭터' };
+      const isRphDark =
+        (isCrackShell() && state.prefs.chatViewMode === 'crack_dark') ||
+        (!isCrackShell() && state.prefs.theme === 'dark');
+
+      const tabMeta = {
+        status: ['홈 · 주입 현황', '이번 턴 AI에게 실제로 전달되는 모든 기억·지침과 글자 수를 투명하게 확인하고 켜고 끕니다'],
+        ltm: ['요약 메모리', '대화가 길어져도 잊지 말아야 할 핵심 사건 카드를 20자 제목 · 300자 요약으로 관리합니다'],
+        threads: ['복선 · 약속', '아직 회수되지 않은 약속·기한·단서·비밀을 따로 못 박아 AI가 잊지 않게 합니다'],
+        relations: ['인물 · 관계 (독심 방지)', '인물이 직접 확인해 아는 사실과 아직 모르는 비밀을 분리해 전지적 독심을 차단합니다'],
+        lore: ['방 자료집 · 백업', '특정 키워드가 나올 때만 주입되는 자료 카드와 크랙 RP 도우미(.json) 백업 호환'],
+        tuning: ['답변 보정 · 다시쓰기', '매 턴 자동 주입되는 서사·문체 보호 규칙을 항목별로 조절하거나 직전 답변을 다시 씁니다'],
+        write: ['내 글 보내기 (숨김 OOC)', '채팅창을 더럽히지 않고 이번 1턴에만 AI에게 은밀하게 연출 지시를 보냅니다'],
+        coach: ['RP 상담', '현재 작품 설정과 장기 기억을 모두 읽은 AI 코치에게 다음 대사나 전개를 상담합니다'],
+        guide: ['사용법 안내', '크랙 RP 도우미가 무엇을 어떻게 주입하는지 처음 보는 분도 1분 만에 이해하는 가이드'],
+      };
+
       let bodyHtml = '';
 
       if (curTab === 'status') {
-        const previewBlock = RP.buildMemoryPromptBlock(room, {
-          userName: persona.name || '유저',
-          charName: story.title || '캐릭터',
-        });
-        const rowItem = (id, title, on, countDesc, targetTab = '') => `
-          <div class="rph-status-row">
-            <div style="display:flex;align-items:center;gap:8px;min-width:0">
-              <span class="dot ${on ? 'ok' : 'idle'}"></span>
-              <div>
-                <div style="font-weight:700;font-size:13px">${esc(title)}</div>
-                <div class="sub small">${on ? `활성 · ${esc(countDesc)}` : `꺼짐 · ${esc(countDesc)}`}</div>
+        const memPreview = RP.buildMemoryPromptBlock(room, macroCtx);
+        const totalAll = Math.max(1, stats.totalSystemInjectedChars);
+        const segRules = stats.commonRuleChars + stats.tuningChars;
+        const segMem = stats.memoryOnlyChars;
+        const segPersona = stats.personaChars;
+        const segWorld = stats.storyChars + stats.startSitChars;
+        const pct = (n) => Math.max(n > 0 ? 4 : 0, Math.round((n / totalAll) * 100));
+
+        const getRawPreviewForKey = (k) => {
+          if (k === 'full_xml') {
+            const pld = buildSafePromptPreview();
+            return `[1. 상단 고정 시스템 프롬프트 (KV 캐시 구간)]\n${pld.systemTop || '(비어 있음)'}\n\n[2. 최하단 절취선 이후 동적 지침 (Post-History)]\n${
+              pld.bottomForce || '(비어 있음)'
+            }`;
+          }
+          if (k === 'rules') {
+            const cr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
+            if (cr.enabled === false) return '(현재 공통 서사·문체 보호 지침이 꺼져 있습니다.)';
+            const B = L.DEAREST_COMMON_SYSTEM_BLOCKS;
+            return [
+              cr.roleBoundary !== false ? B.roleBoundary.top : '',
+              cr.authorOocConsistency !== false ? B.authorOocConsistency.top : '',
+              cr.progressionEnding !== false ? B.progressionEnding.top : '',
+              cr.proseHygiene !== false ? B.proseHygiene.top : '',
+              cr.adultPacing !== false ? B.adultPacing.top : '',
+            ]
+              .filter(Boolean)
+              .join('\n\n');
+          }
+          if (k === 'tuning') {
+            const pld = buildSafePromptPreview();
+            const m = (pld.systemTop || '').match(/<model_calibration[\s\S]*?<\/model_calibration>/);
+            return m ? m[0] : '(현재 모델별 편향 보정이 꺼져 있습니다.)';
+          }
+          if (k === 'cards' || k === 'sit' || k === 'rel') {
+            return memPreview || '(아직 저장되어 전달 중인 장기 기억 텍스트가 없습니다. [지금 대화 요약]을 누르거나 직접 카드를 추가해 보세요.)';
+          }
+          if (k === 'lore') {
+            const activeRoomCards = (room.lorebook || []).filter((c) => c && c.enabled !== false && c.body);
+            const kwCnt = (story.keywordBook || []).length;
+            return (
+              (activeRoomCards.length
+                ? activeRoomCards.map((c) => `[${c.title || '자료'}] (키워드: ${(c.keywords || []).join(', ') || '상시'})\n${c.body}`).join('\n\n')
+                : '(이 방에 추가된 자료집 카드가 없습니다.)') +
+              (kwCnt ? `\n\n[작품 내장 키워드북 ${kwCnt}개 등록됨 — 대화에 해당 키워드 등장 시 자동 주입]` : '')
+            );
+          }
+          if (k === 'persona') {
+            return `[내 대화 프로필]\n${stats.personaText || '(비어 있음)'}\n\n[이 방 유저노트 (${flags.useUserNote ? '반영 중' : '꺼짐'})]\n${
+              stats.noteText || '(미입력)'
+            }`;
+          }
+          if (k === 'world') {
+            return `[작품 세계관·캐릭터 설정]\n${(story.mainPrompt || '').slice(0, 1800)}${
+              (story.mainPrompt || '').length > 1800 ? '\n…(이하 생략 · 위 [전문 열람]에서 전체 확인 가능)' : ''
+            }\n\n[시작 상황 (${startSet?.name || '기본'})]\n${startSet?.situation || '(없음)'}`;
+          }
+          return '';
+        };
+
+        const renderInjectRow = ({ key, dotVar, title, chars, active, desc, swId = '', jumpTab = '', extraBtnId = '', extraBtnLbl = '' }) => `
+          <div class="sw-row sw-stack">
+            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+              <div style="display:flex;align-items:flex-start;gap:9px;min-width:0;flex:1">
+                <span class="sw-dot" style="background:${dotVar};margin-top:4px"></span>
+                <div class="sw-rm">
+                  <div class="sw-t">${esc(title)}</div>
+                  <div class="sw-sub">${esc(desc)}</div>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;gap:7px;flex:none">
+                <span class="sw-val">${active ? `${chars.toLocaleString()}자` : '꺼짐'}</span>
+                <button type="button" class="sw-btn" data-rph-preview="${key}">${expandedPreviewKey === key ? '원문 닫기' : '원문 보기'}</button>
+                ${jumpTab ? `<button type="button" class="sw-btn" data-rph-jump="${jumpTab}">편집</button>` : ''}
+                ${extraBtnId ? `<button type="button" class="sw-btn" id="${extraBtnId}">${esc(extraBtnLbl)}</button>` : ''}
+                ${swId ? `<input type="checkbox" class="sw-sw" id="${swId}" ${active ? 'checked' : ''}>` : ''}
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px">
-              ${targetTab ? `<button type="button" class="btn sm" data-rph-jump="${targetTab}">편집 ›</button>` : ''}
-              <input type="checkbox" class="switch" id="${id}" ${on ? 'checked' : ''}>
-            </div>
+            ${expandedPreviewKey === key ? `<pre class="sw-pre">${esc(getRawPreviewForKey(key))}</pre>` : ''}
           </div>`;
 
         bodyHtml = `
-          <div class="rph-status-row" style="background:var(--soft-flat);border-color:var(--soft-border)">
-            <div>
-              <div style="font-weight:800;font-size:14px">
-                ${stats.masterOn ? `현재 총 ${stats.activeInjectedChars.toLocaleString()}자 AI에 전달 중` : '현재 RP 장기 기억 전체 꺼짐'}
+          <div class="sw-sec-h">
+            <span>보내기 · 자동 정리</span>
+            <button type="button" class="sw-btn" data-rph-jump="guide">처음이면? 1분 사용법 ›</button>
+          </div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">AI에게 장기 기억 보내기</div>
+                <div class="sw-sub">${
+                  stats.masterOn
+                    ? '켜짐 · 요약 메모리·현재 상황·인물 관계를 매 턴 <long_term_memory> 블록으로 전달합니다'
+                    : '꺼짐 · 아래 스위치를 켜면 저장된 장기 기억을 AI에게 전달합니다'
+                }</div>
               </div>
-              <div class="sub small">마지막 자동 요약: ${stats.lastSummarizedTurn}턴 · 스위치로 항목별 전달 여부를 바로 켜고 끌 수 있어요.</div>
+              <input type="checkbox" class="sw-sw" id="rphSwMaster" ${stats.masterOn ? 'checked' : ''}>
             </div>
-            <input type="checkbox" class="switch" id="rphSwMaster" ${stats.masterOn ? 'checked' : ''}>
+
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">대화 자동 요약 정리</div>
+                <div class="sw-sub">마지막 정리: ${stats.lastSummarizedTurn}턴 · 일정 턴마다 요약 메모리와 관계도를 자동 갱신합니다</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px">
+                <select class="sw-inp" id="rphSelAutoEvery" style="width:118px;height:28px;padding:2px 8px">
+                  <option value="0" ${!state.prefs.rpAutoEveryTurns ? 'selected' : ''}>수동 실행</option>
+                  <option value="5" ${Number(state.prefs.rpAutoEveryTurns) === 5 ? 'selected' : ''}>5턴마다 자동</option>
+                  <option value="10" ${Number(state.prefs.rpAutoEveryTurns) === 10 ? 'selected' : ''}>10턴마다 자동</option>
+                  <option value="15" ${Number(state.prefs.rpAutoEveryTurns) === 15 ? 'selected' : ''}>15턴마다 자동</option>
+                  <option value="20" ${Number(state.prefs.rpAutoEveryTurns) === 20 ? 'selected' : ''}>20턴마다 자동</option>
+                </select>
+                <button type="button" class="sw-btn pri" id="rphBtnAutoSumNow">지금 대화 요약</button>
+              </div>
+            </div>
+
+            <div class="sw-row sw-stack">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                <div class="sw-rm">
+                  <div class="sw-t">이번 턴 AI에게 전송되는 전체 시스템 프롬프트 (XML 전문)</div>
+                  <div class="sw-sub">RP 도우미와 작품 설정이 실제로 어떤 XML 구조로 합쳐져 들어가는지 날것 그대로 확인합니다</div>
+                </div>
+                <button type="button" class="sw-btn" data-rph-preview="full_xml">${
+                  expandedPreviewKey === 'full_xml' ? '전문 닫기' : '전문 열람 ›'
+                }</button>
+              </div>
+              ${expandedPreviewKey === 'full_xml' ? `<pre class="sw-pre">${esc(getRawPreviewForKey('full_xml'))}</pre>` : ''}
+            </div>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:6px">
-            ${rowItem(
-              'rphSwCards',
-              '요약 메모리 카드',
-              stats.masterOn && flags.useSummaryCards,
-              `활성 ${stats.cardsActive}/${stats.cardsTotal}장 (${stats.cardsChars.toLocaleString()}자)`,
-              'ltm'
-            )}
-            ${rowItem(
-              'rphSwSit',
-              '현재 상황 · 사건 · 복선',
-              stats.masterOn && flags.useSituation,
-              `${stats.sitChars.toLocaleString()}자`,
-              'ltm'
-            )}
-            ${rowItem(
-              'rphSwRel',
-              '인물 · 관계 (아는 사실 / 비밀 분리)',
-              stats.masterOn && flags.useRelations,
-              `${stats.relCount}명 (${stats.relChars.toLocaleString()}자)`,
-              'relations'
-            )}
-            ${rowItem(
-              'rphSwLore',
-              '방 자료집 (로어북)',
-              flags.useLorebook,
-              `${stats.loreCount}장 (${stats.loreChars.toLocaleString()}자)`,
-              'lore'
-            )}
-            ${rowItem(
-              'rphSwNote',
-              '유저 노트',
-              flags.useUserNote,
-              `${stats.noteChars.toLocaleString()}자`,
-              ''
-            )}
+          <div class="sw-sec-h">
+            <span>무엇이 들어갔나 (항목별 주입 내역 · 원문 열람 · 개별 ON/OFF)</span>
           </div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-big">
+                <b>총 ${stats.totalSystemInjectedChars.toLocaleString()}자</b>
+                <span>이번 턴 AI 주입 중 (RP 기억·노트 ${stats.memoryOnlyChars.toLocaleString()}자 · 서사 규칙 ${segRules.toLocaleString()}자 · 프로필·작품 ${(
+                  segPersona + segWorld
+                ).toLocaleString()}자)</span>
+              </div>
+              <div class="sw-bar" title="항목별 주입 비중">
+                ${segRules > 0 ? `<span style="width:${pct(segRules)}%;background:var(--sw-b1)"></span>` : ''}
+                ${segMem > 0 ? `<span style="width:${pct(segMem)}%;background:var(--sw-b2)"></span>` : ''}
+                ${segPersona > 0 ? `<span style="width:${pct(segPersona)}%;background:var(--sw-b3)"></span>` : ''}
+                ${segWorld > 0 ? `<span style="width:${pct(segWorld)}%;background:var(--sw-b4)"></span>` : ''}
+              </div>
+              <div class="sw-sub">각 줄의 <b>[원문 보기]</b>를 누르면 AI에게 실제로 들어가는 텍스트를 한 글자도 빠짐없이 확인할 수 있습니다.</div>
+            </div>
 
-          <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button type="button" class="btn primary" id="rphBtnAutoSumNow">지금 대화 자동 요약하기</button>
-            <button type="button" class="btn" id="rphBtnGoNoteFromStatus">유저 노트 편집</button>
-          </div>
+            ${renderInjectRow({
+              key: 'rules',
+              dotVar: 'var(--sw-b1)',
+              title: '① 공통 서사 · 문체 보호 규칙 (<system_core_rules>)',
+              chars: stats.commonRuleChars,
+              active: stats.commonOn,
+              desc: stats.commonOn
+                ? `활성(${stats.commonActiveNames.join(' · ')}) — 유저 대사·속마음 대필과 독심, 질문형 끝맺음, 번역투 상투어를 막습니다`
+                : '꺼짐 — 작품 원본 프롬프트만 전달합니다',
+              swId: 'rphSwCommonRules',
+              jumpTab: 'tuning',
+            })}
 
-          <details class="sub-card" style="padding:10px 12px">
-            <summary class="small sub" style="cursor:pointer;font-weight:700">AI에게 실제로 전달되는 장기 기억 원문 미리보기</summary>
-            <pre style="white-space:pre-wrap;font-size:12px;line-height:1.55;margin:8px 0 0;color:var(--label)">${esc(
-              previewBlock || '(현재 전달 중인 장기 기억 텍스트가 없습니다.)'
-            )}</pre>
-          </details>`;
+            ${renderInjectRow({
+              key: 'tuning',
+              dotVar: 'var(--sw-b1)',
+              title: `② 모델별 편향 보정 (<model_calibration> · ${stats.tuningLabel})`,
+              chars: stats.tuningChars,
+              active: stats.tuningChars > 0,
+              desc: '선택한 AI 모델(Gemini / Claude / GPT / DeepSeek / Qwen) 고유의 요약병·과잉순화·번역투 습관을 교정합니다',
+              jumpTab: 'tuning',
+            })}
+
+            ${renderInjectRow({
+              key: 'cards',
+              dotVar: 'var(--sw-b2)',
+              title: `③ 요약 메모리 카드 (활성 ${stats.cardsActive}/${stats.cardsTotal}장)`,
+              chars: stats.cardsChars,
+              active: stats.masterOn && flags.useSummaryCards,
+              desc: '이전 대화가 컨텍스트 창 밖으로 밀려나도 핵심 사건·약속·관계 전환점을 잊지 않게 고정 주입합니다',
+              swId: 'rphSwCards',
+              jumpTab: 'ltm',
+            })}
+
+            ${renderInjectRow({
+              key: 'sit',
+              dotVar: 'var(--sw-b2)',
+              title: '④ 현재 상황 · 사건 일지 · 복선 · 최신 시점 동기화',
+              chars: stats.sitChars + stats.anchorChars,
+              active: stats.masterOn && flags.useSituation,
+              desc: '현재 날짜·장소·직전 HUD 상태 주석과 시간순 사건 일지·미회수 복선을 동기화합니다',
+              swId: 'rphSwSit',
+              jumpTab: 'threads',
+            })}
+
+            ${renderInjectRow({
+              key: 'rel',
+              dotVar: 'var(--sw-b2)',
+              title: `⑤ 인물 관계 · 인지 격리 (${stats.relCount}명)`,
+              chars: stats.relChars,
+              active: stats.masterOn && flags.useRelations,
+              desc: '등장인물이 직접 보고 들어 아는 사실과 아직 모르는 비밀을 분리해 전지적 독심을 원천 차단합니다',
+              swId: 'rphSwRel',
+              jumpTab: 'relations',
+            })}
+
+            ${renderInjectRow({
+              key: 'lore',
+              dotVar: 'var(--sw-b3)',
+              title: `⑥ 방 자료집 · 키워드북 (방 카드 ${stats.loreCount}장 · 작품 키워드 ${(story.keywordBook || []).length}개)`,
+              chars: stats.loreChars,
+              active: flags.useLorebook,
+              desc: '대화에 특정 단어가 등장한 턴에만 절취선 아래에 동적으로 끼워 넣어 캐시를 깨지 않고 설정을 보충합니다',
+              swId: 'rphSwLore',
+              jumpTab: 'lore',
+            })}
+
+            ${renderInjectRow({
+              key: 'persona',
+              dotVar: 'var(--sw-b3)',
+              title: `⑦ 내 대화 프로필 (${persona.name || '유저'}) · 유저노트`,
+              chars: stats.personaChars + (flags.useUserNote ? stats.noteChars : 0),
+              active: flags.useUserNote || stats.personaChars > 0,
+              desc: `내 프로필 ${stats.personaChars.toLocaleString()}자 + 이 방 유저노트 ${
+                flags.useUserNote ? `${stats.noteChars.toLocaleString()}자 반영 중` : '꺼짐'
+              }`,
+              swId: 'rphSwNote',
+              extraBtnId: 'rphBtnEditUserNoteModal',
+              extraBtnLbl: '유저노트',
+            })}
+
+            ${renderInjectRow({
+              key: 'world',
+              dotVar: 'var(--sw-b4)',
+              title: '⑧ 작품 세계관 · 시작 상황 (<story_world_setting>)',
+              chars: stats.storyChars + stats.startSitChars,
+              active: stats.storyChars + stats.startSitChars > 0,
+              desc: `작품 프롬프트 ${stats.storyChars.toLocaleString()}자 + 시작 설정(${startSet?.name || '기본'}) ${stats.startSitChars.toLocaleString()}자 (상단 캐시 고정)`,
+            })}
+          </div>`;
       } else if (curTab === 'ltm') {
         const cards = mem.summaryCards;
         bodyHtml = `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <div class="sub small">크랙 <b>요약 메모리 › 장기 기억</b> 규격 카드예요 (제목 20자 · 내용 300자 이내).</div>
+          <div class="sw-sec-h">
+            <span>장기 기억 카드 (${cards.length}장)</span>
             <div style="display:flex;gap:6px">
-              <button type="button" class="btn sm primary" id="rphBtnRunSumInLtm">자동 요약으로 갱신</button>
-              <button type="button" class="btn sm" id="rphBtnAddCard">+ 카드 추가</button>
+              <button type="button" class="sw-btn pri" id="rphBtnRunSumInLtm">자동 요약으로 갱신</button>
+              <button type="button" class="sw-btn" id="rphBtnAddCard">+ 카드 추가</button>
             </div>
           </div>
-
-          <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="sw-grp">
             ${
               !cards.length
-                ? `<div class="sub-card" style="padding:16px;text-align:center"><span class="sub small">저장된 요약 메모리 카드가 없습니다.</span></div>`
+                ? `<div class="sw-row"><div class="sw-sub">저장된 요약 메모리 카드가 없습니다. 위 <b>[자동 요약으로 갱신]</b>이나 <b>[+ 카드 추가]</b>를 눌러 보세요.</div></div>`
                 : cards
                     .map(
                       (c, idx) => `
-                    <div class="sub-card" style="padding:10px 12px;gap:6px">
-                      <div style="display:flex;align-items:center;gap:7px">
-                        <input type="checkbox" data-ltm-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
-                        <input class="inp" data-ltm-title="${idx}" maxlength="24" value="${esc(c.title || '')}" placeholder="기억 제목 (20자 이내)" style="font-weight:700;flex:1;padding:5px 8px">
-                        <button type="button" class="btn sm danger" data-ltm-del="${idx}">삭제</button>
+                    <div class="sw-row sw-stack">
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <input type="checkbox" class="sw-sw" data-ltm-on="${idx}" ${c.enabled !== false ? 'checked' : ''} title="이 카드 AI 전달 켜기/끄기">
+                        <input class="sw-inp" data-ltm-title="${idx}" maxlength="24" value="${esc(c.title || '')}" placeholder="기억 제목 (20자 이내)" style="font-weight:700;flex:1">
+                        <button type="button" class="sw-btn danger" data-ltm-del="${idx}">삭제</button>
                       </div>
-                      <textarea class="inp" data-ltm-sum="${idx}" rows="2" maxlength="340" placeholder="핵심 사실 · 약속 · 관계 변화 (300자 이내)">${esc(
+                      <textarea class="sw-inp" data-ltm-sum="${idx}" rows="2" maxlength="340" placeholder="핵심 사실 · 관계 변화 · 약속 (300자 이내 평서문)">${esc(
                         c.summary || ''
                       )}</textarea>
                     </div>`
@@ -3161,92 +4369,287 @@
             }
           </div>
 
-          <div class="sub-card">
-            <strong style="font-size:13px">현재 상황 · 사건 일지 · 복선</strong>
-            <div class="field-block">
-              <span class="small sub">현재 상황</span>
-              <textarea class="inp" id="rphInpCurSit" rows="2" placeholder="현재 시점 · 장소 · 직전 상황">${esc(mem.currentSituation || '')}</textarea>
+          <div class="sw-sec-h"><span>현재 상황 · 사건 일지 · 연표</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-t">현재 상황 (시점 · 장소 · 직전 맥락)</div>
+              <textarea class="sw-inp" id="rphInpCurSit" rows="2" placeholder="예: 2026년 11월 14일 밤 · 자취방 거실. 비를 맞고 들어온 그에게 수건을 건넨 직후.">${esc(
+                mem.currentSituation || ''
+              )}</textarea>
             </div>
-            <div class="field-block">
-              <span class="small sub">주요 사건 일지</span>
-              <textarea class="inp" id="rphInpEvLog" rows="3" placeholder="시간순 핵심 사건 요약">${esc(mem.eventLog || '')}</textarea>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">주요 사건 일지 (시간순 누적)</div>
+              <textarea class="sw-inp" id="rphInpEvLog" rows="4" placeholder="• 핵심 사건들을 시간순 불릿으로 정리합니다.">${esc(
+                mem.eventLog || ''
+              )}</textarea>
             </div>
-            <div class="field-block">
-              <span class="small sub">복선 · 약속</span>
-              <textarea class="inp" id="rphInpFore" rows="2" placeholder="아직 회수되지 않은 약속이나 비밀">${esc(mem.foreshadowing || '')}</textarea>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">연표 (날짜별 이정표 · 선택)</div>
+              <textarea class="sw-inp" id="rphInpTimeline" rows="2" placeholder="• 11.02 첫 재회 / 11.10 계약 성립">${esc(
+                mem.timeline || ''
+              )}</textarea>
+            </div>
+          </div>`;
+      } else if (curTab === 'threads') {
+        bodyHtml = `
+          <div class="sw-sec-h">
+            <span>미회수 복선 · 약속 · 기한</span>
+            <button type="button" class="sw-btn" id="rphBtnAddThreadBullet">+ 항목 줄 추가</button>
+          </div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-sub">AI는 대화가 15~20턴만 지나도 "이번 주말에 보자고 한 약속"이나 "서랍 속에 숨겨 둔 물건"을 잊기 쉽습니다. 여기에 적어 두면 회수될 때까지 매 턴 AI에게 상기시킵니다.</div>
+              <textarea class="sw-inp" id="rphInpForeOnly" rows="9" placeholder="• 토요일 저녁 7시에 역 앞 카페에서 만나기로 약속함 (아직 도래 전)\n• 주인공의 왼쪽 손목 흉터의 진짜 이유를 상대는 아직 모름\n• 빌려 간 만년필을 다음 주에 돌려주기로 함">${esc(
+                mem.foreshadowing || ''
+              )}</textarea>
             </div>
           </div>`;
       } else if (curTab === 'relations') {
         const rels = mem.relations;
         bodyHtml = `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
-            <span class="sub small">인물이 <b>직접 확인해 아는 사실</b>과 <b>모르는 비밀</b>을 분리해 독심을 막아요.</span>
-            <button type="button" class="btn sm primary" id="rphBtnAddRel">+ 인물 추가</button>
+          <div class="sw-sec-h">
+            <span>인물별 관계 · 인지 격리 (${rels.length}명)</span>
+            <button type="button" class="sw-btn pri" id="rphBtnAddRel">+ 인물 추가</button>
           </div>
-          ${
-            !rels.length
-              ? `<div class="sub-card" style="padding:18px;text-align:center"><span class="sub small">등록된 인물 관계가 없습니다. [자동 요약]을 실행하거나 직접 추가해 보세요.</span></div>`
-              : rels
-                  .map(
-                    (r, idx) => `
-                  <div class="sub-card" style="padding:11px 12px;gap:7px">
-                    <div style="display:flex;gap:6px;align-items:center">
-                      <input class="inp" data-rrel-from="${idx}" value="${esc(r.from || '')}" placeholder="인물 이름" style="max-width:150px;font-weight:700">
-                      <span class="sub small">→</span>
-                      <input class="inp" data-rrel-to="${idx}" value="${esc(r.to || persona.name)}" placeholder="상대" style="max-width:140px">
-                      <input class="inp" data-rrel-sp="${idx}" value="${esc(r.speech || '')}" placeholder="호칭 · 말투" style="flex:1">
-                      <button type="button" class="btn sm danger" data-rrel-del="${idx}">삭제</button>
-                    </div>
-                    <input class="inp" data-rrel-desc="${idx}" value="${esc(r.relation || '')}" placeholder="현재 관계 · 감정선">
-                    <input class="inp" data-rrel-knows="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실 (직접 보고 들은 것)">
-                    <input class="inp" data-rrel-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 · 오해 (독심 금지)">
-                  </div>`
-                  )
-                  .join('')
-          }`;
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-sub"><b>왜 필요한가요?</b> AI는 서술자 지문이나 내 프로필에 적힌 비밀을 등장인물이 이미 알고 있는 것처럼 말하는(독심) 실수를 자주 합니다. 각 인물의 <b>아는 사실</b>과 <b>모르는 비밀</b>을 갈라 적어 두면 독심을 강력하게 막아 줍니다.</div>
+            </div>
+            ${
+              !rels.length
+                ? `<div class="sw-row"><div class="sw-sub">등록된 인물이 없습니다. <b>[+ 인물 추가]</b> 또는 <b>[홈 › 지금 대화 요약]</b>을 눌러 보세요.</div></div>`
+                : rels
+                    .map(
+                      (r, idx) => `
+                    <div class="sw-row sw-stack">
+                      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                        <input class="sw-inp" data-rrel-from="${idx}" value="${esc(r.from || '')}" placeholder="인물 이름" style="max-width:150px;font-weight:700">
+                        <span class="sw-sub">→</span>
+                        <input class="sw-inp" data-rrel-to="${idx}" value="${esc(r.to || persona.name)}" placeholder="상대" style="max-width:130px">
+                        <input class="sw-inp" data-rrel-sp="${idx}" value="${esc(r.speech || '')}" placeholder="호칭 · 말투 (예: 반말, 이름 호출)" style="flex:1;min-width:140px">
+                        <button type="button" class="sw-btn danger" data-rrel-del="${idx}">삭제</button>
+                      </div>
+                      <input class="sw-inp" data-rrel-desc="${idx}" value="${esc(r.relation || '')}" placeholder="현재 관계 · 감정선 (예: 겉으로는 무심한 척하나 속으로는 신경 쓰는 구남친)">
+                      <input class="sw-inp" data-rrel-knows="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실 — 이 인물이 직접 눈으로 보거나 들어서 아는 것">
+                      <input class="sw-inp" data-rrel-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 · 오해 — 절대 독심해서 먼저 알아채면 안 되는 사실">
+                    </div>`
+                    )
+                    .join('')
+            }
+          </div>`;
       } else if (curTab === 'lore') {
         const lore = room.lorebook;
         bodyHtml = `
-          <div class="sub-card" style="flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-            <div>
-              <strong style="font-size:13px">크랙 RP 도우미 백업 호환 (.json)</strong>
-              <div class="sub small">기존 크랙 RP 도우미 백업 파일을 그대로 가져오거나 내보낼 수 있어요.</div>
-            </div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              <button type="button" class="btn sm soft" id="rphBtnImportJson">백업 가져오기</button>
-              <button type="button" class="btn sm" id="rphBtnExportJson">JSON 내보내기</button>
-              <button type="button" class="btn sm" id="rphBtnExportTxt">TXT 저장</button>
-              <input type="file" id="rphInpImportFile" accept=".json,application/json" hidden>
+          <div class="sw-sec-h"><span>크랙 RP 도우미 백업 호환 (.json / .txt)</span></div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">백업 파일 가져오기 · 내보내기</div>
+                <div class="sw-sub">크랙 확장 프로그램 <b>크랙 RP 도우미</b>에서 내보낸 <code>.json</code> 백업 파일과 100% 호환됩니다.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="sw-btn pri" id="rphBtnImportJson">백업 가져오기</button>
+                <button type="button" class="sw-btn" id="rphBtnExportJson">JSON 저장</button>
+                <button type="button" class="sw-btn" id="rphBtnExportTxt">TXT 저장</button>
+                <input type="file" id="rphInpImportFile" accept=".json,application/json" hidden>
+              </div>
             </div>
           </div>
 
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <strong style="font-size:13px">이 대화방 자료집 카드 (${lore.length}장)</strong>
-            <button type="button" class="btn sm primary" id="rphBtnAddLore">+ 자료 카드 추가</button>
+          <div class="sw-sec-h">
+            <span>이 대화방 전용 자료집 카드 (${lore.length}장)</span>
+            <button type="button" class="sw-btn pri" id="rphBtnAddLore">+ 자료 카드 추가</button>
           </div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-sub">반응 키워드를 적어 두면 최근 대화에 그 단어가 나왔을 때만 AI에게 전달되어 토큰과 캐시를 아껴 줍니다 (키워드를 비우면 매 턴 상시 전달).</div>
+            </div>
+            ${
+              !lore.length
+                ? `<div class="sw-row"><div class="sw-sub">등록된 방 자료집 카드가 없습니다.</div></div>`
+                : lore
+                    .map(
+                      (c, idx) => `
+                    <div class="sw-row sw-stack">
+                      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                        <input type="checkbox" class="sw-sw" data-rlore-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
+                        <input class="sw-inp" data-rlore-title="${idx}" value="${esc(c.title || '')}" placeholder="항목 이름" style="max-width:170px;font-weight:700">
+                        <input class="sw-inp" data-rlore-kw="${idx}" value="${esc((c.keywords || []).join(', '))}" placeholder="반응 키워드 (쉼표 구분 · 비우면 상시)" style="flex:1;min-width:160px">
+                        <button type="button" class="sw-btn danger" data-rlore-del="${idx}">삭제</button>
+                      </div>
+                      <textarea class="sw-inp" data-rlore-body="${idx}" rows="2" placeholder="해당 키워드가 등장했을 때 AI가 참고할 세부 설정">${esc(
+                        c.body || ''
+                      )}</textarea>
+                    </div>`
+                    )
+                    .join('')
+            }
+          </div>`;
+      } else if (curTab === 'tuning') {
+        const cr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
+        const masterRulesOn = cr.enabled !== false;
+        const ruleRows = [
+          ['roleBoundary', '1인 1역 · 유저 대사 대필 및 독심 차단', '내 캐릭터의 말·행동을 AI가 멋대로 지어내거나 말하지 않은 속마음을 읽는 현상을 막습니다.'],
+          ['authorOocConsistency', '캐릭터 본성 유지 · 과잉 순화/숭배 방지', '친해졌다고 갑자기 성격이 무르게 풀리거나 주인공을 무조건 떠받드는 현상을 막습니다.'],
+          ['progressionEnding', '능동 전개 · 질문/선택지 끝맺음 차단', '"어떻게 할까?" 같은 선택지 질문이나 해설자 총평으로 턴을 끝내지 않고 장면 한가운데서 끊습니다.'],
+          ['proseHygiene', '섬세한 서정 묘사 · 아라비아 숫자 · 금칙어 차단', '번역투와 AI 상투어("흉곽", "짐승", "한 박자" 등)를 막고 시간을 아라비아 숫자로 표기합니다.'],
+          ['adultPacing', '성인 서사 완급 (1응답 1단계 상한)', '전연령 작품이 아닐 때 성애 장면의 급발진·암전 요약을 막고 물리적 호흡을 세밀하게 유지합니다.'],
+        ];
+        const lastTurnIdx = (room.turns || []).length - 1;
+        const canRewriteLast = lastTurnIdx >= 0 && !room.turns[lastTurnIdx]?.prologue && (room.turns[lastTurnIdx]?.replies || []).length > 0;
+
+        bodyHtml = `
+          <div class="sw-sec-h"><span>매 턴 자동 주입되는 서사 · 문체 보호 규칙</span></div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">공통 서사 보호 규칙 전체 사용</div>
+                <div class="sw-sub">켜 두면 아래에서 선택한 세부 규칙들이 매 턴 &lt;system_core_rules&gt;에 자동 주입됩니다</div>
+              </div>
+              <input type="checkbox" class="sw-sw" id="rphTuneMaster" ${masterRulesOn ? 'checked' : ''}>
+            </div>
+            ${ruleRows
+              .map(
+                ([rk, title, desc]) => `
+              <div class="sw-row" style="opacity:${masterRulesOn ? '1' : '0.48'}">
+                <div class="sw-rm">
+                  <div class="sw-t">${esc(title)}</div>
+                  <div class="sw-sub">${esc(desc)}</div>
+                </div>
+                <input type="checkbox" class="sw-sw" data-rph-rule="${rk}" ${cr[rk] !== false ? 'checked' : ''} ${masterRulesOn ? '' : 'disabled'}>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          <div class="sw-sec-h"><span>모델별 편향 보정 & 방 고정 지침</span></div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">모델별 문체 튜닝</div>
+                <div class="sw-sub">사용 중인 모델(Gemini, Claude, GPT, DeepSeek, Qwen)의 고질적 문체 버릇을 자동 보정합니다</div>
+              </div>
+              <select class="sw-inp" id="rphSelTuningMode" style="width:180px">
+                <option value="auto" ${state.prefs.tuningMode === 'auto' ? 'selected' : ''}>모델 자동 맞춤 (권장)</option>
+                <option value="gemini" ${state.prefs.tuningMode === 'gemini' ? 'selected' : ''}>Gemini 서사 호흡</option>
+                <option value="claude" ${state.prefs.tuningMode === 'claude' ? 'selected' : ''}>Claude 비숭배·건조</option>
+                <option value="gpt" ${state.prefs.tuningMode === 'gpt' ? 'selected' : ''}>GPT 요약병 차단</option>
+                <option value="deepseek" ${state.prefs.tuningMode === 'deepseek' ? 'selected' : ''}>DeepSeek 번역투 억제</option>
+                <option value="qwen" ${state.prefs.tuningMode === 'qwen' ? 'selected' : ''}>Qwen 한자 혼입 차단</option>
+                <option value="off" ${state.prefs.tuningMode === 'off' ? 'selected' : ''}>끄기</option>
+              </select>
+            </div>
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">상황 이미지 태그 출력 규칙</div>
+                <div class="sw-sub">상황 이미지가 등록된 작품에서 AI가 <code>{{img::...}}</code> 태그를 넣는 빈도</div>
+              </div>
+              <select class="sw-inp" id="rphSelImgRule" style="width:180px">
+                <option value="auto_2" ${cr.imageRuleMode === 'auto_2' ? 'selected' : ''}>이미지 작품 응답당 2장</option>
+                <option value="always_2" ${cr.imageRuleMode === 'always_2' ? 'selected' : ''}>항상 2장 강제</option>
+                <option value="off" ${cr.imageRuleMode === 'off' ? 'selected' : ''}>제한 안 함</option>
+              </select>
+            </div>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">이 대화방 최하단 고정 노트 (매 턴 Post-History 주입 · 선택)</div>
+              <textarea class="sw-inp" id="rphInpRoomBottom" rows="2" placeholder="예: 이 방에서는 호칭을 끝까지 '선배'로 유지할 것.">${esc(
+                room.bottomForce || ''
+              )}</textarea>
+            </div>
+          </div>
+
           ${
-            !lore.length
-              ? `<div class="sub-card" style="padding:16px;text-align:center"><span class="sub small">대화에 특정 키워드가 나올 때만 주입할 방 전용 자료집 카드를 추가할 수 있어요.</span></div>`
-              : lore
-                  .map(
-                    (c, idx) => `
-                  <div class="sub-card" style="padding:10px 12px;gap:6px">
-                    <div style="display:flex;gap:6px;align-items:center">
-                      <input type="checkbox" data-rlore-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
-                      <input class="inp" data-rlore-title="${idx}" value="${esc(c.title || '')}" placeholder="항목 이름" style="max-width:170px;font-weight:700">
-                      <input class="inp" data-rlore-kw="${idx}" value="${esc((c.keywords || []).join(', '))}" placeholder="반응 키워드 (쉼표 구분 · 비우면 상시 전달)" style="flex:1">
-                      <button type="button" class="btn sm danger" data-rlore-del="${idx}">삭제</button>
-                    </div>
-                    <textarea class="inp" data-rlore-body="${idx}" rows="2" placeholder="설정 설명">${esc(c.body || '')}</textarea>
-                  </div>`
-                  )
-                  .join('')
+            canRewriteLast
+              ? `<div class="sw-sec-h"><span>직전 AI 답변 빠른 다시 쓰기 (${lastTurnIdx}턴)</span></div>
+                 <div class="sw-grp">
+                   <div class="sw-row sw-stack">
+                     <div class="sw-sub">방금 받은 마지막 답변이 아쉬울 때 원하는 방향 칩을 눌러 바로 교정본을 새로 생성합니다.</div>
+                     <div style="display:flex;gap:6px;flex-wrap:wrap">
+                       ${(RP.REWRITE_HINT_CHIPS || [])
+                         .map(
+                           ([k, lbl]) =>
+                             `<button type="button" class="sw-btn" data-rph-quick-rw="${esc(k)}">${esc(lbl)}</button>`
+                         )
+                         .join('')}
+                       <button type="button" class="sw-btn pri" id="rphBtnOpenLastRewrite">세부 단계 골라 다시 쓰기 ›</button>
+                     </div>
+                   </div>
+                 </div>`
+              : ''
           }`;
+      } else if (curTab === 'write') {
+        const allChips = Array.isArray(state.prefs.oocChips) && state.prefs.oocChips.length ? state.prefs.oocChips : RP.DEFAULT_OOC_CHIPS;
+        const cats = ['전체', ...Array.from(new Set(allChips.map((c) => c.cat || '기타')))];
+        const visibleChips = oocFilterCat === '전체' ? allChips : allChips.filter((c) => (c.cat || '기타') === oocFilterCat);
+
+        bodyHtml = `
+          <div class="sw-sec-h"><span>이번 턴 숨김 지시문 (&lt;ooc_override&gt;)</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-sub">여기에 적거나 아래 상용구에서 <b>[이번 턴 숨김 적용]</b>을 누르면, <b>내 채팅 말풍선에는 전혀 남지 않고</b> 다음 메시지를 보낼 때 AI에게만 최우선 지시문으로 1회 전달된 뒤 자동 해제됩니다.</div>
+              <textarea class="sw-inp" id="rphInpPendingOoc" rows="3" placeholder="예: 이번 턴에는 사건을 넘기지 말고 방금 내 말에 당황해 시선을 피하는 반응과 대사 위주로 이어 줘.">${esc(
+                room.pendingOoc || ''
+              )}</textarea>
+              <div style="display:flex;justify-content:flex-end;gap:6px">
+                ${room.pendingOoc?.trim() ? `<button type="button" class="sw-btn danger" id="rphBtnClearPendingOoc">비우기</button>` : ''}
+                <button type="button" class="sw-btn pri" id="rphBtnApplyTypedOoc">이 지시문 예약 저장</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sw-sec-h">
+            <span>원본 크랙 RP 도우미 검증 상용구 (${visibleChips.length}종)</span>
+            <div style="display:flex;gap:4px;flex-wrap:wrap">
+              ${cats
+                .map(
+                  (ct) =>
+                    `<button type="button" class="sw-btn ${oocFilterCat === ct ? 'pri' : ''}" data-ooc-cat="${esc(
+                      ct
+                    )}" style="height:23px;padding:0 9px;font-size:11.5px">${esc(ct)}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="sw-grp">
+            ${visibleChips
+              .map(
+                (ch, idx) => `
+              <div class="sw-row sw-stack">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span class="sw-val" style="padding:1px 7px;border-radius:9999px;background:var(--sw-elev2);font-weight:600">${esc(
+                      ch.cat || '지시'
+                    )}</span>
+                    <strong class="sw-t">${esc(ch.label)}</strong>
+                  </div>
+                  <div style="display:flex;gap:5px">
+                    <button type="button" class="sw-btn pri" data-ooc-apply="${idx}">이번 턴 숨김 적용</button>
+                    <button type="button" class="sw-btn" data-ooc-paste="${idx}">입력창에 붙이기</button>
+                    ${String(ch.id || '').startsWith('usr_') ? `<button type="button" class="sw-btn danger" data-ooc-del="${esc(ch.id)}">삭제</button>` : ''}
+                  </div>
+                </div>
+                <div class="sw-sub">${esc(ch.text)}</div>
+              </div>`
+              )
+              .join('')}
+          </div>
+
+          <div class="sw-sec-h"><span>+ 내 자주 쓰는 상용구 추가</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div style="display:flex;gap:6px">
+                <input class="sw-inp" id="rphNewOocCat" placeholder="분류 (예: 전개)" style="width:110px">
+                <input class="sw-inp" id="rphNewOocLbl" placeholder="상용구 제목 (예: 다정한 톤 유지)" style="flex:1">
+                <button type="button" class="sw-btn pri" id="rphBtnSaveNewOoc">추가</button>
+              </div>
+              <textarea class="sw-inp" id="rphNewOocTxt" rows="2" placeholder="AI에게 전달할 지시 내용"></textarea>
+            </div>
+          </div>`;
       } else if (curTab === 'coach') {
         const draftNow = ($('chatInput')?.value || '').trim();
         const renderCoachMsgHtml = (m, mIdx) => {
           if (m.role === 'me') {
-            return `<div style="align-self:flex-end;max-width:86%;background:var(--cta-bg);color:var(--cta-ink);padding:8px 12px;border-radius:10px;font-size:13px;line-height:1.5;white-space:pre-wrap">${esc(
+            return `<div style="align-self:flex-end;max-width:86%;background:var(--cs-fg);color:var(--cs-sheet);padding:8px 12px;border-radius:10px;font-size:12.5px;line-height:1.5;white-space:pre-wrap">${esc(
               m.text
             )}</div>`;
           }
@@ -3254,131 +4657,194 @@
           const inner = blocks
             .map((blk, bIdx) => {
               if (blk.kind === 'text') {
-                return `<div style="white-space:pre-wrap;font-size:13px;line-height:1.6">${esc(blk.text)}</div>`;
+                return `<div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6">${esc(blk.text)}</div>`;
               }
               const badgeMap = {
                 line: '추천 대사 · 지문',
-                ooc: '이번 턴 진행 지시문',
+                ooc: '이번 턴 숨김 지시문',
                 voice: '내 캐릭터 말투 메모',
               };
               const btnHtml =
                 blk.kind === 'line'
-                  ? `<button type="button" class="btn sm primary" data-coach-insert="${mIdx}:${bIdx}">채팅 입력창에 넣기</button>
-                     <button type="button" class="btn sm" data-coach-copy="${mIdx}:${bIdx}">복사</button>`
+                  ? `<button type="button" class="sw-btn pri" data-coach-insert="${mIdx}:${bIdx}">채팅 입력창에 넣기</button>
+                     <button type="button" class="sw-btn" data-coach-copy="${mIdx}:${bIdx}">복사</button>`
                   : blk.kind === 'ooc'
-                  ? `<button type="button" class="btn sm primary" data-coach-ooc="${mIdx}:${bIdx}">이번 턴 지시문 적용</button>
-                     <button type="button" class="btn sm" data-coach-copy="${mIdx}:${bIdx}">복사</button>`
-                  : `<button type="button" class="btn sm primary" data-coach-voice="${mIdx}:${bIdx}">내 말투 메모에 저장</button>
-                     <button type="button" class="btn sm" data-coach-copy="${mIdx}:${bIdx}">복사</button>`;
+                  ? `<button type="button" class="sw-btn pri" data-coach-ooc="${mIdx}:${bIdx}">이번 턴 숨김 적용</button>
+                     <button type="button" class="sw-btn" data-coach-copy="${mIdx}:${bIdx}">복사</button>`
+                  : `<button type="button" class="sw-btn pri" data-coach-voice="${mIdx}:${bIdx}">내 말투 메모에 저장</button>
+                     <button type="button" class="sw-btn" data-coach-copy="${mIdx}:${bIdx}">복사</button>`;
               return `
-                <div class="rph-coach-card">
-                  <div style="font-size:11.5px;font-weight:800;color:var(--label-2)">${badgeMap[blk.kind] || '제안'}</div>
-                  <div style="white-space:pre-wrap;font-size:13px;line-height:1.6">${esc(blk.text)}</div>
-                  <div class="rph-coach-actions">${btnHtml}</div>
+                <div style="padding:10px 12px;border-radius:8px;background:var(--sw-elev);border:0.5px solid var(--cs-line);display:flex;flex-direction:column;gap:6px">
+                  <div style="font-size:11px;font-weight:700;color:var(--cs-muted)">${badgeMap[blk.kind] || '제안'}</div>
+                  <div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6">${esc(blk.text)}</div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap">${btnHtml}</div>
                 </div>`;
             })
             .join('');
-          return `<div style="align-self:flex-start;width:100%;background:var(--panel-2);border:1px solid var(--border-subtle);padding:10px 12px;border-radius:10px;display:flex;flex-direction:column;gap:6px">${inner}</div>`;
+          return `<div style="align-self:flex-start;width:100%;background:var(--cs-card);border:0.5px solid var(--cs-line2);padding:10px 12px;border-radius:10px;display:flex;flex-direction:column;gap:7px">${inner}</div>`;
         };
 
         bodyHtml = `
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-            <button type="button" class="btn sm soft" data-coach-quick="next">다음 대사 추천</button>
-            <button type="button" class="btn sm soft" data-coach-quick="psych">상대 심리 분석</button>
-            <button type="button" class="btn sm soft" data-coach-quick="voice">내 말투 잡기</button>
-            <button type="button" class="btn sm soft" data-coach-quick="steer">전개 방향 · 지시문</button>
-            <button type="button" class="btn sm soft" id="rphBtnPolishDraft">쓰던 글 다듬기${draftNow ? ' (초안 있음)' : ''}</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:4px">
+            <button type="button" class="sw-btn" data-coach-quick="next">다음 대사 추천</button>
+            <button type="button" class="sw-btn" data-coach-quick="psych">상대 심리 분석</button>
+            <button type="button" class="sw-btn" data-coach-quick="voice">내 말투 잡기</button>
+            <button type="button" class="sw-btn" data-coach-quick="steer">전개 방향 · 지시문</button>
+            <button type="button" class="sw-btn" id="rphBtnPolishDraft">쓰던 글 다듬기${draftNow ? ' (초안 있음)' : ''}</button>
             ${
               room.rpCoachMsgs.length
-                ? `<button type="button" class="btn sm" id="rphBtnClearCoach" style="margin-left:auto">상담 내역 비우기</button>`
+                ? `<button type="button" class="sw-btn danger" id="rphBtnClearCoach" style="margin-left:auto">내역 비우기</button>`
                 : ''
             }
           </div>
 
-          <details class="sub-card" style="padding:8px 11px" ${room.coachCharacterMemo ? 'open' : ''}>
-            <summary class="small sub" style="cursor:pointer;font-weight:700">내 캐릭터 말투 · 상담 메모 ${
-              room.coachCharacterMemo ? `(${room.coachCharacterMemo.length}자 적용 중)` : '(선택)'
-            }</summary>
-            <textarea class="inp" id="rphInpCoachMemo" rows="2" style="margin-top:6px" placeholder="호칭, 존댓말/반말, 말버릇 등을 적어 두면 대사 추천 때 반영해요.">${esc(
-              room.coachCharacterMemo || ''
-            )}</textarea>
-          </details>
+          <div class="sw-grp" style="margin-bottom:8px">
+            <div class="sw-row sw-stack">
+              <div class="sw-t">내 캐릭터 말투 · 상담 메모 ${room.coachCharacterMemo ? `(${room.coachCharacterMemo.length}자)` : '(선택)'}</div>
+              <textarea class="sw-inp" id="rphInpCoachMemo" rows="2" placeholder="호칭, 존댓말/반말, 성격 특징을 적어 두면 대사 추천 때 맞춰서 제안합니다.">${esc(
+                room.coachCharacterMemo || ''
+              )}</textarea>
+            </div>
+          </div>
 
-          <div id="rphCoachStream" style="display:flex;flex-direction:column;gap:10px;min-height:180px;max-height:330px;overflow-y:auto;padding:4px 2px">
+          <div id="rphCoachStream" style="display:flex;flex-direction:column;gap:10px;min-height:190px;max-height:310px;overflow-y:auto;padding:4px 2px">
             ${
               !room.rpCoachMsgs.length
-                ? `<div class="sub-card" style="padding:22px 14px;text-align:center">
-                    <strong>현재 작품 설정 · 장기 기억 · 최근 대화를 모두 읽고 상담해 드려요</strong>
-                    <div class="sub small">위 빠른 추천 버튼을 누르거나 아래에 고민되는 대사·전개를 자유롭게 물어보세요. 추천받은 대사는 버튼 한 번으로 채팅 입력창에 바로 넣을 수 있어요!</div>
-                  </div>`
+                ? `<div class="sw-grp"><div class="sw-row sw-stack"><div class="sw-t">현재 작품 설정 · 장기 기억 · 최근 대화를 모두 읽고 상담합니다</div><div class="sw-sub">위 빠른 버튼을 누르거나 아래에 고민되는 대사·전개를 자유롭게 물어보세요. 추천받은 대사는 버튼 한 번으로 채팅 입력창에 바로 넣을 수 있습니다.</div></div></div>`
                 : room.rpCoachMsgs.map((m, i) => renderCoachMsgHtml(m, i)).join('')
             }
           </div>
 
-          <div style="display:flex;gap:7px;align-items:flex-end">
-            <textarea class="inp" id="rphInpCoachQ" rows="2" placeholder="예: 여기서 너무 순순히 대답하지 않고 비꼬면서 받아치려면 뭐라고 할까?" style="flex:1"></textarea>
-            <button type="button" class="btn primary" id="rphBtnSendCoach" style="min-height:46px;white-space:nowrap">질문 보내기</button>
+          <div style="display:flex;gap:7px;align-items:flex-end;margin-top:6px">
+            <textarea class="sw-inp" id="rphInpCoachQ" rows="2" placeholder="예: 여기서 너무 순순히 대답하지 않고 능청스럽게 받아치려면 뭐라고 할까?" style="flex:1"></textarea>
+            <button type="button" class="sw-btn pri" id="rphBtnSendCoach" style="height:46px;padding:0 14px">질문 보내기</button>
+          </div>`;
+      } else if (curTab === 'guide') {
+        bodyHtml = `
+          <div class="sw-sec-h"><span>1. 크랙 RP 도우미는 무슨 역할을 하나요?</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-t">긴 롤플레잉에서도 기억 증발 · 독심 · 캐붕을 막아 주는 서사 보조 장치입니다</div>
+              <div class="sw-sub">AI는 최근 20턴 안팎의 대화만 직접 읽을 수 있어서 대화가 길어지면 초반 약속을 잊거나, 서술자 지문에만 나온 내 비밀을 캐릭터가 멋대로 알아채거나(독심), 점점 말투가 순해지는 문제가 생깁니다.<br>RP 도우미는 매 턴 메시지를 보낼 때 <b>요약 메모리 · 미회수 복선 · 인물별 아는 사실/모르는 비밀 · 서사 보호 규칙</b>을 정돈된 XML 태그로 조립해 AI에게 함께 주입합니다.</div>
+            </div>
+          </div>
+
+          <div class="sw-sec-h"><span>2. 딱 3가지만 기억하면 되는 실전 사용법</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-t">① 10~15턴마다 [홈 › 지금 대화 요약] 누르기 (또는 자동 요약 켜기)</div>
+              <div class="sw-sub">지금까지의 대화에서 중요한 사건·약속·관계 변화를 AI가 스스로 읽어 <b>요약 메모리 카드</b>와 <b>인물 관계</b>로 깔끔하게 정리해 줍니다.</div>
+            </div>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">② 내 채팅창을 더럽히지 않고 연출 지시할 땐 [내 글 보내기 (숨김 OOC)]</div>
+              <div class="sw-sub">채팅창에 <code>(OOC: 급전개하지 마)</code>처럼 직접 칠 필요 없이, <b>[내 글 보내기]</b> 탭에서 11종 상용구를 고르거나 원하는 지시를 적어 <b>[이번 턴 숨김 적용]</b>을 누르세요. 말풍선에는 남지 않고 이번 턴 AI에게만 은밀하게 전달됩니다.</div>
+            </div>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">③ 캐릭터가 내 비밀을 멋대로 눈치챈다면 [인물 · 관계]에 적기</div>
+              <div class="sw-sub">해당 인물의 <b>모르는 비밀 · 오해</b> 칸에 한 줄만 적어 두면 AI가 그 사실을 전지적 시점으로 끌어다 쓰지 못하도록 격리합니다.</div>
+            </div>
+          </div>
+
+          <div class="sw-sec-h"><span>3. AI에게 실제로 들어가는 순서와 비용 절약 원리</span></div>
+          <div class="sw-grp">
+            <div class="sw-row sw-stack">
+              <div class="sw-t">투명한 주입 순서 (우선순위 높은 순)</div>
+              <div class="sw-sub">1순위: 이번 턴 숨김 지시문(<code>&lt;ooc_override&gt;</code>) · 단축어<br>2순위: 공통 서사·문체 보호 규칙(<code>&lt;system_core_rules&gt;</code> · 사칭/독심/질문마감 차단)<br>3순위: 내 대화 프로필 · 유저노트(<code>&lt;player_persona&gt;</code> · <code>&lt;player_notes&gt;</code>)<br>4순위: RP 도우미 장기 기억 · 복선 · 관계도(<code>&lt;long_term_memory&gt;</code>)<br>5순위: 작품 세계관 · 시작 상황 · 키워드북(<code>&lt;story_world_setting&gt;</code>)</div>
+            </div>
+            <div class="sw-row sw-stack">
+              <div class="sw-t">RisuAI식 3단 프롬프트 캐싱 자동 적용</div>
+              <div class="sw-sub">변하지 않는 세계관·장기기억은 상단에 고정하고, 매 턴 바뀌는 키워드북과 숨김 지시문만 최하단 절취선 아래에 배치해 API 입력 토큰 비용을 최대 75~90% 절약합니다. <b>[홈 · 주입 현황]</b> 탭에서 언제든 실제 전송 전문을 직접 열어 보실 수 있습니다.</div>
+            </div>
           </div>`;
       }
 
-      const rphTabTitles = {
-        status: '홈 · 기억 전달',
-        ltm: '요약 메모리',
-        relations: '인물 · 관계',
-        lore: '자료집 · 백업',
-        coach: 'RP 상담',
-      };
-      const isRphDark =
-        (state.nav === 'chatroom' && state.prefs.chatViewMode === 'crack_dark') || state.prefs.theme === 'dark';
+      const [curTitle, curSubtitle] = tabMeta[curTab] || ['크랙 RP 도우미', ''];
+      const cr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
+      const activeRuleCnt =
+        cr.enabled === false
+          ? 0
+          : ['roleBoundary', 'authorOocConsistency', 'progressionEnding', 'proseHygiene', 'adultPacing'].filter(
+              (k) => cr[k] !== false
+            ).length;
 
       openModal(`
-        <div class="rph-mac-shell ${isRphDark ? 'is-dark' : ''}">
-          <aside class="rph-mac-side">
-            <div class="rph-mac-lights">
-              <button type="button" class="rph-mac-light r" data-close-modal title="닫기" aria-label="닫기"></button>
-              <span class="rph-mac-light y"></span>
-              <span class="rph-mac-light g"></span>
+        <div class="rph-sw-shell ${isRphDark ? 'is-dark' : ''}">
+          <aside class="rph-sw-side">
+            <div class="rph-sw-lights">
+              <button type="button" class="rph-sw-light r" data-close-modal title="닫기" aria-label="닫기">×</button>
+              <span class="rph-sw-light y"></span>
+              <span class="rph-sw-light g"></span>
             </div>
-            <div class="rph-mac-brand">
-              ${UI_ICONS.rphBrand}
-              <span>RP 도우미</span>
+            <div class="rph-sw-brand">
+              <span class="rph-sw-bmark">${UI_ICONS.memory}</span>
+              <span class="rph-sw-bname">RP 도우미</span>
             </div>
-            <div class="rph-mac-sec">기억 · 도우미</div>
-            <button type="button" class="rph-mac-tab ${curTab === 'status' ? 'on' : ''}" data-rphtab="status">
+            <div class="rph-sw-roomname">${esc(room.title || story.title || '현재 대화방')}</div>
+
+            <div class="rph-sw-sec">상태</div>
+            <button type="button" class="rph-sw-tab ${curTab === 'status' ? 'on' : ''}" data-rphtab="status">
               ${UI_ICONS.sliders}
-              <span>홈 · 기억 전달</span>
+              <span>홈 · 주입 현황</span>
+              <span class="rph-sw-sdot ${stats.masterOn ? 'ok' : ''}"></span>
             </button>
-            <button type="button" class="rph-mac-tab ${curTab === 'ltm' ? 'on' : ''}" data-rphtab="ltm">
+
+            <div class="rph-sw-sec">기억 · 설정</div>
+            <button type="button" class="rph-sw-tab ${curTab === 'ltm' ? 'on' : ''}" data-rphtab="ltm">
               ${UI_ICONS.memory}
               <span>요약 메모리</span>
-              <span class="rph-mac-cnt">${mem.summaryCards.length}</span>
+              <span class="rph-sw-cnt">${stats.cardsActive}/${stats.cardsTotal}</span>
             </button>
-            <button type="button" class="rph-mac-tab ${curTab === 'relations' ? 'on' : ''}" data-rphtab="relations">
+            <button type="button" class="rph-sw-tab ${curTab === 'threads' ? 'on' : ''}" data-rphtab="threads">
+              ${CRACK_ICONS.threads}
+              <span>복선 · 약속</span>
+              <span class="rph-sw-cnt">${(mem.foreshadowing || '').trim() ? 'ON' : '—'}</span>
+            </button>
+            <button type="button" class="rph-sw-tab ${curTab === 'relations' ? 'on' : ''}" data-rphtab="relations">
               ${UI_ICONS.people}
               <span>인물 · 관계</span>
-              <span class="rph-mac-cnt">${mem.relations.length}</span>
+              <span class="rph-sw-cnt">${mem.relations.length}</span>
             </button>
-            <button type="button" class="rph-mac-tab ${curTab === 'lore' ? 'on' : ''}" data-rphtab="lore">
+            <button type="button" class="rph-sw-tab ${curTab === 'lore' ? 'on' : ''}" data-rphtab="lore">
               ${UI_ICONS.archive}
-              <span>자료집 · 백업</span>
-              <span class="rph-mac-cnt">${room.lorebook.length}</span>
+              <span>방 자료집 · 백업</span>
+              <span class="rph-sw-cnt">${room.lorebook.length}</span>
             </button>
-            <div class="rph-mac-sec">플레이 도우미</div>
-            <button type="button" class="rph-mac-tab ${curTab === 'coach' ? 'on' : ''}" data-rphtab="coach">
+
+            <div class="rph-sw-sec">플레이 도우미</div>
+            <button type="button" class="rph-sw-tab ${curTab === 'tuning' ? 'on' : ''}" data-rphtab="tuning">
+              ${CRACK_ICONS.penStyle}
+              <span>답변 보정</span>
+              <span class="rph-sw-cnt">${activeRuleCnt}/5</span>
+            </button>
+            <button type="button" class="rph-sw-tab ${curTab === 'write' ? 'on' : ''}" data-rphtab="write">
+              ${CRACK_ICONS.sendOoc}
+              <span>내 글 보내기</span>
+              <span class="rph-sw-cnt">${room.pendingOoc?.trim() ? '대기' : ''}</span>
+            </button>
+            <button type="button" class="rph-sw-tab ${curTab === 'coach' ? 'on' : ''}" data-rphtab="coach">
               ${UI_ICONS.chat}
               <span>RP 상담</span>
             </button>
+            <button type="button" class="rph-sw-tab ${curTab === 'guide' ? 'on' : ''}" data-rphtab="guide">
+              ${CRACK_ICONS.help}
+              <span>사용법 안내</span>
+            </button>
+
+            <div class="rph-sw-ver">크랙 RP 도우미 v3.1.12</div>
           </aside>
 
-          <div class="rph-mac-main">
-            <div class="rph-mac-top">
-              <strong style="font-size:15px">${esc(rphTabTitles[curTab] || 'RP 도우미')}</strong>
-              <div style="display:flex;align-items:center;gap:6px">
-                <button type="button" class="btn sm primary" id="rphBtnSaveAndClose">저장 후 닫기</button>
-                <button type="button" class="crack-hdr-icon-btn" data-close-modal title="닫기">✕</button>
+          <div class="rph-sw-main">
+            <div class="rph-sw-tb">
+              <div class="rph-sw-tbl">
+                <h3 class="rph-sw-title">${esc(curTitle)}</h3>
+                <div class="rph-sw-subtitle">${esc(curSubtitle)}</div>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex:none">
+                <button type="button" class="sw-btn pri" id="rphBtnSaveAndClose">저장 후 닫기</button>
+                <button type="button" class="sw-btn" data-close-modal title="닫기" style="padding:0 8px">✕</button>
               </div>
             </div>
-            <div class="rph-mac-body">${bodyHtml}</div>
+            <div class="rph-sw-body">${bodyHtml}</div>
           </div>
         </div>`);
 
@@ -3390,6 +4856,17 @@
           if ($('rphSwRel')) room.rpFlags.useRelations = $('rphSwRel').checked;
           if ($('rphSwLore')) room.rpFlags.useLorebook = $('rphSwLore').checked;
           if ($('rphSwNote')) room.rpFlags.useUserNote = $('rphSwNote').checked;
+          if ($('rphSwCommonRules')) {
+            state.prefs.commonRules = {
+              ...L.DEFAULT_COMMON_RULES_CFG,
+              ...(state.prefs.commonRules || {}),
+              enabled: $('rphSwCommonRules').checked,
+            };
+          }
+          if ($('rphSelAutoEvery')) {
+            state.prefs.rpAutoEveryTurns = Number($('rphSelAutoEvery').value) || 0;
+          }
+          await savePrefs();
         } else if (curTab === 'ltm') {
           mem.summaryCards.forEach((c, idx) => {
             const onEl = document.querySelector(`[data-ltm-on="${idx}"]`);
@@ -3401,7 +4878,9 @@
           });
           if ($('rphInpCurSit')) mem.currentSituation = $('rphInpCurSit').value;
           if ($('rphInpEvLog')) mem.eventLog = $('rphInpEvLog').value;
-          if ($('rphInpFore')) mem.foreshadowing = $('rphInpFore').value;
+          if ($('rphInpTimeline')) mem.timeline = $('rphInpTimeline').value;
+        } else if (curTab === 'threads') {
+          if ($('rphInpForeOnly')) mem.foreshadowing = $('rphInpForeOnly').value;
         } else if (curTab === 'relations') {
           mem.relations.forEach((r, idx) => {
             r.from = document.querySelector(`[data-rrel-from="${idx}"]`)?.value.trim() || '';
@@ -3422,6 +4901,19 @@
             if (kwEl) c.keywords = kwEl.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
             if (bEl) c.body = bEl.value;
           });
+        } else if (curTab === 'tuning') {
+          const nextCr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
+          if ($('rphTuneMaster')) nextCr.enabled = $('rphTuneMaster').checked;
+          document.querySelectorAll('[data-rph-rule]').forEach((chk) => {
+            nextCr[chk.dataset.rphRule] = chk.checked;
+          });
+          if ($('rphSelImgRule')) nextCr.imageRuleMode = $('rphSelImgRule').value;
+          state.prefs.commonRules = nextCr;
+          if ($('rphSelTuningMode')) state.prefs.tuningMode = $('rphSelTuningMode').value;
+          if ($('rphInpRoomBottom')) room.bottomForce = $('rphInpRoomBottom').value;
+          await savePrefs();
+        } else if (curTab === 'write') {
+          if ($('rphInpPendingOoc')) room.pendingOoc = $('rphInpPendingOoc').value.trim();
         } else if (curTab === 'coach') {
           if ($('rphInpCoachMemo')) room.coachCharacterMemo = $('rphInpCoachMemo').value;
         }
@@ -3440,27 +4932,35 @@
         };
       });
 
+      document.querySelectorAll('[data-rph-jump]').forEach((b) => {
+        b.onclick = async () => {
+          await collectRphDraft();
+          curTab = b.dataset.rphJump;
+          paintRph();
+        };
+      });
+
       if (curTab === 'status') {
-        ['rphSwMaster', 'rphSwCards', 'rphSwSit', 'rphSwRel', 'rphSwLore', 'rphSwNote'].forEach((swId) => {
-          $(swId)?.addEventListener('change', async () => {
-            await collectRphDraft();
-            renderActiveChatRoom();
-            paintRph();
-          });
-        });
-        document.querySelectorAll('[data-rph-jump]').forEach((b) => {
+        ['rphSwMaster', 'rphSwCards', 'rphSwSit', 'rphSwRel', 'rphSwLore', 'rphSwNote', 'rphSwCommonRules', 'rphSelAutoEvery'].forEach(
+          (swId) => {
+            $(swId)?.addEventListener('change', async () => {
+              await collectRphDraft();
+              renderActiveChatRoom();
+              paintRph();
+            });
+          }
+        );
+        document.querySelectorAll('[data-rph-preview]').forEach((b) => {
           b.onclick = async () => {
             await collectRphDraft();
-            curTab = b.dataset.rphJump;
+            const k = b.dataset.rphPreview;
+            expandedPreviewKey = expandedPreviewKey === k ? '' : k;
             paintRph();
           };
         });
-        $('rphBtnGoNoteFromStatus')?.addEventListener('click', async () => {
+        $('rphBtnEditUserNoteModal')?.addEventListener('click', async () => {
           await collectRphDraft();
-          closeModal();
-          state.drawerOpen = true;
-          state.drawerSubView = 'notes';
-          renderActiveChatRoom();
+          openCrackUserNoteModal(room, story);
         });
         $('rphBtnAutoSumNow')?.addEventListener('click', async () => {
           if (!hasAnyLlmKey()) {
@@ -3471,7 +4971,7 @@
           }
           const btn = $('rphBtnAutoSumNow');
           btn.disabled = true;
-          btn.textContent = '자동 요약 정리 중…';
+          btn.textContent = '요약 중…';
           try {
             const res = await RP.organizeRoomMemory({
               story,
@@ -3486,11 +4986,11 @@
             await S.saveRoom(room);
             renderActiveChatRoom();
             paintRph();
-            toast(`장기 기억 요약 완료! (${res.usedChannel})`);
+            toast(`장기 기억 요약 완료 (${res.usedChannel})`);
           } catch (err) {
             toast(err.message || '요약 실패', 'err', 4200);
             btn.disabled = false;
-            btn.textContent = '지금 대화 자동 요약하기';
+            btn.textContent = '지금 대화 요약';
           }
         });
       }
@@ -3540,6 +5040,16 @@
             btn.disabled = false;
             btn.textContent = '자동 요약으로 갱신';
           }
+        };
+      }
+
+      if (curTab === 'threads') {
+        $('rphBtnAddThreadBullet').onclick = () => {
+          const ta = $('rphInpForeOnly');
+          if (!ta) return;
+          const cur = ta.value.trim();
+          ta.value = cur ? `${cur}\n• ` : '• ';
+          ta.focus();
         };
       }
 
@@ -3598,6 +5108,106 @@
         };
       }
 
+      if (curTab === 'tuning') {
+        $('rphTuneMaster')?.addEventListener('change', async () => {
+          await collectRphDraft();
+          paintRph();
+        });
+        document.querySelectorAll('[data-rph-rule], #rphSelTuningMode, #rphSelImgRule').forEach((el) => {
+          el.addEventListener('change', async () => {
+            await collectRphDraft();
+          });
+        });
+        $('rphBtnOpenLastRewrite')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          openRewriteModal((room.turns || []).length - 1);
+        });
+        document.querySelectorAll('[data-rph-quick-rw]').forEach((b) => {
+          b.onclick = async () => {
+            await collectRphDraft();
+            const hit = (RP.REWRITE_HINT_CHIPS || []).find((x) => x[0] === b.dataset.rphQuickRw);
+            const tIdx = (room.turns || []).length - 1;
+            openRewriteModal(tIdx, hit ? hit[2] : '');
+          };
+        });
+      }
+
+      if (curTab === 'write') {
+        const allChips = Array.isArray(state.prefs.oocChips) && state.prefs.oocChips.length ? state.prefs.oocChips : RP.DEFAULT_OOC_CHIPS;
+        const visibleChips = oocFilterCat === '전체' ? allChips : allChips.filter((c) => (c.cat || '기타') === oocFilterCat);
+
+        document.querySelectorAll('[data-ooc-cat]').forEach((b) => {
+          b.onclick = async () => {
+            await collectRphDraft();
+            oocFilterCat = b.dataset.oocCat;
+            paintRph();
+          };
+        });
+        $('rphBtnApplyTypedOoc')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          renderActiveChatRoom();
+          paintRph();
+          toast(room.pendingOoc ? '이번 턴 숨김 지시문으로 예약했어요!' : '숨김 지시문을 비웠어요.');
+        });
+        $('rphBtnClearPendingOoc')?.addEventListener('click', async () => {
+          room.pendingOoc = '';
+          if ($('rphInpPendingOoc')) $('rphInpPendingOoc').value = '';
+          await S.saveRoom(room);
+          renderActiveChatRoom();
+          paintRph();
+          toast('예약된 숨김 지시문을 해제했어요.');
+        });
+        document.querySelectorAll('[data-ooc-apply]').forEach((b) => {
+          b.onclick = async () => {
+            const ch = visibleChips[Number(b.dataset.oocApply)];
+            if (!ch) return;
+            const cur = ($('rphInpPendingOoc')?.value || room.pendingOoc || '').trim();
+            room.pendingOoc = cur && !cur.includes(ch.text) ? `${cur}\n${ch.text}` : ch.text;
+            await S.saveRoom(room);
+            renderActiveChatRoom();
+            paintRph();
+            toast(`「${ch.label}」 지시문을 이번 턴 숨김 적용했어요!`);
+          };
+        });
+        document.querySelectorAll('[data-ooc-paste]').forEach((b) => {
+          b.onclick = async () => {
+            const ch = visibleChips[Number(b.dataset.oocPaste)];
+            if (!ch) return;
+            await collectRphDraft();
+            closeModal();
+            const inp = $('chatInput');
+            if (inp) {
+              const cur = inp.value.trim();
+              inp.value = cur ? `${cur}\n(OOC: ${ch.text})` : `(OOC: ${ch.text})`;
+              inp.dispatchEvent(new Event('input'));
+              inp.focus();
+            }
+            toast('채팅 입력창에 지시문을 붙였어요.');
+          };
+        });
+        document.querySelectorAll('[data-ooc-del]').forEach((b) => {
+          b.onclick = async () => {
+            state.prefs.oocChips = allChips.filter((x) => x.id !== b.dataset.oocDel);
+            await savePrefs();
+            paintRph();
+          };
+        });
+        $('rphBtnSaveNewOoc')?.addEventListener('click', async () => {
+          const cat = ($('rphNewOocCat')?.value || '').trim() || '내 상용구';
+          const label = ($('rphNewOocLbl')?.value || '').trim();
+          const text = ($('rphNewOocTxt')?.value || '').trim();
+          if (!label || !text) {
+            toast('상용구 제목과 내용을 모두 입력해 주세요.', 'warn');
+            return;
+          }
+          state.prefs.oocChips = [...allChips, { id: `usr_${Date.now().toString(36)}`, cat, label, text }];
+          await savePrefs();
+          oocFilterCat = '전체';
+          paintRph();
+          toast(`「${label}」 상용구를 추가했어요.`);
+        });
+      }
+
       if (curTab === 'coach') {
         const streamBox = $('rphCoachStream');
         if (streamBox) streamBox.scrollTop = streamBox.scrollHeight;
@@ -3639,7 +5249,7 @@
                 const sc = $('rphCoachStream');
                 const lastCard = sc?.lastElementChild;
                 if (lastCard) {
-                  lastCard.innerHTML = `<div style="white-space:pre-wrap;font-size:13px;line-height:1.6">${esc(partial)}</div>`;
+                  lastCard.innerHTML = `<div style="white-space:pre-wrap;font-size:12.5px;line-height:1.6">${esc(partial)}</div>`;
                   sc.scrollTop = sc.scrollHeight;
                 }
               },
@@ -3719,7 +5329,7 @@
             room.pendingOoc = txt;
             await collectRphDraft();
             renderActiveChatRoom();
-            toast('이번 턴 진행 지시문으로 적용했어요!');
+            toast('이번 턴 숨김 지시문으로 적용했어요!');
           };
         });
         document.querySelectorAll('[data-coach-voice]').forEach((b) => {
@@ -3758,7 +5368,7 @@
     paintRph();
   }
 
-  // ==================== 7. 모달 (다시 쓰기 · NAI 삽화 · 설정 3+1탭 · 로그인/캐릭터 선택) ====================
+  // ==================== 7. 모달 (다시 쓰기 · NAI 삽화 · 설정 · 로그인/캐릭터 선택) ====================
   let activeQrCleanup = null;
 
   function openModal(html) {
@@ -3783,13 +5393,13 @@
     $('modalRoot').innerHTML = '';
   }
 
-  function openRewriteModal(turnIdx) {
+  function openRewriteModal(turnIdx, prefillDirection = '') {
     const ctxObj = getCurrentChatContext();
     if (!ctxObj) return;
     const models = L.listSelectableModels(state.prefs, state.secrets);
 
     openModal(`
-      <div class="modal-sheet">
+      <div class="modal-sheet" style="max-width:540px">
         <div class="modal-header">
           <h2>답변 다시 쓰기</h2>
           <button type="button" class="tbtn icon" data-close-modal>✕</button>
@@ -3810,9 +5420,19 @@
               ).join('')}
             </div>
           </div>
-          <div class="field-block">
-            <div class="field-head"><span>추가 요청 (선택)</span></div>
-            <textarea class="inp" id="rwInpDir" rows="2" placeholder="예: 대사를 조금 더 차갑게 해 줘, 시선과 감정 묘사를 더 길게 써 줘"></textarea>
+          <div class="field-block" style="gap:6px">
+            <div class="field-head"><span>빠른 교정 방향 칩 · 추가 요청 (선택)</span></div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap">
+              ${(RP.REWRITE_HINT_CHIPS || [])
+                .map(
+                  ([k, lbl]) =>
+                    `<button type="button" class="btn sm soft" data-rw-hint="${esc(k)}">+ ${esc(lbl)}</button>`
+                )
+                .join('')}
+            </div>
+            <textarea class="inp" id="rwInpDir" rows="3" placeholder="예: 대사를 조금 더 차갑게 해 줘, 시선과 감정 묘사를 더 길게 써 줘">${esc(
+              prefillDirection
+            )}</textarea>
           </div>
           <details>
             <summary class="small sub" style="cursor:pointer;font-weight:650">다른 AI 모델로 다시 쓰기 (선택)</summary>
@@ -3833,6 +5453,17 @@
           <button type="button" class="btn primary" id="btnExecRewrite">다시 쓰기</button>
         </div>
       </div>`);
+
+    document.querySelectorAll('[data-rw-hint]').forEach((b) => {
+      b.onclick = () => {
+        const hit = (RP.REWRITE_HINT_CHIPS || []).find((x) => x[0] === b.dataset.rwHint);
+        const ta = $('rwInpDir');
+        if (!hit || !ta) return;
+        const cur = ta.value.trim();
+        ta.value = cur ? `${cur}\n${hit[2]}` : hit[2];
+        ta.focus();
+      };
+    });
 
     $('btnExecRewrite').onclick = async () => {
       const checked = document.querySelector('input[name="rwLv"]:checked');
@@ -3953,7 +5584,7 @@
     advanced: '고급 설정',
   };
 
-  function openSettingsModal(initialSection = '') {
+  function openSettingsModal(initialSection = '', preselectProv = '', preselectModel = '') {
     const aliasMap = {
       api: 'ai',
       keys: 'ai',
@@ -3966,7 +5597,8 @@
     };
     const resolved = aliasMap[initialSection] || initialSection || '';
     let curSection = SETTINGS_SECTIONS[resolved] ? resolved : '';
-    let selectedAiProv = '';
+    let selectedAiProv = preselectProv || '';
+    let pendingModelOverride = preselectModel || '';
 
     const renderSettings = async () => {
       const p = state.prefs;
@@ -4082,45 +5714,53 @@
         const hasThisKey = savedKeyVal.trim().length > 5;
         const provModels = models.filter((m) => m.provKey === selectedAiProv);
         const curPickedModel =
-          provModels.find((m) => m.value === p.activeModel)?.value || provModels[0]?.value || '';
+          (pendingModelOverride && provModels.find((m) => m.value === pendingModelOverride)?.value) ||
+          provModels.find((m) => m.value === p.activeModel)?.value ||
+          provModels[0]?.value ||
+          '';
+        pendingModelOverride = '';
+
+        const allProvQuickList = [
+          ['gemini', 'Google Gemini'],
+          ['claude', 'Anthropic Claude'],
+          ['openai', 'OpenAI (GPT)'],
+          ['deepseek', 'DeepSeek'],
+          ['openrouter', 'OpenRouter'],
+          ['groq', 'Groq'],
+          ['qwen', 'Qwen'],
+          ['custom', `커스텀${(p.customEndpoints || []).length ? ` (${p.customEndpoints.length})` : ''}`],
+        ];
 
         paneHtml = `
           <div id="stAiConnectBox" style="display:flex;flex-direction:column;gap:12px">
             <div class="sub small" style="line-height:1.5">
-              사용할 <b>AI 서비스 1개</b>를 고르고 발급받은 <b>API 키</b>를 붙여넣은 뒤 <b>[연결 테스트]</b>를 누르면 끝납니다. (키는 내 계정에만 단독 저장되며 타인과 공유되지 않습니다.)
+              <b>Google Gemini · Anthropic Claude · OpenAI (GPT) · DeepSeek · OpenRouter · Groq · Qwen · 커스텀</b> 중 원하는 AI 서비스를 모두 연결해 두고 대화창에서 자유롭게 골라 쓸 수 있습니다. (API 키는 내 기기·내 계정에만 단독 저장됩니다.)
             </div>
 
-            ${
-              connectedProvs.length > 0 || (p.customEndpoints || []).length > 0
-                ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;background:var(--panel);border:1px solid var(--border-subtle)">
-                    <span class="small sub" style="font-weight:700">연결된 AI:</span>
-                    ${connectedProvs
-                      .map(
-                        (pk) =>
-                          `<button type="button" class="btn sm ${selectedAiProv === pk ? 'primary' : 'soft'}" data-quick-ai-prov="${esc(
-                            pk
-                          )}">${esc(L.BUILTIN_PROVIDERS[pk]?.name || pk)} ✓</button>`
-                      )
-                      .join('')}
-                    ${
-                      (p.customEndpoints || []).length
-                        ? `<button type="button" class="btn sm ${selectedAiProv === 'custom' ? 'primary' : 'soft'}" data-quick-ai-prov="custom">커스텀 (${p.customEndpoints.length}) ✓</button>`
-                        : ''
-                    }
-                  </div>`
-                : ''
-            }
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:var(--panel-2);border:1px solid var(--border-subtle)">
+              ${allProvQuickList
+                .map(([pk, lbl]) => {
+                  const isConn =
+                    pk === 'custom'
+                      ? (p.customEndpoints || []).length > 0
+                      : String(sec.keys?.[pk] || '').trim().length > 5;
+                  return `<button type="button" class="btn sm ${selectedAiProv === pk ? 'primary' : 'soft'}" data-quick-ai-prov="${esc(
+                    pk
+                  )}"><span class="dot ${isConn ? 'ok' : 'idle'}"></span><span>${esc(lbl)}</span></button>`;
+                })
+                .join('')}
+            </div>
 
             <div class="sub-card" style="gap:12px">
               <div class="field-block">
-                <div class="field-head"><span>1. 사용할 AI 서비스 선택</span></div>
+                <div class="field-head"><span>1. 사용할 AI 서비스</span></div>
                 <select class="inp" id="stAiProvSelect" style="font-weight:650">
                   ${Object.entries(L.BUILTIN_PROVIDERS)
                     .map(([pk, meta]) => {
                       const ok = String(sec.keys?.[pk] || '').trim().length > 5;
                       return `<option value="${esc(pk)}" ${selectedAiProv === pk ? 'selected' : ''}>${esc(meta.name)}${
-                        ok ? ' (키 저장됨)' : ''
-                      }</option>`;
+                        meta.badge ? ` (${esc(meta.badge)})` : ''
+                      }${ok ? ' · 키 저장됨 ✓' : ''}</option>`;
                     })
                     .join('')}
                   <option value="custom" ${isCustomProv ? 'selected' : ''}>커스텀 OpenAI 호환 서버${
@@ -4157,7 +5797,7 @@
                       ${(p.customEndpoints || [])
                         .map(
                           (ep, idx) => `
-                        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border:1px solid var(--border-subtle)">
+                        <div style="display:flex;justify-content:space-between;align-items:center;padding:6px 8px;border-radius:8px;border:1px solid var(--border-subtle)">
                           <span class="small"><b>${esc(ep.label || ep.modelId)}</b> · <span class="sub">${esc(ep.baseUrl)}</span></span>
                           <button type="button" class="btn sm danger" data-del-cust-ep="${idx}">삭제</button>
                         </div>`
@@ -4166,39 +5806,67 @@
                     </div>`
               }
 
-              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px">
+              <div class="field-block" style="gap:7px">
+                <div class="field-head" style="flex-wrap:wrap;gap:6px">
+                  <span>3. 대화 모델 (${provModels.length}종)</span>
+                  ${
+                    !isCustomProv
+                      ? `<button type="button" class="btn sm soft" id="btnFetchLiveModelsFromApi">↻ API에서 최신 모델 목록 불러오기</button>`
+                      : ''
+                  }
+                </div>
+                <select class="inp" id="stActiveModel" ${!provModels.length ? 'disabled' : ''} style="font-weight:650">
+                  ${
+                    !provModels.length
+                      ? `<option value="">먼저 위에서 커스텀 모델을 추가해 주세요</option>`
+                      : provModels
+                          .map(
+                            (m) =>
+                              `<option value="${esc(m.value)}" ${m.value === curPickedModel ? 'selected' : ''}>${esc(
+                                m.label
+                              )} (${esc(m.costEst?.badge || '1회 0원')})</option>`
+                          )
+                          .join('')
+                  }
+                </select>
+                ${
+                  !isCustomProv
+                    ? `<details style="margin-top:2px">
+                        <summary class="small sub" style="cursor:pointer;font-weight:600">+ 원하는 모델 ID 직접 추가하기 (신규 출시·프리뷰 모델)</summary>
+                        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+                          <input class="inp" id="inpExtraModelId" placeholder="모델 ID (예: gemini-4-neon, claude-opus-5-6, gpt-6.3-astra)" style="flex:1.2;min-width:180px">
+                          <input class="inp" id="inpExtraModelLabel" placeholder="표시 이름 (선택)" style="flex:1;min-width:140px">
+                          <button type="button" class="btn sm primary" id="btnAddExtraModelId">추가</button>
+                        </div>
+                      </details>`
+                    : ''
+                }
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">
                 <div class="field-block">
-                  <div class="field-head"><span>3. 대화 모델</span></div>
-                  <select class="inp" id="stActiveModel" ${!provModels.length ? 'disabled' : ''}>
-                    ${
-                      !provModels.length
-                        ? `<option value="">먼저 위에서 커스텀 모델을 추가해 주세요</option>`
-                        : provModels
-                            .map(
-                              (m) =>
-                                `<option value="${esc(m.value)}" ${m.value === curPickedModel ? 'selected' : ''}>${esc(
-                                  m.shortName
-                                )} (${esc(m.costEst?.badge || '1회 0원')})</option>`
-                            )
-                            .join('')
-                    }
+                  <div class="field-head"><span>1턴 답변 분량</span></div>
+                  <select class="inp" id="stReplyLengthMode">
+                    <option value="dearest_1500" ${['dearest_1500', 'crack_std', ''].includes(p.replyLengthMode || '') ? 'selected' : ''}>길게 (권장) · 1,500~2,000자</option>
+                    <option value="mid_1200" ${p.replyLengthMode === 'mid_1200' ? 'selected' : ''}>보통 · 1,150~1,500자</option>
+                    <option value="compact" ${p.replyLengthMode === 'compact' ? 'selected' : ''}>짧게 · 750~1,100자</option>
+                    <option value="long" ${p.replyLengthMode === 'long' ? 'selected' : ''}>장문 · 2,100~2,700자</option>
+                    <option value="free" ${p.replyLengthMode === 'free' ? 'selected' : ''}>제한 없음</option>
                   </select>
                 </div>
 
                 <div class="field-block">
-                  <div class="field-head"><span>1턴 답변 분량</span></div>
-                  <select class="inp" id="stReplyLengthMode">
-                    <option value="dearest_1500" ${['dearest_1500', 'crack_std', ''].includes(p.replyLengthMode || '') ? 'selected' : ''}>기본 · 1,500~2,000자</option>
-                    <option value="mid_1200" ${p.replyLengthMode === 'mid_1200' ? 'selected' : ''}>중간 · 1,150~1,500자</option>
-                    <option value="compact" ${p.replyLengthMode === 'compact' ? 'selected' : ''}>짧게 · 750~1,100자</option>
-                    <option value="long" ${p.replyLengthMode === 'long' ? 'selected' : ''}>길게 · 2,100~2,700자</option>
-                    <option value="free" ${p.replyLengthMode === 'free' ? 'selected' : ''}>제한 없음</option>
+                  <div class="field-head"><span>생각 깊이 (추론 수준)</span></div>
+                  <select class="inp" id="stThinkLevel">
+                    <option value="low" ${p.thinkLevel === 'low' ? 'selected' : ''}>낮게 (빠른 답변)</option>
+                    <option value="medium" ${!p.thinkLevel || p.thinkLevel === 'medium' ? 'selected' : ''}>보통 (균형 · 권장)</option>
+                    <option value="high" ${p.thinkLevel === 'high' ? 'selected' : ''}>깊게 (정밀 심리·인과 추론)</option>
                   </select>
                 </div>
               </div>
 
-              <div id="stLiveOneTurnCostHint" style="padding:8px 10px;background:var(--panel-2);border:1px solid var(--border-subtle);font-size:12.5px;line-height:1.5"></div>
-              <div id="stAiTestResultBox" hidden style="padding:10px 12px;border:1px solid var(--border-subtle);font-size:13px;line-height:1.5"></div>
+              <div id="stLiveOneTurnCostHint" style="padding:8px 10px;border-radius:8px;background:var(--panel-2);border:1px solid var(--border-subtle);font-size:12.5px;line-height:1.5"></div>
+              <div id="stAiTestResultBox" hidden style="padding:10px 12px;border-radius:8px;border:1px solid var(--border-subtle);font-size:13px;line-height:1.5"></div>
             </div>
 
             <details class="sub-card" style="padding:10px 13px">
@@ -4430,9 +6098,10 @@
           }
           if ($('stActiveModel')?.value) p.activeModel = $('stActiveModel').value;
           if ($('stReplyLengthMode')) p.replyLengthMode = $('stReplyLengthMode').value;
+          if ($('stThinkLevel')) p.thinkLevel = $('stThinkLevel').value;
           if ($('stClaudeCacheTtl')) p.claudeCacheTtl = $('stClaudeCacheTtl').value;
           if ($('stCtxMsgs')) p.contextMessages = Number($('stCtxMsgs').value) || 20;
-          if ($('stMaxTok')) p.maxTokens = Number($('stMaxTok').value) || 3200;
+          if ($('stMaxTok')) p.maxTokens = Number($('stMaxTok').value) || 4096;
           if ($('stTemp')) p.temperature = Number($('stTemp').value) || 0.85;
         } else if (curSection === 'account') {
           if ($('stGdUrl')) {
@@ -4495,6 +6164,70 @@
         toast('API 키를 지웠어요.');
       });
 
+      $('btnFetchLiveModelsFromApi')?.addEventListener('click', async () => {
+        await collectCurrentSectionValues();
+        const btn = $('btnFetchLiveModelsFromApi');
+        const keyNow = String(state.secrets?.keys?.[selectedAiProv] || '').trim();
+        if (!keyNow) {
+          toast('먼저 위 API 키 입력칸에 키를 붙여넣어 주세요.', 'warn');
+          $('stSingleApiKey')?.focus();
+          return;
+        }
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = '최신 모델 조회 중…';
+        }
+        try {
+          const fetched = await L.fetchLiveProviderModels(selectedAiProv, keyNow);
+          p.extraModels = p.extraModels || {};
+          const existing = Array.isArray(p.extraModels[selectedAiProv]) ? p.extraModels[selectedAiProv] : [];
+          const seen = new Set(existing.map((x) => x[0]));
+          let addedCnt = 0;
+          for (const [id, lbl] of fetched) {
+            if (!seen.has(id)) {
+              existing.push([id, lbl]);
+              seen.add(id);
+              addedCnt++;
+            }
+          }
+          p.extraModels[selectedAiProv] = existing;
+          await savePrefs();
+          renderSettings();
+          toast(
+            addedCnt > 0
+              ? `API 서버에서 신규 모델 ${addedCnt}종을 추가로 불러왔어요!`
+              : '이미 최신 모델 목록이 모두 반영되어 있습니다.'
+          );
+        } catch (err) {
+          toast(err.message || '모델 목록 불러오기 실패', 'err', 4200);
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = '↻ API에서 최신 모델 목록 불러오기';
+          }
+        }
+      });
+
+      $('btnAddExtraModelId')?.addEventListener('click', async () => {
+        const rawId = ($('inpExtraModelId')?.value || '').trim();
+        const rawLbl = ($('inpExtraModelLabel')?.value || '').trim();
+        if (!rawId) {
+          toast('추가할 모델 ID를 입력해 주세요.', 'warn');
+          $('inpExtraModelId')?.focus();
+          return;
+        }
+        await collectCurrentSectionValues();
+        p.extraModels = p.extraModels || {};
+        const list = Array.isArray(p.extraModels[selectedAiProv]) ? p.extraModels[selectedAiProv] : [];
+        if (!list.some((x) => x[0] === rawId)) {
+          list.unshift([rawId, rawLbl || rawId]);
+        }
+        p.extraModels[selectedAiProv] = list;
+        p.activeModel = `${selectedAiProv}:${rawId}`;
+        await savePrefs();
+        renderSettings();
+        toast(`모델 [${rawLbl || rawId}]을(를) 추가하고 선택했어요!`);
+      });
+
       $('btnTestAiConnection')?.addEventListener('click', async () => {
         await collectCurrentSectionValues();
         const box = $('stAiTestResultBox');
@@ -4519,7 +6252,7 @@
               prefill: '',
               messages: [{ role: 'user', content: '연결 테스트입니다. OK 두 글자만 답하세요.' }],
             },
-            { ...p, maxTokens: 32, temperature: 0 },
+            { ...p, maxTokens: 1024, temperature: 0, thinkLevel: 'low', _isConnectionTest: true },
             null,
             null
           );
@@ -5090,18 +6823,19 @@
   }
 
   // ==================== 8. 팝오버 & 기존 크랙 로그 가져오기 & 튜토리얼 연결 ====================
-  function openPopoverNear(anchorEl, html, { compact = false } = {}) {
+  function openPopoverNear(anchorEl, html, { compact = false, extraClass = '', widthHint = 0 } = {}) {
     const pop = $('popoverRoot');
     if (!anchorEl || !pop) return;
-    pop.classList.toggle('compact', Boolean(compact));
+    pop.className = `popover-panel${compact ? ' compact' : ''}${extraClass ? ` ${extraClass}` : ''}`;
     pop.innerHTML = html;
     pop.hidden = false;
     const r = anchorEl.getBoundingClientRect();
-    const pw = Math.min(compact ? 172 : 320, window.innerWidth - 24);
-    const preferRightAlign = compact ? r.right > pw + 16 : r.left + r.width / 2 > window.innerWidth * 0.54;
+    const baseW = widthHint || (compact ? 176 : 320);
+    const pw = Math.min(baseW, window.innerWidth - 24);
+    const preferRightAlign = compact ? r.right > pw + 16 : r.left + r.width / 2 > window.innerWidth * 0.52;
     const rawLeft = preferRightAlign ? r.right - pw : r.left;
     const left = Math.max(12, Math.min(rawLeft, window.innerWidth - pw - 12));
-    if (r.top > 310) {
+    if (r.top > 340) {
       pop.style.bottom = `${window.innerHeight - r.top + 8}px`;
       pop.style.top = 'auto';
     } else {
@@ -5111,7 +6845,10 @@
     pop.style.left = `${left}px`;
   }
   function closePopover() {
-    $('popoverRoot').hidden = true;
+    const pop = $('popoverRoot');
+    if (!pop) return;
+    pop.hidden = true;
+    pop.className = 'popover-panel';
   }
 
   function findMatchingStoryId(candidateTitle) {
@@ -5420,6 +7157,68 @@
     $('btnOpenSettings')?.addEventListener('click', () => openSettingsModal(''));
     $('btnOpenSettingsMobile')?.addEventListener('click', () => openSettingsModal(''));
     $('btnHeroApiSetup')?.addEventListener('click', () => openSettingsModal('ai'));
+
+    // ==================== 크랙버전 상단 GNB & 크랙/홈피 듀얼 셸 이벤트 ====================
+    $('btnCrackSidebarToggle')?.addEventListener('click', async () => {
+      if (window.innerWidth <= 860) {
+        const open = !$('appShell').classList.contains('mobile-side-open');
+        $('appShell').classList.toggle('mobile-side-open', open);
+        $('mobileSideBackdrop').hidden = !open;
+        return;
+      }
+      state.prefs.sidebarCollapsed = !state.prefs.sidebarCollapsed;
+      await savePrefs();
+    });
+    $('btnCrackBrandHome')?.addEventListener('click', () => switchNav('stories'));
+    document.querySelectorAll('[data-crack-nav]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.rooms = state.rooms.filter((r) => r.id !== '__tut_preview__');
+        if (state.activeRoomId === '__tut_preview__') state.activeRoomId = null;
+        if (btn.dataset.crackNav === 'builder') openBuilderForNew(false);
+        else switchNav(btn.dataset.crackNav);
+      });
+    });
+    $('btnCrackOpenPersonas')?.addEventListener('click', () => {
+      openCrackPersonaModal(state.nav === 'chatroom' ? getCurrentChatContext()?.room || null : null);
+    });
+    $('btnCrackImportLog')?.addEventListener('click', () => openCrackLogImportModal());
+    $('inpCrackGnbSearch')?.addEventListener('input', (e) => {
+      state.storyQuery = e.target.value;
+      if ($('inpStorySearch') && $('inpStorySearch').value !== e.target.value) {
+        $('inpStorySearch').value = e.target.value;
+      }
+      if (state.nav !== 'stories') switchNav('stories');
+      else renderStoriesGrid();
+    });
+    $('btnCrackThemeToggle')?.addEventListener('click', async () => {
+      state.prefs.chatViewMode = state.prefs.chatViewMode === 'crack_dark' ? 'crack_light' : 'crack_dark';
+      await savePrefs();
+      renderSidebarAndCounts();
+      if (state.nav === 'chatroom') renderActiveChatRoom();
+    });
+    $('btnSwitchToHomeMode')?.addEventListener('click', async () => {
+      state.prefs.chatViewMode = 'pastel_theme';
+      await savePrefs();
+      renderSidebarAndCounts();
+      if (state.nav === 'chatroom') renderActiveChatRoom();
+      toast('홈피버전으로 전환했어요. (하단 작업표시줄 [✦ 크랙버전]으로 돌아올 수 있어요)');
+    });
+    $('btnSwitchToCrackMode')?.addEventListener('click', async () => {
+      state.prefs.chatViewMode = state.prefs._lastCrackTheme === 'crack_dark' ? 'crack_dark' : 'crack_light';
+      await savePrefs();
+      renderSidebarAndCounts();
+      if (state.nav === 'chatroom') renderActiveChatRoom();
+      toast('크랙버전으로 전환했어요.');
+    });
+    $('btnCrackOpenSettings')?.addEventListener('click', () => openSettingsModal(''));
+    document.querySelectorAll('[data-cr-sidetab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.crSideMode = btn.dataset.crSidetab;
+        if (state.crSideMode === 'all') state.activeFolderId = '';
+        renderSidebarAndCounts();
+      });
+    });
+    $('btnCrackCreateFolderFab')?.addEventListener('click', () => window.__openCreateFolderModal?.());
 
     // 따라하기 튜토리얼 버튼들
     $('btnOpenTutorialSide')?.addEventListener('click', () => openTutorial());
@@ -5959,54 +7758,159 @@
       $('chatDrawer').hidden = true;
     };
 
-    // AI 모델 선택 팝오버 (이미 키가 등록된 모델을 맨 위로 우선 정렬!)
+    // 크랙 대화 모델 선택 팝오버 (Google Gemini 4 Neon · Anthropic Claude 5.6 · OpenAI GPT-6.3 · DeepSeek V4 · OpenRouter 전체 노출!)
     $('btnModelQuick').onclick = (e) => {
       e.stopPropagation();
-      const models = L.listSelectableModels(state.prefs, state.secrets);
-      const readyModels = models.filter((m) => m.hasKey);
-      const listToShow = readyModels.length ? readyModels : models.slice(0, 10);
+      const curProv = String(state.prefs.activeModel || '').split(':')[0];
+      let mTab = 'all';
 
-      openPopoverNear(
-        $('btnModelQuick'),
-        `<div style="font-weight:750;font-size:12.5px;padding:4px 6px 8px;display:flex;justify-content:space-between;align-items:center">
-           <span>${readyModels.length ? '대화 AI 모델' : 'AI 연결 필요'}</span>
-           <span class="sub small" style="font-weight:600">1회 예상</span>
-         </div>
-         <div style="display:flex;flex-direction:column;gap:2px;max-height:260px;overflow-y:auto">
-           ${listToShow
-             .map(
-               (m) => `
-             <button type="button" class="nav-btn ${m.value === state.prefs.activeModel ? 'on' : ''}" data-pick-model="${esc(m.value)}">
-               <span class="dot ${m.hasKey ? 'ok' : 'idle'}"></span>
-               <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(m.label)}</span>
-               <span class="tag ${m.costEst?.isFree ? 'green' : 'blue'}" style="flex:none;font-size:10.5px;padding:1px 5px">${esc(
-                 m.costEst?.shortBadge || '0원'
-               )}</span>
-             </button>`
-             )
-             .join('')}
-         </div>
-         <div style="border-top:1px solid var(--border-subtle);margin-top:8px;padding-top:8px;display:flex;gap:5px">
-           <button type="button" class="btn sm soft" style="flex:1" id="btnPopOpenApiSettings">AI 연결 · 분량 설정</button>
-           <button type="button" class="btn sm" id="btnPopOpenUsageLedger">사용 금액</button>
-         </div>`
-      );
-      $('popoverRoot').querySelectorAll('[data-pick-model]').forEach((b) => {
-        b.onclick = async () => {
-          state.prefs.activeModel = b.dataset.pickModel;
-          await savePrefs();
-          refreshModelCapsule();
+      const paintModelPop = () => {
+        const models = L.listSelectableModels(state.prefs, state.secrets);
+        const provTabs = [
+          ['all', '전체', models.some((m) => m.hasKey)],
+          ['gemini', 'Google Gemini', Boolean(state.secrets?.keys?.gemini)],
+          ['claude', 'Anthropic Claude', Boolean(state.secrets?.keys?.claude)],
+          ['openai', 'OpenAI (GPT)', Boolean(state.secrets?.keys?.openai)],
+          ['deepseek', 'DeepSeek', Boolean(state.secrets?.keys?.deepseek)],
+          ['openrouter', 'OpenRouter', Boolean(state.secrets?.keys?.openrouter)],
+          ['other', 'Groq · Qwen · 커스텀', models.some((m) => ['groq', 'qwen', 'custom'].includes(m.provKey) && m.hasKey)],
+        ];
+
+        let filteredModels;
+        if (mTab === 'all') {
+          // 전체 탭: 키가 연결된 모든 모델 우선 + 키가 미연결된 제공자의 주요 최신 플래그십도 숨기지 않고 모두 표시!
+          const connected = models.filter((m) => m.hasKey);
+          const unconnHighlights = [];
+          const perProvCap = {};
+          for (const m of models) {
+            if (m.hasKey) continue;
+            if (!['gemini', 'claude', 'openai', 'deepseek', 'openrouter'].includes(m.provKey)) continue;
+            perProvCap[m.provKey] = (perProvCap[m.provKey] || 0) + 1;
+            if (perProvCap[m.provKey] <= 4) unconnHighlights.push(m);
+          }
+          filteredModels = [...connected, ...unconnHighlights];
+        } else if (mTab === 'other') {
+          filteredModels = models.filter((m) => ['groq', 'qwen', 'custom'].includes(m.provKey));
+        } else {
+          filteredModels = models.filter((m) => m.provKey === mTab);
+        }
+
+        const curThink = ['low', 'medium', 'high'].includes(state.prefs.thinkLevel) ? state.prefs.thinkLevel : 'medium';
+
+        openPopoverNear(
+          $('btnModelQuick'),
+          `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+             <strong style="font-size:13.5px">대화 모델 선택</strong>
+             <div style="display:inline-flex;align-items:center;gap:4px">
+               <span class="sub small" style="margin-right:2px">생각 깊이:</span>
+               ${[
+                 ['low', '낮게'],
+                 ['medium', '보통'],
+                 ['high', '깊게'],
+               ]
+                 .map(
+                   ([tk, tlbl]) =>
+                     `<button type="button" class="cr-mpop-tab ${curThink === tk ? 'on' : ''}" data-mpop-think="${tk}" style="height:24px;padding:0 9px;font-size:11.5px">${tlbl}</button>`
+                 )
+                 .join('')}
+             </div>
+           </div>
+
+           <div class="cr-mpop-tabs">
+             ${provTabs
+               .map(
+                 ([tk, tlbl, ok]) =>
+                   `<button type="button" class="cr-mpop-tab ${mTab === tk ? 'on' : ''}" data-mpop-tab="${tk}">
+                      ${tk !== 'all' ? `<span class="dot ${ok ? 'ok' : 'idle'}"></span>` : ''}
+                      <span>${esc(tlbl)}</span>
+                    </button>`
+               )
+               .join('')}
+           </div>
+
+           <div class="cr-mpop-grid">
+             ${
+               !filteredModels.length
+                 ? `<div class="sub small" style="grid-column:1/-1;padding:20px 8px;text-align:center">등록된 모델이 없습니다. 아래 <b>[AI 키 연결 · 모델 추가]</b>를 눌러 등록해 주세요.</div>`
+                 : filteredModels
+                     .map((m) => {
+                       const isCur = m.value === state.prefs.activeModel;
+                       const parts = String(m.label || '').split('·');
+                       const titleTxt = (parts[0] || m.shortName).trim();
+                       const subTxt = parts.slice(1).join('·').trim() || L.BUILTIN_PROVIDERS[m.provKey]?.name || m.model;
+                       return `
+                         <button type="button" class="cr-mcard ${isCur ? 'on' : ''}" data-pick-model="${esc(m.value)}" data-pick-prov="${esc(
+                         m.provKey
+                       )}" data-has-key="${m.hasKey ? '1' : '0'}">
+                           <div class="cr-mcard-top">
+                             <span class="cr-mcard-name">${esc(titleTxt)}</span>
+                             ${
+                               m.hasKey
+                                 ? `<span class="tag ${m.costEst?.isFree ? 'green' : ''}" style="font-size:10.5px;padding:1px 6px;flex:none">${esc(
+                                     m.costEst?.shortBadge || '0원'
+                                   )}</span>`
+                                 : `<span class="tag" style="font-size:10.5px;padding:1px 6px;flex:none">키 연결 ›</span>`
+                             }
+                           </div>
+                           <div class="cr-mcard-desc">${esc(subTxt)}</div>
+                         </button>`;
+                     })
+                     .join('')
+             }
+           </div>
+
+           <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+             <button type="button" class="btn sm soft" style="flex:1.4" id="btnPopOpenApiSettings">AI 키 연결 · 최신 모델 불러오기</button>
+             <button type="button" class="btn sm" style="flex:1" id="btnPopOpenUsageLedger">사용량 · 예상 금액</button>
+           </div>`,
+          { extraClass: 'cr-model-pop', widthHint: 560 }
+        );
+
+        $('popoverRoot').querySelectorAll('[data-mpop-tab]').forEach((b) => {
+          b.onclick = (ev) => {
+            ev.stopPropagation();
+            mTab = b.dataset.mpopTab;
+            paintModelPop();
+          };
+        });
+        $('popoverRoot').querySelectorAll('[data-mpop-think]').forEach((b) => {
+          b.onclick = async (ev) => {
+            ev.stopPropagation();
+            state.prefs.thinkLevel = b.dataset.mpopThink;
+            await savePrefs();
+            paintModelPop();
+          };
+        });
+        $('popoverRoot').querySelectorAll('[data-pick-model]').forEach((b) => {
+          b.onclick = async () => {
+            const val = b.dataset.pickModel;
+            const prov = b.dataset.pickProv;
+            const hasK = b.dataset.hasKey === '1';
+            closePopover();
+            if (!hasK) {
+              toast(`${L.BUILTIN_PROVIDERS[prov]?.name || prov} API 키를 입력하면 바로 이 모델로 대화할 수 있어요!`);
+              openSettingsModal('ai', prov, val);
+              return;
+            }
+            state.prefs.activeModel = val;
+            await savePrefs();
+            refreshModelCapsule();
+            const pickedObj = models.find((x) => x.value === val);
+            toast(`대화 모델: ${pickedObj?.shortName || val}`);
+          };
+        });
+        $('btnPopOpenApiSettings').onclick = () => {
+          const targetProv = mTab !== 'all' && mTab !== 'other' ? mTab : curProv;
           closePopover();
+          openSettingsModal('ai', L.BUILTIN_PROVIDERS[targetProv] ? targetProv : '');
         };
-      });
-      $('btnPopOpenApiSettings').onclick = () => {
-        closePopover();
-        openSettingsModal('ai');
+        $('btnPopOpenUsageLedger').onclick = () => {
+          closePopover();
+          openSettingsModal('usage');
+        };
       };
-      $('btnPopOpenUsageLedger').onclick = () => {
-        closePopover();
-        openSettingsModal('usage');
-      };
+
+      paintModelPop();
     };
 
     $('btnShortcutMenu').onclick = (e) => {
@@ -6109,9 +8013,78 @@
     };
 
     const chatInp = $('chatInput');
+
+    // 크랙 입력창 좌측 '*' (상황 지문 삽입) 버튼 & '추천답변' 버튼
+    $('btnInsertAsterisk')?.addEventListener('click', () => {
+      if (!chatInp) return;
+      const s = chatInp.selectionStart ?? chatInp.value.length;
+      const ePos = chatInp.selectionEnd ?? chatInp.value.length;
+      const before = chatInp.value.slice(0, s);
+      const selected = chatInp.value.slice(s, ePos);
+      const after = chatInp.value.slice(ePos);
+      if (selected) {
+        chatInp.value = `${before}*${selected}*${after}`;
+        chatInp.focus();
+        chatInp.setSelectionRange(s + 1, ePos + 1);
+      } else {
+        chatInp.value = `${before}**${after}`;
+        chatInp.focus();
+        chatInp.setSelectionRange(s + 1, s + 1);
+      }
+      chatInp.dispatchEvent(new Event('input'));
+    });
+
+    $('btnRecReplies')?.addEventListener('click', async () => {
+      const ctxObj = getCurrentChatContext();
+      if (!ctxObj) return;
+      const { room, story, persona, startSet } = ctxObj;
+      const realTurnsCnt = (room.turns || []).filter((t) => !t.prologue).length;
+      const startRecs = realTurnsCnt === 0 && Array.isArray(startSet?.recommendations) ? startSet.recommendations.filter(Boolean) : [];
+      if (!state.showRecs && ((Array.isArray(room._tempRecs) && room._tempRecs.length) || startRecs.length)) {
+        state.showRecs = true;
+        renderActiveChatRoom();
+        return;
+      }
+      if (!hasAnyLlmKey()) {
+        if (startRecs.length) {
+          state.showRecs = !state.showRecs;
+          renderActiveChatRoom();
+          return;
+        }
+        toast('먼저 [설정 → AI 연결]에서 API 키를 등록하면 추천답변을 생성할 수 있어요.', 'warn');
+        openSettingsModal('ai');
+        return;
+      }
+      const btn = $('btnRecReplies');
+      if (btn) btn.disabled = true;
+      toast('직전 장면에 맞는 추천답변 3개를 만들고 있어요…', 'ok', 2500);
+      try {
+        const recs = await RP.generateRecommendedReplies({
+          story,
+          room,
+          persona,
+          prefs: state.prefs,
+          secrets: state.secrets,
+        });
+        room._tempRecs = recs;
+        state.showRecs = true;
+        renderActiveChatRoom();
+      } catch (err) {
+        toast(err.message || '추천답변 생성 실패', 'err', 3800);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     chatInp.addEventListener('input', () => {
       chatInp.style.height = 'auto';
       chatInp.style.height = `${Math.min(168, chatInp.scrollHeight)}px`;
+      if (state.activeRoomId) {
+        try {
+          if (chatInp.value) localStorage.setItem(`dearest_draft_${state.activeRoomId}`, chatInp.value);
+          else localStorage.removeItem(`dearest_draft_${state.activeRoomId}`);
+        } catch (_) {}
+      }
     });
     chatInp.addEventListener('keydown', (e) => {
       const isMobile = window.innerWidth <= 820;
@@ -6127,6 +8100,9 @@
       }
       const txt = chatInp.value.trim();
       if (!txt) return;
+      if (state.activeRoomId) {
+        try { localStorage.removeItem(`dearest_draft_${state.activeRoomId}`); } catch (_) {}
+      }
       chatInp.value = '';
       chatInp.style.height = 'auto';
       executeChatTurn({ userText: txt });
@@ -6216,10 +8192,24 @@
           userMoreBtn,
           `<div style="display:flex;flex-direction:column;gap:2px">
              <button type="button" class="nav-btn" id="popUserMsgEdit">수정하기</button>
+             <button type="button" class="nav-btn" id="popUserMsgBranch">이 지점에서 새 분기 열기</button>
              <button type="button" class="nav-btn" style="color:var(--down)" id="popUserMsgDel">삭제하기</button>
            </div>`,
           { compact: true }
         );
+        $('popUserMsgBranch').onclick = async () => {
+          closePopover();
+          const cloned = JSON.parse(JSON.stringify(room));
+          delete cloned.id;
+          cloned.title = `${room.title || story.title} (분기 ${ti}턴~)`;
+          cloned.turns = cloned.turns.slice(0, ti + 1);
+          const created = await S.saveRoom(cloned);
+          state.rooms = await S.listRoomsForCurrentUser();
+          state.activeRoomId = created.id;
+          renderActiveChatRoom();
+          renderSidebarAndCounts();
+          toast(`${ti}턴부터 이어지는 새 분기 대화방을 열었어요!`);
+        };
         $('popUserMsgEdit').onclick = () => {
           closePopover();
           const t = room.turns[ti];
@@ -6275,6 +8265,7 @@
                  ? `<button type="button" class="nav-btn" id="popTurnComment">숨김 주석 ${isCmtOpen ? '닫기' : '보기'}</button>`
                  : ''
              }
+             <button type="button" class="nav-btn" id="popTurnUsage">사용량 · 예상 금액</button>
              <button type="button" class="nav-btn" id="popTurnPaint">AI 삽화 그리기 (NovelAI)</button>
              ${
                ti > 0
@@ -6284,8 +8275,13 @@
                  : ''
              }
            </div>`,
-          { compact: true }
+          { compact: true, widthHint: 196 }
         );
+
+        $('popTurnUsage').onclick = () => {
+          closePopover();
+          openSettingsModal('usage');
+        };
 
         $('popTurnEditAi').onclick = () => {
           closePopover();
@@ -6418,6 +8414,25 @@
     document.addEventListener('click', (e) => {
       const pop = $('popoverRoot');
       if (pop && !pop.hidden && !pop.contains(e.target)) closePopover();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const lb = $('lightboxRoot');
+      if (lb && !lb.hidden) {
+        lb.hidden = true;
+        lb.innerHTML = '';
+        return;
+      }
+      const pop = $('popoverRoot');
+      if (pop && !pop.hidden) {
+        closePopover();
+        return;
+      }
+      const mod = $('modalRoot');
+      if (mod && !mod.hidden && mod.querySelector('[data-close-modal]')) {
+        closeModal();
+      }
     });
 
     $('btnOpenPonkkuMobile')?.addEventListener('click', () => openPonkkuAppModal());
@@ -7093,15 +9108,16 @@
       };
       const curLenMode = state.prefs?.replyLengthMode || 'dearest_1500';
       const refSpecs = [
-        ['Gemini 2.5 Flash 무료 티어 / Groq', 'gemini:gemini-2.5-flash'],
-        ['DeepSeek V3 (deepseek-chat · 초저가)', 'deepseek:deepseek-chat'],
-        ['GPT-4o Mini (초경량·저가)', 'openai:gpt-4o-mini'],
-        ['GPT-5 Mini / GPT-4.1 Mini / Qwen-Plus', 'openai:gpt-5-mini'],
-        ['Claude Haiku 4.5 (빠른 클로드)', 'claude:claude-haiku-4-5'],
-        ['Gemini 2.5 Pro (유료 API 호출 시)', 'gemini:gemini-2.5-pro'],
-        ['GPT-5 / GPT-4.1', 'openai:gpt-5'],
-        ['Claude Sonnet 4.5 / 4.6', 'claude:claude-sonnet-4-6'],
-        ['Claude Opus 4.5 / 4.6', 'claude:claude-opus-4-6'],
+        ['Gemini 3.8 / 2.5 Flash 무료 티어 · Groq', 'gemini:gemini-3.8-flash'],
+        ['DeepSeek V4.1 Flash / V3 (초고속·초저가)', 'deepseek:deepseek-flash'],
+        ['DeepSeek V4 Pro (고밀도 추론)', 'deepseek:deepseek-v4-pro'],
+        ['GPT-6 Luna / GPT-5 Mini (경량·저가)', 'openai:gpt-6-luna'],
+        ['Gemini 4 Neon · Helium (고밀도 서사·추론)', 'gemini:gemini-4-neon'],
+        ['Gemini 4 Carbon (최상위 플래그십)', 'gemini:gemini-4-carbon'],
+        ['GPT-6.2 Sol (주력 밸런스)', 'openai:gpt-6.2-sol'],
+        ['GPT-6.3 Astra (최상위 추론·서사)', 'openai:gpt-6.3-astra'],
+        ['Claude Sonnet 5.6 (속도·필력 균형)', 'claude:claude-sonnet-5-6'],
+        ['Claude Opus 5.6 / Fable 5.2 (살아 숨쉬는 서사)', 'claude:claude-opus-5-6'],
       ];
 
       hostEl.innerHTML = `
@@ -7244,7 +9260,7 @@
   async function init() {
     if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
       navigator.serviceWorker
-        .register('./sw.js?v=3.8.1')
+        .register('./sw.js?v=4.0.0')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

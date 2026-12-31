@@ -8,12 +8,28 @@
   const DEFAULT_COLAB_NOTEBOOK_URL =
     'https://colab.research.google.com/github/dear-my-mrs/dearest-chat/blob/main/cloud/dearest-colab-bridge.ipynb';
 
-  // 기본 OOC 상용구 칩
+  // 기본 숨김 OOC 상용구 11종 (크랙 RP 도우미 v3.1.12 DEFAULT_SNIPPETS 1:1 이식)
   const DEFAULT_OOC_CHIPS = [
-    { label: '전개 천천히', text: '사건을 서둘러 종결하거나 시간을 건너뛰지 말고, 현재 장면의 호흡과 감정선을 천천히 밀도 있게 이어 주세요.' },
-    { label: '캐릭터 성격 유지', text: '인물이 갑자기 무르게 굴거나 사과·순종하지 않고, 원래의 자존심·결함·말투를 끝까지 유지해 주세요.' },
-    { label: '내 대사 대필 금지', text: '{{user}}의 대사, 행동, 속마음, 선택을 절대 대신 쓰지 말고 인물의 대사나 행동 직후에 멈춰 주세요.' },
-    { label: '감정·묘사 깊게', text: '요약체 설명을 줄이고 시선, 손끝, 호흡, 공간의 공기 같은 구체적인 감각과 이면의 긴장을 세밀하게 묘사해 주세요.' },
+    { id: 'sn_1', cat: '전개', label: '장면 호흡 늦추기', text: '사건을 급하게 넘기거나 요약하지 말고, 지금 공간의 공기·물리적 동선·대화의 여백을 인과대로 밀도 있게 이어 주세요.' },
+    { id: 'sn_2', cat: '전개', label: '제3자 개입 없이 두 사람만', text: '외부 인물이나 갑작스러운 연락·돌발 사건을 들이지 말고 오직 지금 자리에 있는 인물의 대화와 감정선에만 집중해 주세요.' },
+    { id: 'sn_3', cat: '전개', label: '시간 스킵 · 클리프행어 금지', text: '시간을 임의로 건너뛰거나 응답 유도용 질문·선택지·클리프행어로 맺지 말고, 내 직전 언행이 부른 자연스러운 행동·대화 호흡에서 멈춰 주세요.' },
+    { id: 'sn_4', cat: '문체', label: '클리셰 빼고 구체적 행동 묘사', text: '추상적 감정 해설이나 서늘한 시선·턱선·흉곽 같은 AI 상투어 대신, 지금 장면의 사물·거리·구체적 행동·침묵으로 감정을 보여 주세요.' },
+    { id: 'sn_5', cat: '감정', label: '고능한 악감정 · 모순적 애정 살리기', text: '인물을 무작정 착하거나 순종적으로 미화하지 말고, 상대를 망치는 줄 알면서도 멈추지 못하는 치졸함·이기심·모순적 애정·자기혐오와 남은 앙금을 본성대로 살려 주세요.' },
+    { id: 'sn_6', cat: '표기', label: '아라비아 숫자 전면 표기 · 질문 마감 금지', text: '시각·날짜·일수·기간·횟수·수량·치수 등 모든 수치는 한글 수사로 풀어 쓰지 말고 18시 30분, 287일 동안, 3번, 186cm처럼 아라비아 숫자로 표기하고, 마지막 문장은 물음표나 총평 없이 담백하게 끊어 주세요.' },
+    { id: 'sn_7', cat: '감정', label: '금사빠 · 정사 후 순화 금지', text: '스킨십이나 성관계를 했다고 갑자기 성격이 무르게 풀리거나 간·쓸개 다 빼주는 헌신 모드로 급변하지 말고, 평소의 자존심·결함·주도권 역학을 그대로 유지해 주세요.' },
+    { id: 'sn_8', cat: '인지', label: '인지 격리 · 단서 비약 금지', text: '프로필·기억·독백 등 서술자 정보는 인물이 알지 못해요. 직접 보고 들은 정보만 쓰고, 직감·소문·CCTV 사후 창작이나 사소한 단서로 비밀을 비약해 확정하지 마세요.' },
+    { id: 'sn_9', cat: '말투', label: '어색한 연극조 빼고 실제 현대 구어체', text: '번역투·연극 대본조·자기 심리 설명충 대사나 무조건 사과하며 져 주는 말투를 버리고, 이 인물의 나이·성격·관계에서 실제로 튀어나올 자연스러운 2020년대 한국어 입말로만 말해 주세요.' },
+    { id: 'sn_10', cat: '전개', label: '자동 정사화 · 발정 급발진 억제', text: '친절·접촉·연인 관계를 이유로 일상·대화 장면을 성행위로 끌고 가지 마세요. 스킨십은 그 자체로 완결될 수 있으며 현재 장면의 목적과 이성적 판단력을 유지해 주세요.' },
+    { id: 'sn_11', cat: '전개', label: '사건 · 역경 난이도 높이기', text: '긍정편향과 주인공 특례·편의적 구원을 끄고, 진행 중인 사건에 개연성 있는 변수·오판·차질과 실질적 대가가 따르는 위태로운 긴장감으로 전개해 주세요.' },
+  ];
+
+  // 다시 쓰기 빠른 방향 지시 토큰 5종 (크랙 RP 도우미 v3.1.12)
+  const REWRITE_HINT_CHIPS = [
+    ['flavor', '이 모델 맛 최대화', '초안의 무난한 문장 틀과 미적지근한 물타기를 버리고, 네 고유의 날카로운 심리 해석과 필력·생생한 구어 대사 맛을 최대한 살려 새로 써줘'],
+    ['toxic', '고능한 악감정·모순 살리기', '착하게 미화하거나 쉽게 져 주지 말고, 치졸한 독점욕·자존심·모순적 애정·자기혐오 등 캐릭터의 복합적인 악감정과 텐션을 날것대로 살려줘'],
+    ['voice', '자연스러운 실제 입말로', '어색한 번역투·연극 대본 말투·설명충 연설을 싹 빼고 실제 사람이 말하는 자연스러운 현대 한국어 구어와 캐릭터 말버릇으로 고쳐줘'],
+    ['calm', '급발진·자동발정 빼고 대화로', '뜬금없는 사건·NPC 난입이나 맥락 없는 성적 급발진은 쳐내고 지금 공간에서 두 사람의 대화와 심리전으로 밀도 있게 이어줘'],
+    ['react', '내 말·행동에 정면 반응', '내 대사·행동을 무시하거나 대필하지 말고 내가 방금 던진 말과 행동 하나하나에 캐릭터답게 정면으로 반응해줘'],
   ];
 
   // 1~5단계 정밀 다시 쓰기 강도 정의
@@ -169,13 +185,71 @@
     const loreChars = loreList.reduce((acc, c) => acc + String(c.title || '').length + String(c.body || '').length, 0);
     const noteText = String(room?.userNote || (story?.id && prefs?.storyDefaultNotes?.[story.id]) || '').trim();
     const noteChars = noteText.length;
+    const personaText = persona
+      ? [persona.name ? `이름: ${persona.name}` : '', persona.gender ? `성별: ${persona.gender}` : '', persona.profile || '']
+          .filter(Boolean)
+          .join('\n')
+      : '';
+    const personaChars = personaText.length;
 
-    const activeInjectedChars =
+    const anchorText = flags.useSituation ? extractRecentAnchor(room) : '';
+    const anchorChars = anchorText.length;
+
+    // 공통 시스템 서사·문체 지침 & 모델별 튜닝 글자 수 계산
+    const cr = { ...(L.DEFAULT_COMMON_RULES_CFG || {}), ...(prefs?.commonRules || {}) };
+    const commonOn = cr.enabled !== false && room?.preventUserImpersonation !== false;
+    let commonRuleChars = 0;
+    const commonActiveNames = [];
+    if (commonOn && L.DEAREST_COMMON_SYSTEM_BLOCKS) {
+      const B = L.DEAREST_COMMON_SYSTEM_BLOCKS;
+      if (cr.roleBoundary !== false) {
+        commonRuleChars += (B.roleBoundary.top?.length || 0) + (B.roleBoundary.bottom?.length || 0);
+        commonActiveNames.push('1인1역 · 사칭/독심 차단');
+      }
+      if (cr.authorOocConsistency !== false) {
+        commonRuleChars += B.authorOocConsistency.top?.length || 0;
+        commonActiveNames.push('인물 비연화 · 비숭배');
+      }
+      if (cr.adultPacing !== false && !/全年齡|전연령:\s*성행위/.test(story?.mainPrompt || '')) {
+        commonRuleChars += B.adultPacing.top?.length || 0;
+        commonActiveNames.push('성인 서사 · 성애 1단계 상한');
+      }
+      if (cr.progressionEnding !== false) {
+        commonRuleChars += (B.progressionEnding.top?.length || 0) + (B.progressionEnding.bottom?.length || 0);
+        commonActiveNames.push('능동 전개 · 질문 끝맺음 금지');
+      }
+      if (cr.proseHygiene !== false) {
+        commonRuleChars += B.proseHygiene.top?.length || 0;
+        commonActiveNames.push('섬세한 서정 · 아라비아 숫자 · 금칙어');
+      }
+    }
+
+    const tuningMode = prefs?.tuningMode || 'auto';
+    let tuningChars = 0;
+    let tuningLabel = '꺼짐';
+    if (tuningMode !== 'off' && L.MODEL_TUNING_PROFILES) {
+      const actVal = String(prefs?.activeModel || '');
+      const idx = actVal.indexOf(':');
+      const fakeSpec = idx >= 0 ? { provKey: actVal.slice(0, idx), model: actVal.slice(idx + 1) } : null;
+      const fam = tuningMode === 'auto' ? L.detectModelFamily(fakeSpec) : tuningMode;
+      const prof = L.MODEL_TUNING_PROFILES[fam] || L.MODEL_TUNING_PROFILES.generic;
+      tuningChars = (prof?.top?.length || 0) + (prof?.bottom?.length || 0);
+      tuningLabel = prof?.shortLabel || fam;
+    }
+
+    const storyChars = String(story?.mainPrompt || '').trim().length;
+    const startSet = (story?.startingSets || [])[room?.startSetIndex || 0] || (story?.startingSets || [])[0];
+    const startSitChars = String(startSet?.situation || '').trim().length;
+
+    const memoryOnlyChars =
       (masterOn && flags.useSummaryCards ? cardsChars : 0) +
-      (masterOn && flags.useSituation ? sitChars : 0) +
+      (masterOn && flags.useSituation ? sitChars + anchorChars : 0) +
       (masterOn && flags.useRelations ? relChars : 0) +
       (flags.useLorebook ? loreChars : 0) +
       (flags.useUserNote ? noteChars : 0);
+
+    const totalSystemInjectedChars =
+      memoryOnlyChars + commonRuleChars + tuningChars + personaChars + storyChars + startSitChars;
 
     return {
       masterOn,
@@ -184,12 +258,26 @@
       cardsActive: activeCards.length,
       cardsChars,
       sitChars,
+      anchorChars,
+      anchorText,
       relCount: rels.length,
       relChars,
       loreCount: loreList.length,
       loreChars,
       noteChars,
-      activeInjectedChars,
+      noteText,
+      personaChars,
+      personaText,
+      commonOn,
+      commonRuleChars,
+      commonActiveNames,
+      tuningChars,
+      tuningLabel,
+      storyChars,
+      startSitChars,
+      memoryOnlyChars,
+      activeInjectedChars: memoryOnlyChars,
+      totalSystemInjectedChars,
       lastSummarizedTurn: Number(mem.lastSummarizedTurn) || 0,
     };
   }
@@ -1100,13 +1188,59 @@ ${draftContent}
     return blocks.join('\n');
   }
 
+  // 크랙 입력창 '추천답변' 버튼용 3가지 추천 대사·지문 생성기
+  async function generateRecommendedReplies({ story, room, persona, prefs, secrets }) {
+    const spec = resolveWorkingAuxSpec('', prefs, secrets, room?.id);
+    const userName = persona?.name || room?.userName || '유저';
+    const charName = story?.title || '인물';
+    const ctx = { userName, charName };
+    const recent = (room?.turns || []).slice(-4);
+    const transcript = recent
+      .map((t) => {
+        const rows = [];
+        if (t.user?.content) rows.push(`[${userName}] ${R.splitVisibleAndComments(R.applyMacros(t.user.content, ctx)).visible}`);
+        const rep = (t.replies || [])[t.activeIdx || 0];
+        if (rep?.content) rows.push(`[AI] ${R.splitVisibleAndComments(R.applyMacros(rep.content, ctx)).visible.slice(-1100)}`);
+        return rows.join('\n');
+      })
+      .filter(Boolean)
+      .join('\n\n');
+
+    const sys =
+      '너는 크랙 롤플레잉 추천 답변 작성기다. 직전 장면의 마지막 대사·동작에 바로 이어지는 플레이어(주인공)의 응답 선택지 3개를 서로 다른 방향(예: 받아치기/되묻기, 거리 두기/거절, 조건부 수용/적극 행동)으로 작성하라.\n' +
+      '각 선택지는 70~120자 내외로 `*짧은 행동 지문 한 줄.*\n"자연스러운 대사 한 줄"` 형식을 지키고, 성별 고정 호칭(오빠·언니 등)은 피하라. 반드시 JSON 배열 `["선택지1", "선택지2", "선택지3"]`만 출력하라.';
+
+    const raw = await L.streamLlmCall(
+      spec,
+      {
+        systemTop: sys,
+        bottomForce: '',
+        prefill: '',
+        messages: [
+          {
+            role: 'user',
+            content: `[내 프로필]\n이름: ${userName}${persona?.profile ? `\n${persona.profile.slice(0, 400)}` : ''}\n\n[최근 장면]\n${transcript || '(첫 장면)'}\n\n위 장면에 바로 이어질 서로 다른 결의 추천 답변 3개를 JSON 문자열 배열로만 출력해 줘.`,
+          },
+        ],
+      },
+      { ...prefs, maxTokens: 1200, temperature: 0.8, thinkLevel: 'low' }
+    );
+    const m = String(raw || '').match(/\[[\s\S]*\]/);
+    if (!m) throw new Error('추천 답변 형식을 읽지 못했어요.');
+    const arr = JSON.parse(m[0]);
+    if (!Array.isArray(arr) || !arr.length) throw new Error('추천 답변이 비어 있어요.');
+    return arr.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 3);
+  }
+
   global.DearestRpHelper = {
     DEFAULT_COLAB_NOTEBOOK_URL,
     DEFAULT_OOC_CHIPS,
+    REWRITE_HINT_CHIPS,
     REWRITE_LEVELS,
     RP_COACH_QUICK_PROMPTS,
     createEmptyMemory,
     normalizeRpFlags,
+    extractRecentAnchor,
     buildMemoryPromptBlock,
     getMemoryInjectionStats,
     isWebBridgeAvailable,
@@ -1114,6 +1248,7 @@ ${draftContent}
     parseSummaryReplyToMemory,
     organizeRoomMemory,
     rewriteTurnReply,
+    generateRecommendedReplies,
     parseCoachBlocks,
     askRpCoach,
     parseRpHelperFile,

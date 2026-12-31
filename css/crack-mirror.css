@@ -1,0 +1,2018 @@
+/* ==========================================================================
+   디어리스트 챗 v4.0 — 100% 크랙(crack.wrtn.ai) 미러링 전용 셸 & 원본 macOS Sequoia RP 도우미
+   - html[data-shell="crack"][data-crack-theme="light"|"dark"] 활성화 시
+     기존 쿠로미/픽셀/네모 윈도우 요소를 100% 제거하고 바깥 배경·상단바·좌측 서사·중앙 채팅·우측 설정·모달·토글·스크롤바 전체를 크랙 실화면 CSS 토큰과 1:1 일치시킴
+   ========================================================================== */
+
+/* ==================== 1. 크랙 실화면 CSS 디자인 토큰 (라이트 #FFFFFF / 다크 #141413) ==================== */
+html[data-shell="crack"],
+html[data-shell="crack"][data-crack-theme="light"] {
+  color-scheme: light;
+  --font-pixel: var(--font);
+
+  --cr-bg-screen: #ffffff;
+  --cr-bg-screen2: #f7f7f5;
+  --cr-surface-elevated: #ffffff;
+  --cr-surface-elevated2: #f7f7f5;
+  --cr-surface-ivory: #ffffff;
+  --cr-surface-secondary: #f0efeb;
+  --cr-surface-tertiary: #f7f7f5;
+  --cr-surface-quaternary: #fcfcfa;
+  --cr-surface-primary: #0d0d0c;
+  --cr-surface-primary-ink: #ffffff;
+  --cr-surface-brand: #ff4432;
+  --cr-text-brand: #ff4432;
+  --cr-surface-send: #558cff;
+  --cr-surface-chat-user: #61605a;
+  --cr-surface-chat-ai: #f7f7f5;
+
+  --cr-text-primary: #1a1918;
+  --cr-text-secondary: #61605a;
+  --cr-text-tertiary: #85837d;
+  --cr-text-quaternary: #a8a69d;
+  --cr-text-disabled: #c7c5bd;
+
+  --cr-divider-primary: #c7c5bd;
+  --cr-divider-secondary: #dbdad5;
+  --cr-outline-primary: #61605a;
+  --cr-outline-secondary: #c7c5bd;
+  --cr-outline-tertiary: #e5e5e1;
+
+  --cr-switch-off: #d4d3ce;
+  --cr-switch-off-border: #c7c5bd;
+  --cr-switch-on: #0d0d0c;
+  --cr-switch-thumb: #ffffff;
+
+  --cr-hover: rgba(26, 25, 24, 0.045);
+  --cr-selected: #f0efeb;
+  --cr-scrim: rgba(15, 15, 14, 0.45);
+  --cr-shadow-pop: 0 12px 32px -6px rgba(15, 15, 14, 0.16), 0 0 0 1px rgba(15, 15, 14, 0.06);
+  --cr-shadow-modal: 0 24px 56px -12px rgba(15, 15, 14, 0.24), 0 0 0 1px rgba(15, 15, 14, 0.06);
+  --cr-scrollbar-thumb: rgba(26, 25, 24, 0.18);
+  --cr-scrollbar-hover: rgba(26, 25, 24, 0.32);
+
+  /* 기존 앱 변수까지 크랙 토큰으로 완전 매핑 (어느 컴포넌트도 보라색/파스텔이 새지 않도록) */
+  --win-frame: #c7c5bd;
+  --win-border: #e5e5e1;
+  --border-subtle: #e5e5e1;
+  --window: #ffffff;
+  --sidebar: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f7f7f5;
+  --panel-translucent: rgba(255, 255, 255, 0.96);
+  --toolbar: #ffffff;
+  --titlebar-grad: #ffffff;
+  --titlebar-ink: #1a1918;
+  --livebar-bg: #f7f7f5;
+  --cta-bg: #0d0d0c;
+  --cta-hover: #262624;
+  --cta-active: #000000;
+  --cta-border: #0d0d0c;
+  --cta-ink: #ffffff;
+  --soft-flat: #f7f7f5;
+  --soft-hover: #f0efeb;
+  --soft-active: #e5e5e1;
+  --soft-border: #dbdad5;
+  --soft-ink: #1a1918;
+  --btn-bg: #ffffff;
+  --btn-hover: #f7f7f5;
+  --btn-active: #f0efeb;
+  --btn-border: #dbdad5;
+  --btn-border-hover: #85837d;
+  --input-border: #dbdad5;
+  --focus-ring: rgba(26, 25, 24, 0.12);
+  --selected-bg: #f0efeb;
+  --selected-ink: #1a1918;
+  --label: #1a1918;
+  --label-2: #61605a;
+  --label-3: #85837d;
+  --sep: #e5e5e1;
+  --sep-strong: #dbdad5;
+  --fill: #f0efeb;
+  --fill-2: #e5e5e1;
+  --accent: #ff4432;
+  --accent-2: #ff4432;
+  --accent-soft: rgba(255, 68, 50, 0.09);
+  --chat-bg: #ffffff;
+  --chat-card: transparent;
+  --chat-ink: #1a1918;
+  --chat-nar-ink: #61605a;
+  --chat-sub: #85837d;
+  --user-bubble: #61605a;
+  --user-bubble-border: transparent;
+  --user-bubble-ink: #ffffff;
+  --dlg-hl: transparent;
+  --hud-bg: #f7f7f5;
+  --hud-ink: #61605a;
+}
+
+html[data-shell="crack"][data-crack-theme="dark"] {
+  color-scheme: dark;
+  --font-pixel: var(--font);
+
+  --cr-bg-screen: #141413;
+  --cr-bg-screen2: #141413;
+  --cr-surface-elevated: #242321;
+  --cr-surface-elevated2: #2e2d2b;
+  --cr-surface-ivory: #141413;
+  --cr-surface-secondary: #61605a;
+  --cr-surface-tertiary: #2e2d2b;
+  --cr-surface-quaternary: #1a1918;
+  --cr-surface-primary: #fcfcfa;
+  --cr-surface-primary-ink: #0d0d0c;
+  --cr-surface-brand: #ff4432;
+  --cr-text-brand: #ff6352;
+  --cr-surface-send: #558cff;
+  --cr-surface-chat-user: #61605a;
+  --cr-surface-chat-ai: #1e2430;
+
+  --cr-text-primary: #f0efeb;
+  --cr-text-secondary: #a8a69d;
+  --cr-text-tertiary: #85837d;
+  --cr-text-quaternary: #61605a;
+  --cr-text-disabled: #42413d;
+
+  --cr-divider-primary: #61605a;
+  --cr-divider-secondary: #42413d;
+  --cr-outline-primary: #a8a69d;
+  --cr-outline-secondary: #42413d;
+  --cr-outline-tertiary: #242321;
+
+  --cr-switch-off: #42413d;
+  --cr-switch-off-border: #42413d;
+  --cr-switch-on: #fcfcfa;
+  --cr-switch-thumb: #141413;
+
+  --cr-hover: rgba(255, 255, 255, 0.055);
+  --cr-selected: #242321;
+  --cr-scrim: rgba(0, 0, 0, 0.64);
+  --cr-shadow-pop: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --cr-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --cr-scrollbar-thumb: rgba(240, 239, 235, 0.18);
+  --cr-scrollbar-hover: rgba(240, 239, 235, 0.32);
+
+  --win-frame: #42413d;
+  --win-border: #2e2d2b;
+  --border-subtle: #242321;
+  --window: #141413;
+  --sidebar: #141413;
+  --panel: #1e1e1c;
+  --panel-2: #242321;
+  --panel-translucent: rgba(20, 20, 19, 0.96);
+  --toolbar: #141413;
+  --titlebar-grad: #242321;
+  --titlebar-ink: #f0efeb;
+  --livebar-bg: #242321;
+  --cta-bg: #fcfcfa;
+  --cta-hover: #e5e5e1;
+  --cta-active: #dbdad5;
+  --cta-border: #fcfcfa;
+  --cta-ink: #0d0d0c;
+  --soft-flat: #242321;
+  --soft-hover: #2e2d2b;
+  --soft-active: #383733;
+  --soft-border: #383733;
+  --soft-ink: #f0efeb;
+  --btn-bg: #242321;
+  --btn-hover: #2e2d2b;
+  --btn-active: #383733;
+  --btn-border: #383733;
+  --btn-border-hover: #61605a;
+  --input-border: #383733;
+  --focus-ring: rgba(240, 239, 235, 0.14);
+  --selected-bg: #2e2d2b;
+  --selected-ink: #f0efeb;
+  --label: #f0efeb;
+  --label-2: #a8a69d;
+  --label-3: #85837d;
+  --sep: #242321;
+  --sep-strong: #383733;
+  --fill: #242321;
+  --fill-2: #2e2d2b;
+  --accent: #ff6352;
+  --accent-2: #ff6352;
+  --accent-soft: rgba(255, 99, 82, 0.14);
+  --chat-bg: #141413;
+  --chat-card: transparent;
+  --chat-ink: #f0efeb;
+  --chat-nar-ink: #a8a69d;
+  --chat-sub: #85837d;
+  --user-bubble: #61605a;
+  --user-bubble-border: transparent;
+  --user-bubble-ink: #ffffff;
+  --dlg-hl: transparent;
+  --hud-bg: #242321;
+  --hud-ink: #a8a69d;
+}
+
+/* 홈피버전에서는 크랙 전용 상단 GNB·사이드바 헤더·FAB 숨김 */
+html:not([data-shell="crack"]) #crackTopGnb,
+html:not([data-shell="crack"]) .crack-only-ui {
+  display: none !important;
+}
+
+/* ==================== 2. 크랙버전 외곽 셸 & 쿠로미 픽셀 요소 완전 제거 ==================== */
+html[data-shell="crack"],
+html[data-shell="crack"] body {
+  background: var(--cr-bg-screen) !important;
+  background-color: var(--cr-bg-screen) !important;
+  color: var(--cr-text-primary) !important;
+  font-family: var(--font) !important;
+}
+
+html[data-shell="crack"] .nso-desktop-bg,
+html[data-shell="crack"] #leftIconGnb,
+html[data-shell="crack"] .nso-win-titlebar,
+html[data-shell="crack"] #nsoTaskbar,
+html[data-shell="crack"] .side-top-zone,
+html[data-shell="crack"] .story-sticker-deco,
+html[data-shell="crack"] #btnCreateFolderInline,
+html[data-shell="crack"] img.px-img,
+html[data-shell="crack"] .empty-px,
+html[data-shell="crack"] .home-only-ui {
+  display: none !important;
+}
+
+/* 크랙버전 스크롤바: 얇고 매끄러운 알약형 (네모 흰/검 스크롤바 부조화 완전 제거) */
+html[data-shell="crack"] *::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+html[data-shell="crack"] *::-webkit-scrollbar-track {
+  background: transparent;
+  border: 0;
+}
+html[data-shell="crack"] *::-webkit-scrollbar-thumb {
+  background: var(--cr-scrollbar-thumb);
+  border: 0;
+  border-radius: 9999px;
+}
+html[data-shell="crack"] *::-webkit-scrollbar-thumb:hover {
+  background: var(--cr-scrollbar-hover);
+}
+
+/* ==================== 3. 크랙 상단 GNB 바 (높이 56px · 실화면 1:1) ==================== */
+html[data-shell="crack"] #crackTopGnb {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 56px;
+  padding: 0 16px;
+  background: var(--cr-bg-screen);
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  z-index: 120;
+  user-select: none;
+}
+
+.cr-gnb-left,
+.cr-gnb-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.cr-gnb-left {
+  min-width: 0;
+}
+.cr-gnb-icon-btn {
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cr-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.cr-gnb-icon-btn:hover {
+  background: var(--cr-hover);
+  color: var(--cr-text-primary);
+}
+.cr-brand-logo {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--cr-text-primary);
+  font-family: var(--font);
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  padding: 4px 8px 4px 4px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.cr-brand-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--cr-surface-brand);
+  display: inline-block;
+  margin-top: 6px;
+}
+.cr-gnb-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 6px;
+}
+.cr-gnb-link {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--cr-text-secondary);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 600;
+  padding: 7px 11px;
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+.cr-gnb-link:hover {
+  color: var(--cr-text-primary);
+  background: var(--cr-hover);
+}
+.cr-gnb-link.on {
+  color: var(--cr-text-primary);
+  font-weight: 700;
+}
+
+.cr-gnb-search {
+  width: 260px;
+  max-width: 32vw;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid transparent;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--cr-text-tertiary);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.cr-gnb-search:focus-within {
+  background: var(--cr-bg-screen);
+  border-color: var(--cr-outline-secondary);
+}
+.cr-gnb-search input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-family: var(--font);
+  font-size: 13.5px;
+  color: var(--cr-text-primary);
+}
+.cr-gnb-search input::placeholder {
+  color: var(--cr-text-tertiary);
+}
+
+.cr-gnb-pill {
+  appearance: none;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9999px;
+  border: 1px solid var(--cr-outline-tertiary);
+  background: var(--cr-bg-screen);
+  color: var(--cr-text-secondary);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.cr-gnb-pill:hover {
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-primary);
+  border-color: var(--cr-outline-secondary);
+}
+
+/* ==================== 4. 크랙 3단 뷰포트 (좌측 256px 서사 사이드바 | 중앙 메인 | 우측 260px 설정) ==================== */
+html[data-shell="crack"] .crack-shell {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 0;
+  padding: 56px 0 0 0;
+  width: 100vw;
+  height: 100dvh;
+  background: var(--cr-bg-screen);
+}
+html[data-shell="crack"] .crack-shell.side-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+html[data-shell="crack"] .crack-shell.side-collapsed .crack-sidebar {
+  display: none;
+}
+
+/* 좌측 서사 / 에피소드 / 보관함 사이드바 (크랙 1:1) */
+html[data-shell="crack"] .crack-sidebar {
+  width: 256px;
+  background: var(--cr-bg-screen);
+  border: 0;
+  border-right: 1px solid var(--cr-outline-tertiary);
+  outline: none;
+  border-radius: 0;
+}
+html[data-shell="crack"] .crack-side-top-tabs {
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  height: 44px;
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  gap: 18px;
+  flex: none;
+}
+.cr-side-utab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  height: 44px;
+  padding: 0 2px;
+  font-family: var(--font);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cr-text-tertiary);
+  position: relative;
+  cursor: pointer;
+}
+.cr-side-utab.on {
+  color: var(--cr-text-primary);
+  font-weight: 700;
+}
+.cr-side-utab.on::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--cr-text-primary);
+  border-radius: 2px;
+}
+
+html[data-shell="crack"] .side-scroll-area {
+  margin: 0;
+  border: 0;
+  padding: 12px 10px 68px;
+  background: var(--cr-bg-screen);
+  gap: 14px;
+}
+html[data-shell="crack"] #sideEpisodesSection {
+  border-top: 1px solid var(--cr-outline-tertiary) !important;
+  padding-top: 12px !important;
+}
+html[data-shell="crack"] .side-sec-head {
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cr-text-tertiary);
+  padding: 2px 6px 4px;
+}
+
+/* 좌측 보관함 폴더 행 (rounded-lg 38x38 썸네일 + 폴더명 + N개 배지) */
+html[data-shell="crack"] .folder-row {
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 7px 8px;
+  gap: 10px;
+  transition: background-color 0.14s ease;
+}
+html[data-shell="crack"] .folder-row:hover {
+  background: var(--cr-hover);
+}
+html[data-shell="crack"] .folder-row.on {
+  background: var(--cr-selected);
+}
+html[data-shell="crack"] .folder-collage {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  border: 1px solid var(--cr-outline-tertiary);
+  background: var(--cr-surface-tertiary);
+}
+html[data-shell="crack"] .folder-collage img.px-img {
+  display: none;
+}
+html[data-shell="crack"] .folder-collage.single-ico::before {
+  content: "";
+  width: 18px;
+  height: 15px;
+  border-radius: 3px;
+  background: var(--cr-text-tertiary);
+  opacity: 0.45;
+}
+html[data-shell="crack"] .folder-name {
+  font-family: var(--font);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .folder-cnt {
+  font-family: var(--font);
+  font-size: 11.5px;
+  color: var(--cr-text-tertiary);
+}
+
+/* 좌측 대화 목록 행 (원형 38x38 아바타 + 볼드 제목 + 1줄 요약) */
+html[data-shell="crack"] .room-item {
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 8px;
+  gap: 10px;
+  transition: background-color 0.14s ease;
+}
+html[data-shell="crack"] .room-item:hover {
+  background: var(--cr-hover);
+}
+html[data-shell="crack"] .room-item.on {
+  background: var(--cr-selected);
+}
+html[data-shell="crack"] .room-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  border: 1px solid var(--cr-outline-tertiary);
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 13px;
+}
+html[data-shell="crack"] .room-title {
+  font-family: var(--font);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .room-sub {
+  font-family: var(--font);
+  font-size: 12px;
+  color: var(--cr-text-tertiary);
+  margin-top: 2px;
+}
+html[data-shell="crack"] .room-more-btn {
+  border-radius: 6px;
+  font-family: var(--font);
+  width: 26px;
+  height: 26px;
+  color: var(--cr-text-tertiary);
+}
+html[data-shell="crack"] .room-more-btn:hover {
+  background: var(--cr-surface-secondary);
+  border-color: transparent;
+  color: var(--cr-text-primary);
+}
+
+/* 좌측 하단 플로팅 '보관함 만들기' 원형 버튼 (크랙 실화면 동일) */
+.cr-side-fab {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 9999px;
+  border: 0;
+  background: var(--cr-surface-primary);
+  color: var(--cr-surface-primary-ink);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  z-index: 6;
+  transition: transform 0.12s ease, opacity 0.14s ease;
+}
+.cr-side-fab:hover {
+  opacity: 0.92;
+}
+.cr-side-fab:active {
+  transform: scale(0.96);
+}
+
+/* 메인 컬럼 & 스테이지 테두리 완전 제거 */
+html[data-shell="crack"] .crack-main-col,
+html[data-shell="crack"] .crack-stage {
+  background: var(--cr-bg-screen);
+  border: 0;
+  outline: none;
+  margin: 0;
+  border-radius: 0;
+}
+
+/* ==================== 5. 크랙버전 공통 버튼 · 알약형 토글 · 인풋 · 카드 · 모달 (네모 0px 전면 제거!) ==================== */
+html[data-shell="crack"] .btn {
+  font-family: var(--font);
+  font-weight: 500;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid var(--cr-outline-secondary);
+  background: var(--cr-surface-elevated);
+  color: var(--cr-text-primary);
+  padding: 6px 13px;
+  min-height: 34px;
+  outline: none !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+html[data-shell="crack"] .btn:hover:not(:disabled) {
+  background: var(--cr-surface-tertiary);
+  border-color: var(--cr-outline-primary);
+}
+html[data-shell="crack"] .btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+html[data-shell="crack"] .btn.primary {
+  background: var(--cr-surface-primary);
+  color: var(--cr-surface-primary-ink);
+  border-color: var(--cr-surface-primary);
+  font-weight: 600;
+}
+html[data-shell="crack"] .btn.primary:hover:not(:disabled) {
+  opacity: 0.9;
+  background: var(--cr-surface-primary);
+}
+html[data-shell="crack"] .btn.soft {
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-primary);
+  border-color: var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .btn.soft:hover:not(:disabled) {
+  background: var(--cr-surface-secondary);
+}
+html[data-shell="crack"] .btn.danger {
+  background: rgba(255, 68, 50, 0.1);
+  color: var(--cr-text-brand);
+  border-color: rgba(255, 68, 50, 0.28);
+}
+html[data-shell="crack"] .btn.sm {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+html[data-shell="crack"] .btn.big {
+  min-height: 42px;
+  padding: 9px 18px;
+  font-size: 14px;
+  border-radius: 10px;
+}
+html[data-shell="crack"] .tbtn {
+  font-family: var(--font);
+  border-radius: 7px;
+  color: var(--cr-text-secondary);
+}
+html[data-shell="crack"] .tbtn:hover:not(:disabled) {
+  background: var(--cr-hover);
+  border-color: transparent;
+  color: var(--cr-text-primary);
+}
+
+/* 실제 크랙 36x20px 알약형 토글 스위치 (rounded-full + 16x16 원형 thumb) */
+html[data-shell="crack"] .switch,
+.cr-switch {
+  appearance: none;
+  width: 36px !important;
+  height: 20px !important;
+  padding: 2px !important;
+  border-radius: 9999px !important;
+  background: var(--cr-switch-off, #d4d3ce) !important;
+  border: 1px solid var(--cr-switch-off-border, #c7c5bd) !important;
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+html[data-shell="crack"] .switch::after,
+.cr-switch::after {
+  content: "";
+  position: absolute;
+  top: 1px !important;
+  left: 1px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 9999px !important;
+  background: var(--cr-switch-thumb, #ffffff) !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+html[data-shell="crack"] .switch:checked,
+.cr-switch:checked {
+  background: var(--cr-switch-on, #0d0d0c) !important;
+  border-color: var(--cr-switch-on, #0d0d0c) !important;
+}
+html[data-shell="crack"] .switch:checked::after,
+.cr-switch:checked::after {
+  transform: translateX(16px) !important;
+}
+
+/* 인풋 · 셀렉트 · 세그먼트 · 태그 */
+html[data-shell="crack"] .inp {
+  border-radius: 8px;
+  border: 1px solid var(--cr-outline-secondary);
+  background: var(--cr-surface-ivory);
+  color: var(--cr-text-primary);
+  font-family: var(--font);
+  font-size: 13.5px;
+  padding: 8px 12px;
+}
+html[data-shell="crack"] .inp:focus {
+  border-color: var(--cr-text-primary);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+html[data-shell="crack"] .seg {
+  background: var(--cr-surface-tertiary);
+  border: 1px solid var(--cr-outline-tertiary);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+html[data-shell="crack"] .seg > button {
+  font-family: var(--font);
+  font-weight: 500;
+  font-size: 12.5px;
+  border-radius: 7px;
+  border: 0;
+  color: var(--cr-text-secondary);
+  padding: 5px 11px;
+}
+html[data-shell="crack"] .seg > button.on {
+  background: var(--cr-surface-elevated);
+  color: var(--cr-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+html[data-shell="crack"] .tag {
+  font-family: var(--font);
+  font-weight: 600;
+  border-radius: 9999px;
+  padding: 4px 9px;
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-secondary);
+  border: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .dot {
+  border-radius: 9999px;
+  border: 0;
+}
+
+/* 크랙 스토리 카드 & 카테고리 탭 */
+html[data-shell="crack"] .gnb-search-pill {
+  border-radius: 9999px;
+  height: 36px;
+  padding: 0 14px;
+  background: var(--cr-surface-tertiary);
+  border-color: transparent;
+}
+html[data-shell="crack"] .gnb-search-pill input {
+  font-family: var(--font);
+}
+html[data-shell="crack"] .crack-cat-strip {
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  gap: 6px;
+}
+html[data-shell="crack"] .cat-pill {
+  font-family: var(--font);
+  font-weight: 600;
+  border-radius: 9999px;
+  height: 32px;
+  padding: 0 14px;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid transparent;
+  color: var(--cr-text-secondary);
+}
+html[data-shell="crack"] .cat-pill.on {
+  background: var(--cr-surface-primary);
+  color: var(--cr-surface-primary-ink);
+  border-color: var(--cr-surface-primary);
+}
+html[data-shell="crack"] .crack-poster-card {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 8px;
+}
+html[data-shell="crack"] .crack-poster-card:hover {
+  background: transparent;
+  transform: translateY(-3px);
+}
+html[data-shell="crack"] .poster-thumb {
+  border-radius: 12px;
+  border: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .poster-orig-pill {
+  font-family: var(--font);
+  font-weight: 600;
+  border-radius: 6px;
+  border: 0;
+  background: rgba(20, 20, 19, 0.72);
+  color: #ffffff;
+  backdrop-filter: blur(6px);
+}
+html[data-shell="crack"] .poster-mini-btn {
+  border-radius: 9999px;
+  border: 0;
+  background: rgba(20, 20, 19, 0.68);
+  color: #ffffff;
+  width: 28px;
+  height: 28px;
+}
+html[data-shell="crack"] .poster-title {
+  font-family: var(--font);
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .poster-meta {
+  font-family: var(--font);
+  color: var(--cr-text-tertiary);
+}
+html[data-shell="crack"] .sub-card,
+html[data-shell="crack"] .empty-state,
+html[data-shell="crack"] .drop-banner {
+  border-radius: 12px;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .empty-state h3,
+html[data-shell="crack"] .feed-sec-title,
+html[data-shell="crack"] .sub-view-title,
+html[data-shell="crack"] .field-head {
+  font-family: var(--font);
+  font-weight: 700;
+}
+
+/* ==================== 6. 크랙 모달 (rounded-2xl = 16px) & 팝오버 & 토스트 ==================== */
+html[data-shell="crack"] .modal-backdrop {
+  background: var(--cr-scrim);
+  backdrop-filter: blur(2px);
+}
+html[data-shell="crack"] .modal-sheet {
+  background: var(--cr-surface-elevated);
+  border: 1px solid var(--cr-outline-tertiary);
+  outline: none;
+  border-radius: 16px;
+  box-shadow: var(--cr-shadow-modal);
+}
+html[data-shell="crack"] .modal-header {
+  background: transparent;
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  color: var(--cr-text-primary);
+  padding: 16px 20px 14px;
+}
+html[data-shell="crack"] .modal-header h2 {
+  font-family: var(--font);
+  font-size: 16px;
+  font-weight: 700;
+}
+html[data-shell="crack"] .modal-content {
+  background: transparent;
+  margin: 0;
+  border: 0;
+  padding: 18px 20px;
+}
+html[data-shell="crack"] .modal-footer {
+  background: transparent;
+  border-top: 1px solid var(--cr-outline-tertiary);
+  padding: 12px 20px 16px;
+}
+html[data-shell="crack"] .popover-panel {
+  background: var(--cr-surface-elevated);
+  border: 1px solid var(--cr-outline-tertiary);
+  outline: none;
+  border-radius: 12px;
+  box-shadow: var(--cr-shadow-pop);
+  padding: 8px;
+}
+html[data-shell="crack"] .nav-btn {
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  border: 0;
+  padding: 8px 10px;
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .nav-btn:hover:not(.on) {
+  background: var(--cr-hover);
+}
+html[data-shell="crack"] .nav-btn.on {
+  background: var(--cr-selected);
+  color: var(--cr-text-primary);
+  font-weight: 700;
+}
+html[data-shell="crack"] .depth1-list {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--cr-outline-tertiary);
+  background: var(--cr-surface-tertiary);
+}
+html[data-shell="crack"] .depth1-row:hover {
+  background: var(--cr-hover);
+}
+html[data-shell="crack"] .toast {
+  border-radius: 9999px;
+  background: var(--cr-surface-primary);
+  color: var(--cr-surface-primary-ink);
+  font-family: var(--font);
+  font-weight: 500;
+  border: 0;
+  outline: none;
+  padding: 10px 18px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+}
+
+/* ==================== 7. 크랙 채팅방 내부 1:1 (소설형 UI & 채팅형 UI · 하단 입력창 · 우측 260px 설정 패널) ==================== */
+html[data-shell="crack"] #viewChatRoom,
+html[data-shell="crack"] #viewChatRoom .chat-layout,
+html[data-shell="crack"] #viewChatRoom .chat-center,
+html[data-shell="crack"] #viewChatRoom .chat-stream {
+  background: var(--cr-bg-screen) !important;
+  color: var(--cr-text-primary) !important;
+}
+
+html[data-shell="crack"] #viewChatRoom .chat-header {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 20px;
+  background: var(--cr-bg-screen);
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] #viewChatRoom .chat-stream {
+  padding: 20px 20px 24px;
+}
+html[data-shell="crack"] #viewChatRoom .chat-stream-inner,
+html[data-shell="crack"] #viewChatRoom .composer-inner {
+  max-width: 768px;
+}
+
+/* A. 크랙 소설형 UI (기본값: 유저 메시지 상하 구분선 + 투명 배경, AI 메시지 투명 배경) */
+html[data-shell="crack"]:not([data-crack-chat-ui="bubble"]) #viewChatRoom .msg-row.user {
+  align-items: stretch;
+  border-top: 1px solid var(--cr-outline-tertiary);
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  padding: 16px 0;
+}
+html[data-shell="crack"]:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-msg-line {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+html[data-shell="crack"]:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-bubble {
+  max-width: 100%;
+  flex: 1;
+  background: transparent;
+  color: var(--cr-text-secondary);
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+}
+html[data-shell="crack"]:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-persona-avatar {
+  display: none;
+}
+html[data-shell="crack"]:not([data-crack-chat-ui="bubble"]) #viewChatRoom .ai-card {
+  background: transparent;
+  border: 0;
+  padding: 8px 0 4px;
+  color: var(--cr-text-primary);
+}
+
+/* B. 크랙 채팅형 UI (어시스턴트 좌측 말풍선 4px/20px/20px/20px + 유저 우측 말풍선 #61605A 20px/20px/4px/20px) */
+html[data-shell="crack"][data-crack-chat-ui="bubble"] #viewChatRoom .msg-row.user {
+  align-items: flex-end;
+  border: 0;
+  padding: 4px 0;
+}
+html[data-shell="crack"][data-crack-chat-ui="bubble"] #viewChatRoom .user-msg-line {
+  justify-content: flex-end;
+  align-items: flex-end;
+}
+html[data-shell="crack"][data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble {
+  max-width: min(82%, 620px);
+  flex: 0 1 auto;
+  background: var(--cr-surface-chat-user);
+  color: #ffffff;
+  border: 0;
+  border-radius: 20px 20px 4px 20px;
+  padding: 12px 18px;
+}
+html[data-shell="crack"][data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble .crack-md em.nar {
+  color: rgba(255, 255, 255, 0.84);
+}
+html[data-shell="crack"][data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
+  background: var(--cr-surface-chat-ai);
+  border: 1px solid var(--cr-outline-tertiary);
+  border-radius: 4px 20px 20px 20px;
+  padding: 16px 20px;
+  color: var(--cr-text-primary);
+}
+
+/* 크랙 마크다운 지문/대사 톤 */
+html[data-shell="crack"] #viewChatRoom .crack-md em.nar {
+  color: var(--cr-text-secondary);
+  opacity: 1;
+  font-style: normal;
+}
+html[data-shell="crack"][data-italic-nar="on"] #viewChatRoom .crack-md em.nar {
+  font-style: italic;
+}
+html[data-shell="crack"] #viewChatRoom .cm-illust {
+  border-radius: 10px;
+}
+html[data-shell="crack"] #viewChatRoom .act-btn {
+  border-radius: 9999px;
+  min-height: 28px;
+  padding: 4px 8px;
+  color: var(--cr-text-tertiary);
+}
+html[data-shell="crack"] #viewChatRoom .act-btn:hover {
+  background: var(--cr-hover);
+  color: var(--cr-text-primary);
+}
+
+/* 크랙 하단 입력창 (rounded-2xl = 16px 카드 + 28x28 rounded-full 버튼들 + #558CFF 원형 전송 버튼) */
+html[data-shell="crack"] #viewChatRoom .composer-wrap {
+  padding: 6px 20px 14px;
+}
+html[data-shell="crack"] #viewChatRoom .crack-composer-card {
+  background: var(--cr-surface-ivory);
+  border: 1px solid var(--cr-outline-secondary);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  transition: border-color 0.15s ease;
+}
+html[data-shell="crack"] #viewChatRoom .crack-composer-card:focus-within {
+  border-color: var(--cr-outline-primary);
+}
+html[data-shell="crack"] #viewChatRoom .jine-body {
+  padding: 12px 12px 10px 14px;
+  gap: 8px;
+}
+html[data-shell="crack"] #viewChatRoom .composer-textarea {
+  border: 0;
+  background: transparent;
+  padding: 2px 2px 4px;
+  font-size: 15px;
+  color: var(--cr-text-primary);
+  caret-color: var(--cr-surface-brand);
+}
+html[data-shell="crack"] #viewChatRoom .composer-textarea::placeholder {
+  color: var(--cr-text-tertiary);
+}
+html[data-shell="crack"] #viewChatRoom .comp-circle-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  border: 1px solid var(--cr-outline-tertiary);
+  background: var(--cr-bg-screen);
+  color: var(--cr-text-secondary);
+  font-family: var(--font);
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+html[data-shell="crack"] #viewChatRoom .comp-circle-btn:hover {
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-primary);
+  border-color: var(--cr-outline-secondary);
+}
+html[data-shell="crack"] #viewChatRoom .model-capsule {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  background: var(--cr-bg-screen);
+  border: 1px solid var(--cr-outline-tertiary);
+  color: var(--cr-text-secondary);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  max-width: 210px;
+}
+html[data-shell="crack"] #viewChatRoom .model-capsule:hover {
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-primary);
+  border-color: var(--cr-outline-secondary);
+}
+html[data-shell="crack"] #viewChatRoom .crack-send-circle,
+.crack-send-circle {
+  background: #558cff !important;
+  color: #ffffff !important;
+}
+html[data-shell="crack"] #viewChatRoom .crack-send-circle.stop,
+.crack-send-circle.stop {
+  background: #ff4432 !important;
+  color: #ffffff !important;
+}
+
+/* 추천답변 칩 바 */
+.cr-rec-bar {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.cr-rec-bar::-webkit-scrollbar { display: none; }
+.cr-rec-item {
+  appearance: none;
+  border: 1px solid var(--cr-outline-tertiary, var(--win-border));
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  color: var(--cr-text-primary, var(--label));
+  border-radius: 12px;
+  padding: 8px 12px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  max-width: 280px;
+  flex: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.cr-rec-item:hover {
+  border-color: var(--cr-outline-primary, var(--win-frame));
+  background: var(--cr-surface-elevated, var(--panel));
+}
+
+/* 크랙 우측 사이드 패널 (정확히 폭 260px · 평면 리스트 · 미디어 보관함 · 하단 메타) */
+html[data-shell="crack"] #viewChatRoom .chat-drawer {
+  width: 260px;
+  background: var(--cr-bg-screen);
+  border-left: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] #viewChatRoom .drawer-head {
+  background: var(--cr-bg-screen);
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  padding: 14px 14px 12px;
+}
+html[data-shell="crack"] #viewChatRoom .drawer-cover-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] #viewChatRoom .drawer-body {
+  background: var(--cr-bg-screen);
+  padding: 8px 10px 20px;
+}
+.cr-drawer-media-strip {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 6px 8px;
+  scrollbar-width: none;
+}
+.cr-drawer-media-strip::-webkit-scrollbar { display: none; }
+.cr-drawer-media-thumb {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
+  flex: none;
+  cursor: pointer;
+}
+.cr-drawer-divider {
+  height: 1px;
+  background: var(--cr-outline-tertiary, var(--border-subtle));
+  margin: 6px 6px;
+}
+.cr-drawer-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 8px;
+  font-size: 12.5px;
+  color: var(--cr-text-tertiary, var(--label-2));
+}
+.cr-drawer-meta-row strong {
+  color: var(--cr-text-secondary, var(--label));
+  font-weight: 600;
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ==================== 8. 크랙 전용 모달 UI (대화 프로필 444px · 대화 모델 · 글꼴 2x2 카드 · 문체 변경) ==================== */
+.cr-profile-modal {
+  max-width: 444px !important;
+}
+.cr-search-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.cr-search-input-wrap svg {
+  position: absolute;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--cr-text-tertiary, var(--label-2));
+  pointer-events: none;
+}
+.cr-search-input-wrap input {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px 0 36px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--cr-outline-tertiary, var(--input-border));
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  color: var(--cr-text-primary, var(--label));
+  font-size: 13.5px;
+  outline: none;
+}
+.cr-persona-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 340px;
+  overflow-y: auto;
+}
+.cr-persona-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.cr-persona-item:hover {
+  background: var(--cr-surface-tertiary, var(--panel-2));
+}
+.cr-persona-item.is-current {
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  border-color: var(--cr-outline-secondary, var(--win-border));
+}
+.cr-persona-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 9999px;
+  object-fit: cover;
+  background: var(--cr-surface-secondary, var(--soft-flat));
+  color: var(--cr-text-primary, var(--label));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 15px;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
+}
+.cr-persona-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.cr-current-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 9999px;
+  background: var(--cr-surface-primary, #0d0d0c);
+  color: var(--cr-surface-primary-ink, #ffffff);
+  font-size: 11px;
+  font-weight: 700;
+}
+.cr-persona-bio {
+  font-size: 12.5px;
+  color: var(--cr-text-secondary, var(--label-2));
+  line-height: 1.48;
+  margin-top: 3px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 크랙 대화 모델 선택 팝오버 (넓은 카드형 · 전체 AI 제공자 한눈에 보기) */
+.popover-panel.cr-model-pop {
+  width: min(560px, calc(100vw - 24px)) !important;
+  max-height: min(520px, calc(100dvh - 96px)) !important;
+  padding: 14px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.cr-mpop-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding-bottom: 2px;
+}
+.cr-mpop-tab {
+  appearance: none;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  color: var(--cr-text-secondary, var(--label-2));
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cr-mpop-tab.on {
+  background: var(--cr-surface-primary, var(--cta-bg));
+  color: var(--cr-surface-primary-ink, var(--cta-ink));
+  border-color: var(--cr-surface-primary, var(--cta-border));
+}
+.cr-mpop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 7px;
+  overflow-y: auto;
+  max-height: 330px;
+  padding-right: 2px;
+}
+.cr-mcard {
+  appearance: none;
+  border: 1.5px solid var(--cr-outline-tertiary, var(--border-subtle));
+  background: var(--cr-bg-screen, var(--panel));
+  color: var(--cr-text-primary, var(--label));
+  border-radius: 11px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.cr-mcard:hover {
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  border-color: var(--cr-outline-secondary, var(--win-border));
+}
+.cr-mcard.on {
+  border-color: var(--cr-surface-brand, #ff4432);
+  background: var(--cr-surface-tertiary, var(--panel-2));
+}
+.cr-mcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.cr-mcard-name {
+  font-weight: 700;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-mcard-desc {
+  font-size: 11.5px;
+  color: var(--cr-text-tertiary, var(--label-2));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 크랙 글꼴 2x2 라디오 카드 & 문체 변경 칩 */
+.cr-font-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cr-radio-card {
+  appearance: none;
+  border: 1.5px solid var(--cr-outline-tertiary, var(--border-subtle));
+  background: var(--cr-bg-screen, var(--panel));
+  color: var(--cr-text-primary, var(--label));
+  border-radius: 11px;
+  padding: 12px 14px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+.cr-radio-card:hover {
+  background: var(--cr-surface-tertiary, var(--panel-2));
+}
+.cr-radio-card.on {
+  border-color: #ff4432;
+  background: rgba(255, 68, 50, 0.04);
+}
+
+/* 크랙 모바일 반응형 */
+@media (max-width: 860px) {
+  html[data-shell="crack"] #crackTopGnb .cr-gnb-nav,
+  html[data-shell="crack"] #crackTopGnb .cr-gnb-search {
+    display: none;
+  }
+  html[data-shell="crack"] .mobile-top-strip {
+    display: none !important;
+  }
+  html[data-shell="crack"] .crack-shell {
+    grid-template-columns: 1fr;
+    padding-top: 56px;
+  }
+  html[data-shell="crack"] body.is-in-chat #crackTopGnb {
+    display: none !important;
+  }
+  html[data-shell="crack"] body.is-in-chat .crack-shell {
+    padding-top: 0;
+  }
+  html[data-shell="crack"] .crack-sidebar {
+    position: fixed;
+    top: 56px;
+    bottom: 0;
+    left: 0;
+    z-index: 210;
+    background: var(--cr-bg-screen);
+  }
+  html[data-shell="crack"] .ios-tabbar {
+    background: var(--cr-bg-screen);
+    border-top: 1px solid var(--cr-outline-tertiary);
+  }
+  html[data-shell="crack"] .ios-tab {
+    font-family: var(--font);
+    border-radius: 8px;
+    color: var(--cr-text-secondary);
+  }
+  html[data-shell="crack"] .ios-tab img.ios-px {
+    display: none;
+  }
+  html[data-shell="crack"] .ios-tab.on {
+    background: var(--cr-surface-tertiary);
+    color: var(--cr-text-primary);
+    border-color: transparent;
+    font-weight: 700;
+  }
+}
+
+/* ==========================================================================
+   9. 원본 크랙 RP 도우미 v3.1.12 macOS Sequoia / AppKit 창 1:1 스타일 (.rph-sw-shell)
+   - 이질적인 파란 사이드바 탭(#0a72ef) 및 하늘색 대비 불량 박스 완전 제거!
+   - 실제 macOS Sequoia 반투명 중립 탭 선택(--sw-sel), Inset Grouped 카드(.sw-grp),
+     32x19px macOS 알약 스위치(.sw-sw), 스택형 전달량 바(.sw-bar) 완벽 재현
+   ========================================================================== */
+.rph-sw-shell {
+  --f: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --cs-sheet: #ffffff;
+  --cs-card: #f5f5f7;
+  --cs-card2: rgba(0, 0, 0, 0.045);
+  --cs-line: rgba(0, 0, 0, 0.1);
+  --cs-line2: rgba(0, 0, 0, 0.075);
+  --cs-fg: #1d1d1f;
+  --cs-fg2: #6e6e73;
+  --cs-muted: #6e6e73;
+  --cs-accent: #007aff;
+  --cs-ok: #34c759;
+  --cs-warn: #ff9500;
+  --cs-danger: #d70015;
+  --sw-side: #f0f0f2;
+  --sw-elev: #ffffff;
+  --sw-elev2: #e8e8ed;
+  --sw-sel: rgba(0, 0, 0, 0.08);
+  --sw-hover: rgba(0, 0, 0, 0.045);
+  --sw-seg: #e8e8ed;
+  --sw-segon: #ffffff;
+  --sw-segtext: #1d1d1f;
+  --sw-swoff: rgba(0, 0, 0, 0.15);
+  --sw-swon: #34c759;
+  --sw-track: rgba(0, 0, 0, 0.06);
+  --sw-b1: #3a3a3c;
+  --sw-b2: #636366;
+  --sw-b3: #8e8e93;
+  --sw-b4: #aeaeb2;
+  --sw-b5: #c7c7cc;
+  color-scheme: light;
+
+  width: min(920px, 96vw);
+  height: min(680px, 89dvh);
+  background: var(--cs-sheet);
+  color: var(--cs-fg);
+  border: 0.5px solid var(--cs-line);
+  border-radius: 12px;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 22px 54px rgba(0, 0, 0, 0.26);
+  display: grid;
+  grid-template-columns: 204px minmax(0, 1fr);
+  overflow: hidden;
+  font-family: var(--f);
+  font-size: 13px;
+  letter-spacing: -0.005em;
+}
+
+.rph-sw-shell.is-dark {
+  --cs-sheet: #1e1e1e;
+  --cs-card: #2a2a2c;
+  --cs-card2: rgba(255, 255, 255, 0.06);
+  --cs-line: rgba(255, 255, 255, 0.1);
+  --cs-line2: rgba(255, 255, 255, 0.075);
+  --cs-fg: #f2f2f2;
+  --cs-fg2: #a1a1a6;
+  --cs-muted: #98989d;
+  --cs-accent: #0a84ff;
+  --cs-ok: #30d158;
+  --cs-warn: #ff9f0a;
+  --cs-danger: #ff6961;
+  --sw-side: #262628;
+  --sw-elev: #2c2c2e;
+  --sw-elev2: #3a3a3c;
+  --sw-sel: rgba(255, 255, 255, 0.12);
+  --sw-hover: rgba(255, 255, 255, 0.06);
+  --sw-seg: #1c1c1e;
+  --sw-segon: #636366;
+  --sw-segtext: #ffffff;
+  --sw-swoff: rgba(255, 255, 255, 0.18);
+  --sw-swon: #30d158;
+  --sw-track: rgba(255, 255, 255, 0.09);
+  --sw-b1: #e5e5ea;
+  --sw-b2: #aeaeb2;
+  --sw-b3: #8e8e93;
+  --sw-b4: #636366;
+  --sw-b5: #48484a;
+  color-scheme: dark;
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.75), 0 24px 58px rgba(0, 0, 0, 0.62);
+}
+
+/* macOS 사이드바 */
+.rph-sw-side {
+  background: var(--sw-side);
+  border-right: 0.5px solid var(--cs-line);
+  padding: 14px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  overflow-y: auto;
+  user-select: none;
+}
+.rph-sw-lights {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px 14px;
+}
+.rph-sw-light {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.2);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  line-height: 1;
+  color: transparent;
+}
+.rph-sw-light.r { background: #ff5f57; cursor: pointer; }
+.rph-sw-light.y { background: #febc2e; }
+.rph-sw-light.g { background: #28c840; }
+.rph-sw-lights:hover .rph-sw-light.r { color: rgba(75, 0, 0, 0.8); font-weight: 700; }
+
+.rph-sw-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px 2px;
+}
+.rph-sw-bmark {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background: var(--sw-elev2);
+  color: var(--cs-fg);
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.rph-sw-bname {
+  font-size: 14.5px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+.rph-sw-roomname {
+  padding: 0 9px 12px 39px;
+  font-size: 11.5px;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rph-sw-sec {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cs-muted);
+  padding: 13px 9px 4px;
+}
+.rph-sw-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--cs-fg);
+  width: 100%;
+  height: 29px;
+  padding: 0 9px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--f);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rph-sw-tab:hover {
+  background: var(--sw-hover);
+}
+/* 쨍한 파란색 대신 실제 macOS Sequoia 반투명 중립 하이라이트! */
+.rph-sw-tab.on {
+  background: var(--sw-sel);
+  font-weight: 650;
+}
+.rph-sw-tab svg {
+  width: 16px;
+  height: 16px;
+  color: var(--cs-fg2);
+  flex: none;
+}
+.rph-sw-tab.on svg {
+  color: var(--cs-fg);
+}
+.rph-sw-cnt {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--cs-muted);
+  font-variant-numeric: tabular-nums;
+}
+.rph-sw-sdot {
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cs-muted);
+  opacity: 0.45;
+}
+.rph-sw-sdot.ok {
+  background: var(--cs-ok);
+  opacity: 1;
+}
+.rph-sw-ver {
+  margin-top: auto;
+  padding: 10px 9px 2px;
+  font-size: 11px;
+  color: var(--cs-muted);
+}
+
+/* macOS 우측 메인 본문 & 상단 툴바 */
+.rph-sw-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--cs-sheet);
+}
+.rph-sw-tb {
+  height: 52px;
+  padding: 0 14px 0 20px;
+  border-bottom: 0.5px solid var(--cs-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex: none;
+}
+.rph-sw-tbl {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.28;
+}
+.rph-sw-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 750;
+}
+.rph-sw-subtitle {
+  font-size: 11.5px;
+  color: var(--cs-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rph-sw-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 22px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* macOS Inset Grouped 카드 (.sw-grp) & 행 (.sw-row) */
+.rph-sw-shell .sw-sec-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 2px 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--cs-fg);
+}
+.rph-sw-shell .sw-grp {
+  margin: 0 0 14px;
+  border-radius: 10px;
+  background: var(--cs-card);
+  border: 0.5px solid var(--cs-line2);
+  overflow: hidden;
+}
+.rph-sw-shell .sw-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 14px;
+  text-align: left;
+  color: var(--cs-fg);
+  background: transparent;
+  border: 0;
+  font-family: var(--f);
+}
+.rph-sw-shell .sw-grp > * + .sw-row::before {
+  content: "";
+  position: absolute;
+  left: 14px;
+  right: 0;
+  top: 0;
+  height: 0.5px;
+  background: var(--cs-line2);
+}
+.rph-sw-shell .sw-row.sw-click {
+  cursor: pointer;
+}
+.rph-sw-shell .sw-row.sw-click:hover {
+  background: var(--sw-hover);
+}
+.rph-sw-shell .sw-row.sw-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+.rph-sw-shell .sw-rm {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rph-sw-shell .sw-t {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--cs-fg);
+  line-height: 1.38;
+}
+.rph-sw-shell .sw-sub {
+  font-size: 11.5px;
+  color: var(--cs-muted);
+  line-height: 1.46;
+}
+.rph-sw-shell .sw-val {
+  flex: none;
+  font-size: 12px;
+  color: var(--cs-fg2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* macOS 32x19px 알약 스위치 (.sw-sw) */
+.rph-sw-shell .sw-sw {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 34px !important;
+  height: 20px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  background: var(--sw-swoff) !important;
+  cursor: pointer;
+  transition: background-color 0.18s ease;
+}
+.rph-sw-shell .sw-sw::after {
+  content: "";
+  position: absolute;
+  top: 2px !important;
+  left: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 50% !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.28);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+.rph-sw-shell .sw-sw:checked {
+  background: var(--sw-swon) !important;
+}
+.rph-sw-shell .sw-sw:checked::after {
+  transform: translateX(14px) !important;
+}
+
+/* macOS 푸시 버튼 (.sw-btn) & 세그먼트 (.sw-seg) & 입력칸 */
+.rph-sw-shell .sw-btn {
+  appearance: none;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 0.5px solid var(--cs-line);
+  background: var(--sw-elev2);
+  color: var(--cs-fg);
+  font-family: var(--f);
+  font-size: 12px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.rph-sw-shell .sw-btn:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+.rph-sw-shell.is-dark .sw-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+.rph-sw-shell .sw-btn.pri {
+  background: var(--cs-fg);
+  color: var(--cs-sheet);
+  border-color: transparent;
+  font-weight: 650;
+}
+.rph-sw-shell .sw-btn.danger {
+  color: var(--cs-danger);
+  background: transparent;
+}
+.rph-sw-shell .sw-inp {
+  width: 100%;
+  border-radius: 7px;
+  border: 0.5px solid var(--cs-line);
+  background: var(--sw-elev);
+  color: var(--cs-fg);
+  font-family: var(--f);
+  font-size: 12.5px;
+  padding: 7px 10px;
+  outline: none;
+}
+.rph-sw-shell .sw-inp:focus {
+  border-color: var(--cs-fg2);
+}
+.rph-sw-shell .sw-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sw-seg);
+}
+.rph-sw-shell .sw-seg > button {
+  appearance: none;
+  border: 0;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--cs-fg2);
+  font-family: var(--f);
+  font-size: 12px;
+  cursor: pointer;
+}
+.rph-sw-shell .sw-seg > button.on {
+  background: var(--sw-segon);
+  color: var(--sw-segtext);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+
+/* 무엇이 들어갔나 빅 숫자 & 스택형 바 */
+.rph-sw-shell .sw-big {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin: 2px 0 8px;
+}
+.rph-sw-shell .sw-big > b {
+  font-size: 25px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.rph-sw-shell .sw-big > span {
+  font-size: 12px;
+  color: var(--cs-muted);
+}
+.rph-sw-shell .sw-bar {
+  display: flex;
+  gap: 1.5px;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--sw-track);
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+.rph-sw-shell .sw-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+}
+.rph-sw-shell .sw-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.rph-sw-shell .sw-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--sw-elev);
+  border: 0.5px solid var(--cs-line);
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--cs-fg);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+/* RP 도우미 모니터 원형 버튼 중립화 (과한 파란색 대신 현재 테마에 자연스럽게 녹아듦) */
+html[data-shell="crack"] .rph-mon-btn {
+  --rph-mon-bg: var(--cr-bg-screen);
+  --rph-mon-ink: var(--cr-text-primary);
+  --rph-mon-border: var(--cr-outline-tertiary);
+  --rph-mon-trk: var(--cr-outline-tertiary);
+}
+
+@media (max-width: 740px) {
+  .rph-sw-shell {
+    grid-template-columns: 1fr;
+    height: min(90dvh, 720px);
+  }
+  .rph-sw-side {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 0.5px solid var(--cs-line);
+    padding: 8px;
+    gap: 4px;
+    align-items: center;
+  }
+  .rph-sw-lights,
+  .rph-sw-brand,
+  .rph-sw-roomname,
+  .rph-sw-sec,
+  .rph-sw-ver {
+    display: none;
+  }
+  .rph-sw-tab {
+    width: auto;
+    flex: none;
+    height: 30px;
+    padding: 0 10px;
+  }
+  .rph-sw-body {
+    padding: 14px;
+  }
+}

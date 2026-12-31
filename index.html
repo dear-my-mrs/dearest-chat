@@ -10,14 +10,21 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=3.8.1" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.0.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=3.8.1" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=3.8.1">
-  <link rel="stylesheet" href="./css/app.css?v=3.8.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.0.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=4.0.0">
+  <link rel="stylesheet" href="./css/app.css?v=4.0.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.0.0">
   <script>
     try {
       var _qs = location.search || '';
+      var _savedShell = localStorage.getItem('dearest_shell_mode_v1') || 'crack';
+      var _savedCrackTh = localStorage.getItem('dearest_crack_theme_v1') || 'light';
+      if (/[?&]home\b/i.test(_qs)) _savedShell = 'home';
+      if (/[?&]crack\b/i.test(_qs)) _savedShell = 'crack';
+      document.documentElement.setAttribute('data-shell', _savedShell === 'home' ? 'home' : 'crack');
+      document.documentElement.setAttribute('data-crack-theme', _savedCrackTh === 'dark' ? 'dark' : 'light');
       var _bt = /[?&]melo\b/i.test(_qs)
         ? 'mymelody'
         : /[?&]cinna\b/i.test(_qs)
@@ -32,8 +39,43 @@
   </script>
 </head>
 <body>
-  <!-- 파스텔 도트 방 바탕화면 (쿠로미 · 마이멜로디 · 시나모롤 · 케로피) -->
+  <!-- 파스텔 도트 방 바탕화면 (홈피버전 전용 · 크랙버전에서는 완전 숨김) -->
   <div class="nso-desktop-bg" aria-hidden="true"></div>
+
+  <!-- ==================== 크랙버전 상단 56px GNB 바 (크랙 실화면 1:1 · 캐릭터 탭 제거) ==================== -->
+  <header id="crackTopGnb" class="crack-only-ui">
+    <div class="cr-gnb-left">
+      <button type="button" class="cr-gnb-icon-btn" id="btnCrackSidebarToggle" title="사이드바 접기/펼치기" aria-label="사이드바 접기/펼치기">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      </button>
+      <button type="button" class="cr-brand-logo" id="btnCrackBrandHome" title="스토리 홈">
+        <span>크랙</span><span class="cr-brand-dot" aria-hidden="true"></span>
+      </button>
+      <nav class="cr-gnb-nav" aria-label="크랙 메뉴">
+        <button type="button" class="cr-gnb-link on" data-crack-nav="stories">내 작품</button>
+        <button type="button" class="cr-gnb-link" data-crack-nav="builder">작품 제작</button>
+        <button type="button" class="cr-gnb-link" id="btnCrackOpenPersonas">대화 프로필</button>
+        <button type="button" class="cr-gnb-link" id="btnCrackImportLog">로그 가져오기</button>
+      </nav>
+    </div>
+
+    <div class="cr-gnb-right">
+      <label class="cr-gnb-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
+        <input type="search" id="inpCrackGnbSearch" placeholder="검색어를 입력해 주세요">
+      </label>
+      <button type="button" class="cr-gnb-pill" id="btnCrackThemeToggle" title="라이트 / 다크 모드 즉시 전환">
+        <span id="lblCrackThemeToggle">라이트</span>
+      </button>
+      <button type="button" class="cr-gnb-pill" id="btnSwitchToHomeMode" title="산리오 파스텔 픽셀 홈피버전으로 전환">
+        <span>홈피버전</span>
+      </button>
+      <button type="button" class="cr-gnb-pill" id="btnCrackOpenSettings" title="AI 연결 · 내 계정 설정">
+        <span class="dot ok" id="crackGnbApiDot"></span>
+        <span>AI · 설정</span>
+      </button>
+    </div>
+  </header>
 
   <div id="appShell" class="crack-shell">
     <div id="mobileSideBackdrop" class="mobile-side-backdrop" hidden></div>
@@ -79,6 +121,12 @@
       </div>
 
       <div class="crack-side-body">
+        <!-- 크랙버전 전용 좌측 상단 언더라인 탭 (에피소드 | 보관함) -->
+        <div class="crack-side-top-tabs crack-only-ui" role="tablist">
+          <button type="button" class="cr-side-utab on" data-cr-sidetab="all">에피소드</button>
+          <button type="button" class="cr-side-utab" data-cr-sidetab="folders">보관함</button>
+        </div>
+
         <div class="side-top-zone">
           <!-- 내 서재 프로필 카드 -->
           <div class="mascot-card" id="btnProfilePopover" title="내 계정 · 동기화 · 로그아웃">
@@ -121,6 +169,12 @@
             <div class="side-rooms" id="sideRoomList"></div>
           </div>
         </div>
+
+        <!-- 크랙버전 좌측 하단 플로팅 '보관함 만들기' 원형 버튼 -->
+        <button type="button" class="cr-side-fab crack-only-ui" id="btnCrackCreateFolderFab" title="보관함 만들기">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          <span>보관함 만들기</span>
+        </button>
       </div>
     </aside>
 
@@ -308,14 +362,21 @@
 
               <footer class="composer-wrap">
                 <div class="composer-inner">
+                  <div id="chatRecBar" class="cr-rec-bar" hidden></div>
                   <div class="crack-composer-card" id="composerCardBox">
                     <div class="jine-body">
                       <textarea id="chatInput" class="composer-textarea" rows="1" placeholder="메시지 보내기"></textarea>
 
                       <div class="composer-toolbar">
                         <div class="comp-tools-left">
+                          <button type="button" class="comp-circle-btn" id="btnInsertAsterisk" title="상황 추가 (*지문*)" aria-label="상황 추가">
+                            <span class="comp-slash-glyph" style="font-size:15px;line-height:1">*</span>
+                          </button>
                           <button type="button" class="comp-circle-btn" id="btnShortcutMenu" title="단축어 패널 열기" aria-label="단축어 패널 열기">
                             <span class="comp-slash-glyph">/</span>
+                          </button>
+                          <button type="button" class="comp-circle-btn" id="btnRecReplies" title="추천답변" aria-label="추천답변">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.6 3.8L17.5 8.4l-3.9 1.6L12 13.8l-1.6-3.8L6.5 8.4l3.9-1.6L12 3Z"/><path d="M5 17h14M5 20.5h9"/></svg>
                           </button>
                         </div>
 
@@ -403,6 +464,7 @@
     </div>
 
     <div class="nso-tray">
+      <button type="button" class="nso-task-tab" id="btnSwitchToCrackMode" title="100% 크랙 미러링 크랙버전으로 전환" style="height:21px;padding:0 7px">✦ 크랙버전</button>
       <button type="button" class="tray-night-btn" id="btnTrayNight" title="밤 모드 전환">☾</button>
       <span id="trayClockText">01:30</span>
     </div>
@@ -435,16 +497,16 @@
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=3.8.1"></script>
-  <script src="./js/qr-sync.js?v=3.8.1"></script>
-  <script src="./js/crack-txt-parser.js?v=3.8.1"></script>
-  <script src="./js/renderer.js?v=3.8.1"></script>
-  <script src="./js/storage.js?v=3.8.1"></script>
-  <script src="./js/crack-log-importer.js?v=3.8.1"></script>
-  <script src="./js/llm.js?v=3.8.1"></script>
-  <script src="./js/rp-helper.js?v=3.8.1"></script>
-  <script src="./js/fx-painter.js?v=3.8.1"></script>
-  <script src="./js/tutorial.js?v=3.8.1"></script>
-  <script src="./js/app.js?v=3.8.1"></script>
+  <script src="./js/pixel-icons.js?v=4.0.0"></script>
+  <script src="./js/qr-sync.js?v=4.0.0"></script>
+  <script src="./js/crack-txt-parser.js?v=4.0.0"></script>
+  <script src="./js/renderer.js?v=4.0.0"></script>
+  <script src="./js/storage.js?v=4.0.0"></script>
+  <script src="./js/crack-log-importer.js?v=4.0.0"></script>
+  <script src="./js/llm.js?v=4.0.0"></script>
+  <script src="./js/rp-helper.js?v=4.0.0"></script>
+  <script src="./js/fx-painter.js?v=4.0.0"></script>
+  <script src="./js/tutorial.js?v=4.0.0"></script>
+  <script src="./js/app.js?v=4.0.0"></script>
 </body>
 </html>
