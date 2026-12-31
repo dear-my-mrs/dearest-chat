@@ -1,0 +1,392 @@
+/* 디어리스트 챗 — 범용 크랙 마크다운 + 다중 창작자 양식(이름 | 대사, — **이름**, **이름**:, 표, 상태창, 상황 이미지) 렌더러 */
+(function (global) {
+  'use strict';
+
+  // 구글 드라이브 이미지(lh3.googleusercontent.com/d/<ID>) 로딩 일시 실패 시 drive.google.com 썸네일/뷰어로 자동 우회!
+  if (typeof global.addEventListener === 'function' && !global.__dearestDriveImgFallbackBound) {
+    global.__dearestDriveImgFallbackBound = true;
+    global.addEventListener(
+      'error',
+      (ev) => {
+        const img = ev?.target;
+        if (!img || img.tagName !== 'IMG') return;
+        const src = String(img.getAttribute('src') || '');
+        const mLh3 = src.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
+        if (mLh3 && !img.dataset.gdRetry) {
+          img.dataset.gdRetry = '1';
+          img.src = `https://drive.google.com/thumbnail?id=${mLh3[1]}&sz=w1600`;
+          return;
+        }
+        const mThumb = src.match(/drive\.google\.com\/thumbnail\?id=([a-zA-Z0-9_-]{15,})/);
+        if (mThumb && img.dataset.gdRetry === '1') {
+          img.dataset.gdRetry = '2';
+          img.src = `https://drive.google.com/uc?export=view&id=${mThumb[1]}`;
+        }
+      },
+      true
+    );
+  }
+
+  function escHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  // ==================== 1. 숨김 상태 주석 · 확장 주입 블록 분리 ====================
+  const OPEN = '(?:<|&lt;)';
+  const CLOSE = '(?:>|&gt;)';
+  const FAMILIES = 'RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX';
+  const RE_HIDDEN_FAMILY = new RegExp(
+    `(?:(^|\\n)[\\\\?])?${OPEN}!--\\s*(${FAMILIES})(?:_START)?\\b(?:(?!${OPEN}!--\\s*\\2(?:_START)?\\b)[\\s\\S])*?\\2_END\\s*--${CLOSE}`,
+    'gi'
+  );
+  const RE_TAG_BLOCK = (name) =>
+    new RegExp(`${OPEN}${name}\\b(?:(?!${OPEN}${name}\\b)[\\s\\S])*?${OPEN}\\/${name}\\s*${CLOSE}`, 'gi');
+  const RE_CB_NOTE = /\[CB-NOTE\][\s\S]*?\[\/CB-NOTE\]/gi;
+  const RE_MD_REF_COMMENT = /^[ \t]*\[(?:\/\/|comment)\]:[ \t]*#[ \t]*(?:\(([^\n]*)\)|"([^\n]*)"|'([^\n']*)')[ \t]*(?:\n|$)/gim;
+  const RE_HTML_COMMENT = /<!--([\s\S]*?)-->/g;
+
+  function splitVisibleAndComments(rawText) {
+    let text = String(rawText ?? '').replace(/\r\n?/g, '\n').replace(/\uFEFF/g, '');
+    const comments = [];
+
+    text = text
+      .replace(RE_HIDDEN_FAMILY, (_, nl) => nl || '')
+      .replace(RE_TAG_BLOCK('rp_context_manager'), '')
+      .replace(RE_TAG_BLOCK('ooc_lore_context'), '')
+      .replace(RE_CB_NOTE, '');
+
+    text = text.replace(RE_MD_REF_COMMENT, (full, p1, p2, p3) => {
+      const val = (p1 ?? p2 ?? p3 ?? '').trim();
+      if (val) comments.push(val);
+      return '';
+    });
+
+    text = text.replace(RE_HTML_COMMENT, (full, inner) => {
+      const val = String(inner || '').trim();
+      if (val) comments.push(val);
+      return '';
+    });
+
+    return {
+      visible: text.replace(/\n{3,}/g, '\n\n').trim(),
+      comments,
+    };
+  }
+
+  // ==================== 2. 매크로({user}, {{user}}) 및 상황 이미지({{img::...}}) 해석 ====================
+  function applyMacros(text, ctx = {}) {
+    const userName = ctx.userName || '유저';
+    const charName = ctx.charName || '캐릭터';
+    return String(text ?? '')
+      .replace(/\{\{\s*user\s*\}\}|\{\s*user\s*\}/gi, userName)
+      .replace(/\{\{\s*char\s*\}\}|\{\s*char\s*\}/gi, charName);
+  }
+
+  function normImgKey(k) {
+    return String(k ?? '')
+      .normalize('NFKC')
+      .replace(/^(?:img|image|이미지|상황)[\s:：]+/i, '')
+      .replace(/[:：_]+/g, '::')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  function resolveStoryMediaUrl(rawTagKey, story = null) {
+    const cleanKey = String(rawTagKey ?? '')
+      .replace(/^(?:img|image|이미지)\s*(?:::|:)\s*/i, '')
+      .trim();
+    if (!cleanKey) return null;
+
+    const mediaMap = story?.mediaMap || {};
+    const aliasMap = story?.mediaAliases || {};
+    if (mediaMap[cleanKey]) return { url: mediaMap[cleanKey], label: cleanKey.replace(/::/g, ' · ') };
+    if (aliasMap[cleanKey]) return { url: aliasMap[cleanKey], label: cleanKey.replace(/::/g, ' · ') };
+
+    const targetNorm = normImgKey(cleanKey);
+    const targetTight = targetNorm.replace(/\s+/g, '');
+
+    for (const srcMap of [mediaMap, aliasMap]) {
+      for (const [k, url] of Object.entries(srcMap)) {
+        if (!url) continue;
+        const kn = normImgKey(k);
+        if (kn === targetNorm || kn.replace(/\s+/g, '') === targetTight) {
+          return { url, label: cleanKey.replace(/::/g, ' · ') };
+        }
+      }
+    }
+
+    // 베이스 이미지 폴더 URL이 지정되어 있으면 "인물_상황.png" 주소 자동 생성
+    const baseUrl = String(story?.imageBaseUrl || '').trim();
+    if (baseUrl) {
+      const slashBase = baseUrl.replace(/\/+$/, '');
+      const fileStem = cleanKey.replace(/::/g, '_');
+      const ext = story?.imageDefaultExt || 'png';
+      const encoded = fileStem.split('/').map(encodeURIComponent).join('/');
+      return {
+        url: `${slashBase}/${encoded}.${ext}`,
+        label: cleanKey.replace(/::/g, ' · '),
+      };
+    }
+
+    return { url: '', label: cleanKey.replace(/::/g, ' · ') };
+  }
+
+  // ==================== 3. 인라인 마크다운 포매터 ====================
+  function renderInline(raw, opts = {}) {
+    const {
+      highlightDialogue = true,
+      mode = 'auto',
+      story = null,
+    } = opts;
+
+    // 1) 인라인 코드(`...`) 및 마크다운 이미지/링크 보호 토큰화
+    const tokens = [];
+    const stash = (html) => {
+      const id = `\u0000TK${tokens.length}\u0000`;
+      tokens.push(html);
+      return id;
+    };
+
+    let work = String(raw ?? '');
+
+    // 인라인 코드 `code`
+    work = work.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${escHtml(code)}</code>`));
+
+    // 크랙 상황 이미지 태그 {{img::인물::상황}} 또는 {{img:이름}} — 캡션 없이 원본 비율 100% 폭 렌더링
+    work = work.replace(/\{\{\s*(?:img|image|이미지)\s*(?:::|:)\s*([^}\n]+?)\s*\}\}/gi, (_, key) => {
+      const hit = resolveStoryMediaUrl(key, story);
+      if (hit && hit.url) {
+        return stash(
+          `<figure class="cm-illust"><img src="${escHtml(hit.url)}" alt="" loading="lazy" data-zoom="1"></figure>`
+        );
+      }
+      return stash(`<span class="cm-img-missing">[이미지: ${escHtml(hit?.label || key)}]</span>`);
+    });
+
+    // 마크다운 이미지 ![alt](url) — 캡션 없이 원본 비율 100% 폭 렌더링
+    work = work.replace(/!\[([^\]]*)\]\(\s*((?:https?:\/\/|data:image\/|\.?\/?)[^\s)]+)(?:\s+"[^"]*")?\s*\)/gi, (_, alt, url) =>
+      stash(`<figure class="cm-illust"><img src="${escHtml(url)}" alt="${escHtml(alt)}" loading="lazy" data-zoom="1"></figure>`)
+    );
+
+    // 마크다운 링크 [label](url)
+    work = work.replace(/\[([^\]]+)\]\(\s*(https?:\/\/[^\s)]+)\s*\)/gi, (_, label, url) =>
+      stash(`<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" class="link">${escHtml(label)}</a>`)
+    );
+
+    // 2) 나머지 일반 텍스트 HTML 이스케이프
+    let safe = escHtml(work);
+
+    // 굵은 기울임 ***text***
+    safe = safe.replace(/\*\*\*([^*\n]+?)\*\*\*/g, '<strong><em class="nar">$1</em></strong>');
+    // 굵게 **text**
+    safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
+    // 취소선 ~~text~~
+    safe = safe.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
+    // 기울임(지문) *text*
+    safe = safe.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em class="nar">$2</em>');
+
+    // 대사 반투명 강조 ("..." 및 “...”)
+    if (highlightDialogue && mode !== 'pure') {
+      safe = safe.replace(
+        /(&quot;(?:(?!&quot;)[^\n])+&quot;|“[^”\n]+?”)/g,
+        '<span class="dlg-quote">$1</span>'
+      );
+    }
+
+    safe = safe.replace(/\n/g, '<br>');
+
+    // 토큰 복원
+    return safe.replace(/\u0000TK(\d+)\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+  }
+
+  // ==================== 4. 블록 단위 범용 크랙 마크다운 파서 ====================
+  const RE_FENCE_OPEN = /^[ \t]*(`{3,}|~{3,})([^\n]*)$/;
+  const RE_HR = /^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
+  const RE_HEADING = /^[ \t]*(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$/;
+  const RE_TABLE_SEP = /^[ \t]*\|?(?:[ \t]*:?-+:?[ \t]*\|)+[ \t]*:?-+:?[ \t]*\|?[ \t]*$/;
+  const RE_UL_ITEM = /^[ \t]*[-*+•][ \t]+(.+)$/;
+  const RE_OL_ITEM = /^[ \t]*(\d{1,3})[.)][ \t]+(.+)$/;
+
+  const RE_RAW_IMG_URL = /^[ \t]*(https?:\/\/\S+\.(?:png|jpe?g|webp|gif|avif)(?:\?\S*)?)[ \t]*$/i;
+
+  function splitTableRow(line) {
+    let t = line.trim();
+    if (t.startsWith('|')) t = t.slice(1);
+    if (t.endsWith('|')) t = t.slice(0, -1);
+    return t.split('|').map((c) => c.trim());
+  }
+
+  function renderMarkdown(rawContent, opts = {}) {
+    const withMacros = opts.applyMacro ? applyMacros(rawContent, opts.ctx || {}) : String(rawContent ?? '');
+    const { visible, comments } = splitVisibleAndComments(withMacros);
+    if (!visible) return { html: '', comments, charCount: 0 };
+
+    const lines = visible.split('\n');
+    const htmlParts = [];
+    let i = 0;
+
+    // 크랙 순정 마크다운(.wrtn-markdown)과 1:1 동일하게 3줄 HUD(p. N / 날짜 / 장소)나 대사 줄을
+    // 임의의 박스(.cm-hud-bar)나 1줄로 합치지 않고 원본 줄바꿈·문단 그대로 출력한다.
+    let paraBuf = [];
+    const flushPara = () => {
+      if (!paraBuf.length) return;
+      const joined = paraBuf.join('\n').trim();
+      paraBuf = [];
+      if (joined) {
+        htmlParts.push(`<p>${renderInline(joined, opts)}</p>`);
+      }
+    };
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      // 1) 빈 줄
+      if (!trimmed) {
+        flushPara();
+        i++;
+        continue;
+      }
+
+      // 2) 펜스 코드 블록 (``` ... ```) — 관보/상태창/상자 테두리 완벽 보존
+      const fenceM = line.match(RE_FENCE_OPEN);
+      if (fenceM) {
+        flushPara();
+        const fenceMark = fenceM[1][0];
+        const fenceLen = fenceM[1].length;
+        const codeLines = [];
+        i++;
+        while (i < lines.length) {
+          const closeRe = new RegExp(`^[ \\t]*${fenceMark}{${fenceLen},}[ \\t]*$`);
+          if (closeRe.test(lines[i])) {
+            i++;
+            break;
+          }
+          codeLines.push(lines[i]);
+          i++;
+        }
+        htmlParts.push(`<pre><code>${escHtml(codeLines.join('\n'))}</code></pre>`);
+        continue;
+      }
+
+      // 3) 마크다운 표 (| 헤더 | 헤더 | + | --- | --- |)
+      if (
+        trimmed.includes('|') &&
+        i + 1 < lines.length &&
+        RE_TABLE_SEP.test(lines[i + 1].trim())
+      ) {
+        flushPara();
+        const headers = splitTableRow(lines[i]);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim()) {
+          rows.push(splitTableRow(lines[i]));
+          i++;
+        }
+        const thead = `<thead><tr>${headers.map((h) => `<th>${renderInline(h, opts)}</th>`).join('')}</tr></thead>`;
+        const tbody = rows.length
+          ? `<tbody>${rows
+              .map((r) => `<tr>${headers.map((_, ci) => `<td>${renderInline(r[ci] || '', opts)}</td>`).join('')}</tr>`)
+              .join('')}</tbody>`
+          : '';
+        htmlParts.push(`<table>${thead}${tbody}</table>`);
+        continue;
+      }
+
+      // 4) 구분선 (---, ***)
+      if (RE_HR.test(trimmed)) {
+        flushPara();
+        htmlParts.push('<hr>');
+        i++;
+        continue;
+      }
+
+      // 5) 마크다운 제목 (# ~ ######)
+      const headM = line.match(RE_HEADING);
+      if (headM) {
+        flushPara();
+        const lv = Math.min(4, headM[1].length);
+        htmlParts.push(`<h${lv}>${renderInline(headM[2], opts)}</h${lv}>`);
+        i++;
+        continue;
+      }
+
+      // 6) 인용문 (> ...)
+      if (/^[ \t]*>/.test(line)) {
+        flushPara();
+        const qLines = [];
+        while (i < lines.length && /^[ \t]*>/.test(lines[i])) {
+          qLines.push(lines[i].replace(/^[ \t]*>[ \t]?/, ''));
+          i++;
+        }
+        htmlParts.push(`<blockquote>${renderInline(qLines.join('\n'), opts)}</blockquote>`);
+        continue;
+      }
+
+      // 7) 단독 이미지 URL 한 줄
+      const rawImgM = trimmed.match(RE_RAW_IMG_URL);
+      if (rawImgM) {
+        flushPara();
+        htmlParts.push(
+          `<figure class="cm-illust"><img src="${escHtml(rawImgM[1])}" alt="" loading="lazy" data-zoom="1"></figure>`
+        );
+        i++;
+        continue;
+      }
+
+      // 8) 단독 크랙 이미지 태그 한 줄 ({{img::...}} 또는 ![...](...))
+      if (
+        /^\{\{\s*(?:img|image|이미지)\s*(?:::|:)[^}\n]+\}\}$/i.test(trimmed) ||
+        /^!\[[^\]]*\]\([^)\n]+\)$/.test(trimmed)
+      ) {
+        flushPara();
+        htmlParts.push(renderInline(trimmed, opts));
+        i++;
+        continue;
+      }
+
+      // 9) 목록 (- / 1.)
+      if (RE_UL_ITEM.test(line)) {
+        flushPara();
+        const items = [];
+        while (i < lines.length && RE_UL_ITEM.test(lines[i])) {
+          items.push(lines[i].match(RE_UL_ITEM)[1]);
+          i++;
+        }
+        htmlParts.push(`<ul>${items.map((it) => `<li>${renderInline(it, opts)}</li>`).join('')}</ul>`);
+        continue;
+      }
+      if (RE_OL_ITEM.test(line)) {
+        flushPara();
+        const items = [];
+        while (i < lines.length && RE_OL_ITEM.test(lines[i])) {
+          items.push(lines[i].match(RE_OL_ITEM)[2]);
+          i++;
+        }
+        htmlParts.push(`<ol>${items.map((it) => `<li>${renderInline(it, opts)}</li>`).join('')}</ol>`);
+        continue;
+      }
+
+      paraBuf.push(line);
+      i++;
+    }
+    flushPara();
+
+    return {
+      html: `<div class="crack-md">${htmlParts.join('\n')}</div>`,
+      comments,
+      charCount: visible.replace(/\s+/g, ' ').trim().length,
+    };
+  }
+
+  global.DearestRenderer = {
+    escHtml,
+    splitVisibleAndComments,
+    applyMacros,
+    resolveStoryMediaUrl,
+    renderMarkdown,
+  };
+})(window);
