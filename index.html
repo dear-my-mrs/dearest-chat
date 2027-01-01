@@ -10,13 +10,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=5.1.0" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=5.2.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=5.1.0" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=5.1.0">
-  <link rel="stylesheet" href="./css/app.css?v=5.1.0">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=5.1.0">
-  <link rel="stylesheet" href="./css/design-system.css?v=5.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=5.2.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=5.2.0">
+  <link rel="stylesheet" href="./css/app.css?v=5.2.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=5.2.0">
+  <link rel="stylesheet" href="./css/design-system.css?v=5.2.0">
   <script>
     try {
       var _qs = location.search || '';
@@ -125,9 +125,11 @@
 
           <!-- 2) 최근 대화 -->
           <div class="side-section" id="sideEpisodesSection">
-            <div class="side-sec-head">
+            <div class="side-sec-head" id="sideRecentHeadRow">
               <span id="sideChatListLabel">최근 대화</span>
+              <button type="button" class="side-select-trigger" id="btnToggleSideRoomSelect" title="대화 다중 선택">선택</button>
             </div>
+            <div id="sideRoomSelectBar" class="room-select-bar" hidden></div>
             <div class="side-rooms" id="sideRoomList"></div>
           </div>
         </div>
@@ -223,10 +225,13 @@
                 </h2>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn sm soft" id="btnToggleChatsRoomSelect">선택</button>
                 <button type="button" class="btn sm" id="btnCreateFolderMobile">+ 새 보관함</button>
                 <button type="button" class="btn sm soft" id="btnImportChatLog">로그 가져오기</button>
               </div>
             </div>
+
+            <div id="chatsRoomSelectBar" class="room-select-bar is-wide" hidden></div>
 
             <div class="filter-bar">
               <div class="search-box">
@@ -380,6 +385,7 @@
             </div>
 
             <!-- 우측 채팅방 메뉴 패널 -->
+            <div class="chat-drawer-backdrop" id="chatDrawerBackdrop" hidden></div>
             <aside class="chat-drawer" id="chatDrawer" hidden>
               <div class="drawer-head">
                 <div class="drawer-story-profile">
@@ -437,16 +443,17 @@
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=5.1.0"></script>
-  <script src="./js/qr-sync.js?v=5.1.0"></script>
-  <script src="./js/crack-txt-parser.js?v=5.1.0"></script>
-  <script src="./js/renderer.js?v=5.1.0"></script>
-  <script src="./js/storage.js?v=5.1.0"></script>
-  <script src="./js/crack-log-importer.js?v=5.1.0"></script>
-  <script src="./js/llm.js?v=5.1.0"></script>
-  <script src="./js/rp-helper.js?v=5.1.0"></script>
-  <script src="./js/fx-painter.js?v=5.1.0"></script>
-  <script src="./js/tutorial.js?v=5.1.0"></script>
-  <script src="./js/app.js?v=5.1.0"></script>
+  <script src="./js/pixel-icons.js?v=5.2.0"></script>
+  <script src="./js/qr-sync.js?v=5.2.0"></script>
+  <script src="./js/crack-txt-parser.js?v=5.2.0"></script>
+  <script src="./js/renderer.js?v=5.2.0"></script>
+  <script src="./js/storage.js?v=5.2.0"></script>
+  <script src="./js/crack-log-importer.js?v=5.2.0"></script>
+  <script src="./js/llm.js?v=5.2.0"></script>
+  <script src="./js/rp-helper.js?v=5.2.0"></script>
+  <script src="./js/crack-painter.js?v=5.2.0"></script>
+  <script src="./js/fx-painter.js?v=5.2.0"></script>
+  <script src="./js/tutorial.js?v=5.2.0"></script>
+  <script src="./js/app.js?v=5.2.0"></script>
 </body>
 </html>

@@ -888,43 +888,77 @@ html[data-color-mode="dark"] .poster-mini-btn:hover {
 #viewChatRoom .drawer-body {
   background: var(--sidebar) !important;
 }
-/* 소설형 기본 레이아웃 (깔끔한 크랙식 가독성 + 테마 조화) */
+/* 소설형 & 채팅형 공통: 크랙과 동일한 우측 정렬 사용자 발신 말풍선 + 읽기 편한 AI 본문 */
 html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .ai-card {
   border: 0 !important;
   background: transparent !important;
-  padding: 8px 0 6px !important;
+  padding: 6px 0 4px !important;
 }
-html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .msg-row.user {
-  align-items: stretch !important;
-  border-top: 1px solid var(--border-subtle) !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
-  padding: 14px 0 !important;
+#viewChatRoom .chat-stream-inner {
+  gap: 0 !important;
 }
-html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-msg-line {
-  justify-content: space-between !important;
-  align-items: flex-start !important;
-}
-html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-bubble {
-  max-width: 100% !important;
-  flex: 1 !important;
-  background: transparent !important;
-  border: 0 !important;
-  padding: 0 !important;
-  color: var(--chat-ink) !important;
-}
-/* 채팅형 말풍선 레이아웃 */
-html[data-crack-chat-ui="bubble"] #viewChatRoom .msg-row.user {
+#viewChatRoom .msg-row.user {
   align-items: flex-end !important;
   border: 0 !important;
-  padding: 4px 0 !important;
+  padding: 2px 0 !important;
+  margin-top: 24px;
+  margin-bottom: 10px;
 }
-html[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble {
-  max-width: min(82%, 600px) !important;
+#viewChatRoom .msg-row.user:first-child {
+  margin-top: 0;
+}
+#viewChatRoom .msg-row.assistant {
+  margin-bottom: 22px;
+}
+#viewChatRoom .msg-row.assistant:last-child {
+  margin-bottom: 4px;
+}
+#viewChatRoom .user-msg-line {
+  justify-content: flex-end !important;
+  align-items: flex-end !important;
+  gap: 8px !important;
+  width: 100%;
+}
+#viewChatRoom .user-bubble {
+  width: fit-content !important;
+  max-width: min(76%, 540px) !important;
+  flex: 0 1 auto !important;
   background: var(--user-bubble) !important;
   color: var(--user-bubble-ink) !important;
   border: 1px solid var(--user-bubble-border) !important;
   border-radius: 18px 18px 4px 18px !important;
-  padding: 11px 16px !important;
+  padding: 10px 15px !important;
+  text-align: left !important;
+  font-size: var(--chat-font-size, 15.5px) !important;
+  line-height: var(--chat-line-height, 1.65) !important;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+#viewChatRoom .user-bubble .crack-md p {
+  margin: 0 0 0.65em;
+}
+#viewChatRoom .user-bubble .crack-md p:last-child {
+  margin-bottom: 0;
+}
+html[data-color-mode="light"][data-theme="kuromi"] #viewChatRoom {
+  --user-bubble: #f2edfe;
+  --user-bubble-border: rgba(127, 92, 201, 0.24);
+  --user-bubble-ink: #34255c;
+}
+html[data-color-mode="light"][data-theme="mymelody"] #viewChatRoom {
+  --user-bubble: #fff0f6;
+  --user-bubble-border: rgba(204, 92, 140, 0.25);
+  --user-bubble-ink: #522038;
+}
+html[data-color-mode="light"][data-theme="cinnamoroll"] #viewChatRoom {
+  --user-bubble: #edf6ff;
+  --user-bubble-border: rgba(88, 147, 204, 0.26);
+  --user-bubble-ink: #254666;
+}
+html[data-color-mode="light"][data-theme="keroppi"] #viewChatRoom {
+  --user-bubble: #ecf9f0;
+  --user-bubble-border: rgba(82, 156, 107, 0.26);
+  --user-bubble-ink: #204a2f;
 }
 html[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
   background: var(--panel-2) !important;
@@ -982,15 +1016,54 @@ html[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
   --rph-mon-border: var(--border-subtle);
   --rph-mon-trk: var(--border-subtle);
 }
+/* 05. 보내기 버튼 보라색 고정 (AI 모델별 색상 변경 완전 제거 · 라이트/다크 활성화/비활성화 보라 계열 구분) */
+:root,
+html[data-color-mode="light"] {
+  --send-btn-bg: #7f5cc9;
+  --send-btn-hover: #6e4bb8;
+  --send-btn-active: #5e3ea6;
+  --send-btn-ink: #ffffff;
+  --send-btn-disabled-bg: rgba(127, 92, 201, 0.34);
+  --send-btn-disabled-ink: rgba(255, 255, 255, 0.82);
+}
+html[data-color-mode="dark"] {
+  --send-btn-bg: #8b6fd4;
+  --send-btn-hover: #9a80e0;
+  --send-btn-active: #785cc0;
+  --send-btn-ink: #ffffff;
+  --send-btn-disabled-bg: rgba(139, 111, 212, 0.28);
+  --send-btn-disabled-ink: rgba(242, 237, 255, 0.56);
+}
 #viewChatRoom .crack-send-circle {
   width: 30px;
   height: 30px;
-  background: var(--model-accent, var(--cta-bg));
-  color: var(--model-accent-ink, var(--cta-ink));
+  border-radius: 9999px !important;
+  background: var(--send-btn-bg) !important;
+  color: var(--send-btn-ink) !important;
+  border: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.08s ease;
+}
+#viewChatRoom .crack-send-circle:hover:not(:disabled):not(.is-disabled):not(.stop) {
+  background: var(--send-btn-hover) !important;
+}
+#viewChatRoom .crack-send-circle:active:not(:disabled):not(.is-disabled):not(.stop) {
+  background: var(--send-btn-active) !important;
+  transform: scale(0.95);
+}
+#viewChatRoom .crack-send-circle:disabled,
+#viewChatRoom .crack-send-circle.is-disabled {
+  background: var(--send-btn-disabled-bg) !important;
+  color: var(--send-btn-disabled-ink) !important;
+  cursor: default !important;
 }
 #viewChatRoom .crack-send-circle.stop {
   background: var(--down) !important;
   color: #ffffff !important;
+  cursor: pointer !important;
 }
 
 /* ==================== 5. 공통 단계형 슬라이더 (.ds-step-slider — §6 답변 길이 & 생각 수준) ==================== */
@@ -2038,5 +2111,473 @@ html[data-color-mode="dark"] .poster-select-check {
     background: var(--selected-bg);
     border-color: var(--win-frame);
     color: var(--selected-ink);
+  }
+}
+
+/* ==================== 10. v5.2 크랙 UX 정밀 통합 (다크 모드 서재 배경 통일 · 액션 아이콘 규격화 · 최근 대화 선택 · 간결한 모델 선택 · RP 설정 한 줄 정렬) ==================== */
+
+/* 06. 다크 모드 배경색 통일: 채팅방(--chat-bg)을 기준으로 내 서재(#leftSidebar 및 #viewChats) 배경색 100% 일치 (카드·입력창·모달 구분 유지) */
+html[data-color-mode="dark"] #leftSidebar,
+html[data-color-mode="dark"] #leftSidebar .crack-side-body,
+html[data-color-mode="dark"] #leftSidebar .side-top-zone,
+html[data-color-mode="dark"] #leftSidebar .side-scroll-area,
+html[data-color-mode="dark"] #viewChats,
+html[data-color-mode="dark"] #viewChats .scroll-body {
+  background: var(--chat-bg) !important;
+  background-color: var(--chat-bg) !important;
+}
+html[data-color-mode="dark"] #leftSidebar .mascot-card,
+html[data-color-mode="dark"] #leftSidebar .folder-row,
+html[data-color-mode="dark"] #leftSidebar .room-item,
+html[data-color-mode="dark"] #viewChats .sub-card {
+  background: var(--panel) !important;
+  border-color: var(--border-subtle) !important;
+}
+html[data-color-mode="dark"] #leftSidebar .folder-row:hover,
+html[data-color-mode="dark"] #leftSidebar .room-item:hover,
+html[data-color-mode="dark"] #leftSidebar .mascot-card:hover {
+  background: var(--panel-2) !important;
+  border-color: var(--win-border) !important;
+}
+html[data-color-mode="dark"] #leftSidebar .folder-row.on,
+html[data-color-mode="dark"] #leftSidebar .room-item.on,
+html[data-color-mode="dark"] #leftSidebar .room-item.is-selected,
+html[data-color-mode="dark"] #viewChats .sub-card.is-selected {
+  background: var(--selected-bg) !important;
+  border-color: var(--win-frame) !important;
+}
+
+/* 08. 채팅방 액션 아이콘 크기·선 굵기·간격·기준선 완전 통일 (.act-btn & .kp-msg-btn) */
+#viewChatRoom .msg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 28px;
+}
+#viewChatRoom .msg-row.user .msg-footer {
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  #viewChatRoom .msg-row.user .msg-actions {
+    opacity: 0.45;
+    transition: opacity 0.14s ease;
+  }
+  #viewChatRoom .msg-row.user:hover .msg-actions,
+  #viewChatRoom .msg-row.user:focus-within .msg-actions {
+    opacity: 1;
+  }
+}
+#viewChatRoom .msg-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#viewChatRoom .act-btn {
+  appearance: none;
+  box-sizing: border-box;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 7px;
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: var(--chat-sub) !important;
+  font-family: var(--ds-font-ui) !important;
+  font-size: 12px !important;
+  font-weight: 550 !important;
+  line-height: 1 !important;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background-color 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+#viewChatRoom .act-btn.ico-only {
+  width: 28px;
+  padding: 0 !important;
+}
+#viewChatRoom .act-btn:hover:not(:disabled) {
+  background: var(--panel-2) !important;
+  color: var(--label) !important;
+}
+#viewChatRoom .act-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+#viewChatRoom .act-btn svg {
+  display: block;
+  width: 15.5px !important;
+  height: 15.5px !important;
+  flex: 0 0 15.5px;
+  stroke-width: 1.75;
+}
+#viewChatRoom .act-btn span {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+}
+#viewChatRoom .msg-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 4px;
+  font-family: var(--ds-font-ui) !important;
+  font-size: 11.5px !important;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--chat-sub) !important;
+  line-height: 1;
+}
+
+/* 07. 인라인 메시지 수정 상자 (스크롤 유지·크랙형 자연스러운 편집) */
+.msg-inline-editor {
+  width: min(100%, 620px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--panel-2);
+  border: 1.5px solid var(--win-frame);
+  box-shadow: var(--ds-shadow-card);
+}
+.msg-row.assistant .msg-inline-editor {
+  width: 100%;
+}
+.msg-inline-editor textarea {
+  width: 100%;
+  min-height: 84px;
+  max-height: 360px;
+  resize: vertical;
+  font-family: var(--chat-font-family, var(--ds-font-ui));
+  font-size: var(--chat-font-size, 15px);
+  line-height: 1.62;
+}
+.msg-inline-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 03. 최근 대화 및 보관함 내부 선택 모드 + 정적 썸네일 */
+.side-select-trigger {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel-2);
+  color: var(--label-2);
+  border-radius: 6px;
+  height: 22px;
+  padding: 0 8px;
+  font-family: var(--ds-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.side-select-trigger:hover {
+  background: var(--livebar-bg);
+  color: var(--label);
+  border-color: var(--win-border);
+}
+.side-select-trigger.on {
+  background: var(--selected-bg);
+  color: var(--selected-ink);
+  border-color: var(--win-frame);
+}
+.room-select-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 9px;
+  margin-bottom: 4px;
+  border-radius: var(--ds-r-sm);
+  background: var(--selected-bg);
+  border: 1px solid var(--win-frame);
+  font-family: var(--ds-font-ui);
+}
+.room-select-bar.is-wide {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 10px 13px;
+  margin-bottom: 12px;
+}
+.room-select-bar-top,
+.room-select-bar-acts {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.room-select-cnt {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--selected-ink);
+}
+.room-select-check {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid var(--win-border);
+  background: var(--panel);
+  color: transparent;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.room-item.is-selected,
+#chatRoomGrid .sub-card.is-selected {
+  background: var(--selected-bg) !important;
+  border-color: var(--win-frame) !important;
+}
+.room-item.is-selected .room-select-check,
+#chatRoomGrid .sub-card.is-selected .room-select-check {
+  background: var(--cta-bg);
+  border-color: var(--cta-border);
+  color: var(--cta-ink);
+}
+
+/* 04. 모바일/태블릿 채팅 드로어 외부 DIM 백드롭 */
+.chat-drawer-backdrop {
+  display: none;
+}
+@media (max-width: 980px) {
+  #viewChatRoom .chat-drawer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(304px, 86vw);
+    z-index: 32;
+    box-shadow: -12px 0 32px rgba(0, 0, 0, 0.24);
+  }
+  .chat-drawer-backdrop:not([hidden]) {
+    display: block;
+    position: absolute;
+    inset: 0;
+    background: var(--ds-backdrop);
+    z-index: 31;
+  }
+}
+
+/* 09. 모델 선택창 간결한 단일 리스트 (.cr-mpop-list & .cr-mrow) */
+.cr-mpop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 1px 2px 4px 1px;
+}
+.cr-mrow-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.cr-mrow {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--label);
+  border-radius: 10px;
+  padding: 9px 34px 9px 11px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--ds-font-ui);
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+.cr-mrow:hover {
+  background: var(--panel-2);
+  border-color: var(--win-border);
+}
+.cr-mrow.on {
+  background: var(--selected-bg);
+  border-color: var(--win-frame);
+}
+.cr-mrow-pri {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.cr-mrow-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sep-strong);
+  flex: none;
+}
+.cr-mrow.on .cr-mrow-dot {
+  background: var(--accent);
+}
+.cr-mrow-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-mrow-cur {
+  flex: none;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+}
+.cr-mrow-cost {
+  flex: none;
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--label-2);
+  white-space: nowrap;
+}
+.cr-mrow-cost.is-free {
+  color: var(--ds-success);
+}
+.cr-mrow-sec {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-left: 14px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--label-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-mrow-star {
+  appearance: none;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--label-3);
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cr-mrow-star:hover,
+.cr-mrow-star.is-fav {
+  color: #f59e0b;
+}
+
+/* 11 & 12. RP 도우미 설정 연결 행 한 줄 정렬 & 요약 작동 방식 카드 */
+.rph-sw-shell .sw-ctrl-inline {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+.rph-sw-shell .sw-row select.sw-inp,
+.rph-sw-shell .sw-ctrl-inline select.sw-inp {
+  width: auto;
+  min-width: 175px;
+  max-width: 265px;
+  flex: 1 1 auto;
+  padding: 5px 9px;
+}
+.rph-sw-shell .sw-ctrl-inline .sw-btn {
+  flex: none;
+}
+.rph-sum-runtime-box {
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  background: var(--panel);
+}
+.rph-sum-rt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+.rph-sum-rt-item {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.rph-sum-rt-item > span {
+  font-size: 11px;
+  color: var(--cs-muted);
+}
+.rph-sum-rt-item > strong {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--cs-fg);
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+
+@media (max-width: 860px) {
+  #viewChatRoom .user-bubble {
+    max-width: 86% !important;
+  }
+  #viewChatRoom .act-btn {
+    height: 34px;
+    min-width: 34px;
+    padding: 0 8px;
+  }
+  #viewChatRoom .act-btn.ico-only {
+    width: 34px;
+  }
+  #viewChatRoom .msg-badge {
+    height: 34px;
+  }
+}
+@media (max-width: 600px) {
+  .rph-sw-shell .sw-row:not(.sw-catrow) {
+    flex-wrap: wrap;
+  }
+  .rph-sw-shell .sw-ctrl-inline {
+    width: 100%;
+    justify-content: stretch;
+  }
+  .rph-sw-shell .sw-row > select.sw-inp {
+    width: 100%;
+    max-width: 100%;
+  }
+  .rph-sw-shell .sw-ctrl-inline select.sw-inp {
+    max-width: none;
+  }
+  .rph-sum-rt-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -917,15 +917,26 @@
 
     // 10턴 자동 요약 주기와 위상 정렬된 계단식 슬라이딩 윈도우:
     // 요약 완료 지점과 컷 지점을 함께 움직여 미요약 턴 누락을 막고 10턴 연속 prefix 캐시 100% 적중 유지!
-    const baseWindow = Math.max(8, Number(prefs?.contextMessages) || 16);
-    const summaryEveryMsgs = Math.max(8, (Number(prefs?.rpAutoEveryTurns) || 10) * 2);
-    const chunkStep = summaryEveryMsgs;
+    // 최근 대화 원문 유지 턴 수(recentRawTurns, 2턴=4메시지·4턴=8메시지 지원)와 자동 기억 정리 주기(rpAutoEveryTurns) 분리 정합
+    const rawTurnsPref =
+      Number(prefs?.recentRawTurns) > 0
+        ? Math.max(1, Math.min(100, Math.round(Number(prefs.recentRawTurns))))
+        : Math.max(2, Math.round((Number(prefs?.contextMessages) || 16) / 2));
+    const baseWindow = Math.max(4, rawTurnsPref * 2);
+    const autoEveryTurns = Math.max(0, Number(prefs?.rpAutoEveryTurns) || 0);
+    const autoMemOn =
+      prefs?.rpAutoEnabled !== false && autoEveryTurns > 0 && room?.rpMemoryEnabled !== false;
+    const trimStrideTurns = autoMemOn
+      ? Math.min(Math.max(2, autoEveryTurns), 6)
+      : Math.min(Math.max(2, rawTurnsPref), 4);
+    const chunkStep = trimStrideTurns * 2;
     let sliceStart = 0;
     if (history.length > baseWindow + chunkStep) {
       const excess = history.length - baseWindow;
       sliceStart = Math.floor(excess / chunkStep) * chunkStep;
       const summarizedMsgs = Math.max(0, (Number(room?.rpMemory?.lastSummarizedTurn) || 0) * 2);
-      if (room?.rpMemoryEnabled !== false && summarizedMsgs > 0 && history.length - summarizedMsgs <= 40) {
+      const maxProtectedWindow = baseWindow + Math.min(Math.max(chunkStep, autoEveryTurns * 2), 16);
+      if (autoMemOn && summarizedMsgs > 0 && history.length - summarizedMsgs <= maxProtectedWindow) {
         sliceStart = Math.min(sliceStart, summarizedMsgs);
       }
       while (sliceStart < history.length - 4 && history[sliceStart]?.role !== 'user') {
@@ -1125,13 +1136,14 @@
         `[Roleplay Start]`
     );
 
-    // 3-8) 상단 정적 <system_note> (100% 불변 캐시 구간! 동적 턴 카운터 절대 포함 금지!)
+    // 3-8) Zone 1 고정 영역(systemFixed) vs Zone 2A 준고정 변경 가능 영역(systemSemiStatic) 엄격 분리!
+    // 장기기억이나 유저노트·방 메모가 갱신되어도 Zone 1(작품 본문·세계관·고정 규칙·페르소나) 캐시가 절대 깨지지 않도록 경계를 분리한다.
     const rpFlags = room?.rpFlags || {};
-    const staticSystemNoteParts = [];
+    const fixedSystemNoteParts = [];
 
     const staticRulesText = buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety });
     if (staticRulesText) {
-      staticSystemNoteParts.push(`<system_core_rules>\n${staticRulesText}\n</system_core_rules>`);
+      fixedSystemNoteParts.push(`<system_core_rules>\n${staticRulesText}\n</system_core_rules>`);
     }
 
     const tuningMode = prefs?.tuningMode || 'auto';
@@ -1141,34 +1153,40 @@
       const customOv = prefs?.tuningOverrides?.[prof.id];
       const topTune = customOv?.top != null ? customOv.top : prof.top;
       if (topTune) {
-        staticSystemNoteParts.push(`<model_calibration model="${prof.id}">\n${R.applyMacros(topTune, ctx)}\n</model_calibration>`);
+        fixedSystemNoteParts.push(`<model_calibration model="${prof.id}">\n${R.applyMacros(topTune, ctx)}\n</model_calibration>`);
       }
     }
 
     const storyDefNote = (story?.id && prefs?.storyDefaultNotes?.[story.id] ? String(prefs.storyDefaultNotes[story.id]) : '').trim();
-    const roomNote = rpFlags.useUserNote === false ? '' : String(room?.userNote || '').trim();
-    const userNoteLines = [];
-    if (storyDefNote && storyDefNote !== roomNote) userNoteLines.push(R.applyMacros(storyDefNote, ctx));
-    if (roomNote) userNoteLines.push(R.applyMacros(roomNote, ctx));
-    if (prefs?.bridgeTopNote?.trim()) userNoteLines.push(R.applyMacros(prefs.bridgeTopNote.trim(), ctx));
-    if (room?.roomSheet?.trim()) userNoteLines.push(R.applyMacros(room.roomSheet.trim(), ctx));
-    if (room?.roomMemo?.trim()) userNoteLines.push(R.applyMacros(room.roomMemo.trim(), ctx));
-    if (userNoteLines.length) {
-      staticSystemNoteParts.push(userNoteLines.join('\n\n'));
+    const fixedUserNoteLines = [];
+    if (storyDefNote) fixedUserNoteLines.push(R.applyMacros(storyDefNote, ctx));
+    if (prefs?.bridgeTopNote?.trim()) fixedUserNoteLines.push(R.applyMacros(prefs.bridgeTopNote.trim(), ctx));
+    if (fixedUserNoteLines.length) {
+      fixedSystemNoteParts.push(fixedUserNoteLines.join('\n\n'));
     }
 
-    // 핵심 캐싱 수정: 정적 장기 기억(최대 10만자 지원)만 systemStatic에 넣고, 매 턴 바뀌는 최신 HUD 앵커(includeDynamicAnchor: false)는 제외!
+    if (fixedSystemNoteParts.length) {
+      sysBlocks.push(`<system_note>\n${fixedSystemNoteParts.join('\n\n')}\n</system_note>`);
+    }
+
+    // Zone 2A: 변경 가능 영역 (장기기억·관계도·현재 상황·고정 로어북·유저노트·방 메모)
+    const semiStaticParts = [];
+    const roomNote = rpFlags.useUserNote === false ? '' : String(room?.userNote || '').trim();
+    const mutableNoteLines = [];
+    if (roomNote && roomNote !== storyDefNote) mutableNoteLines.push(R.applyMacros(roomNote, ctx));
+    if (room?.roomSheet?.trim()) mutableNoteLines.push(R.applyMacros(room.roomSheet.trim(), ctx));
+    if (room?.roomMemo?.trim()) mutableNoteLines.push(R.applyMacros(room.roomMemo.trim(), ctx));
+    if (mutableNoteLines.length) {
+      semiStaticParts.push(`<user_context_notes>\n${mutableNoteLines.join('\n\n')}\n</user_context_notes>`);
+    }
+
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
       const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
         includeDynamicAnchor: false,
         useEnPack: Boolean(prefs?.rpEnPackEnabled),
         maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
       });
-      if (memBlock) staticSystemNoteParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
-    }
-
-    if (staticSystemNoteParts.length) {
-      sysBlocks.push(`<system_note>\n${staticSystemNoteParts.join('\n\n')}\n</system_note>`);
+      if (memBlock) semiStaticParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
     }
 
     // ==================== 4) 하단 절취선 이후 동적 블록 (매 턴 바뀌는 가드·분량·반복억제·OOC·키워드북만 배치!) ====================
@@ -1286,15 +1304,32 @@
     );
 
     const prefill = R.applyMacros((room?.prefill || prefs?.bridgePrefill || '').trim(), ctx);
-    const systemStatic = sysBlocks.filter(Boolean).join('\n\n');
+    const systemFixed = sysBlocks.filter(Boolean).join('\n\n');
+    const systemSemiStatic = semiStaticParts.filter(Boolean).join('\n\n');
+    const systemStatic = [systemFixed, systemSemiStatic].filter(Boolean).join('\n\n');
+    const bottomForce = cutoffTailParts.join('\n\n');
+    const sessionId = room?.id ? `dc_${String(room.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}` : '';
 
     return {
+      systemFixed,
+      systemSemiStatic,
       systemStatic,
       systemDynamic: '',
       systemTop: systemStatic,
-      bottomForce: cutoffTailParts.join('\n\n'),
+      bottomForce,
       prefill,
       messages: sliced,
+      sliceStart,
+      sessionId,
+      zoneStats: {
+        fixedTokens: estimateTextTokens(systemFixed),
+        semiStaticTokens: estimateTextTokens(systemSemiStatic),
+        historyTokens: estimateTextTokens(sliced.slice(0, -1).map((m) => m.content || '').join('\n')),
+        dynamicTailTokens: estimateTextTokens(`${sliced[sliced.length - 1]?.content || ''}\n${bottomForce}`),
+        sliceStart,
+        keptMessages: sliced.length,
+        totalHistoryMessages: history.length,
+      },
       activeKeywordsCount: activeStoryKeywords.length + mergedLore.length,
       shortcutHit,
     };
@@ -1302,6 +1337,89 @@
 
   // ==================== 4-0. 토큰 사용량 · 공식 단가 · 실제 캐싱 반영 예상 금액 계산기 ====================
   const DEFAULT_USD_TO_KRW = 1450;
+
+  function minCacheTokensForModel(modelId = '') {
+    const m = String(modelId || '').toLowerCase();
+    if (/claude-opus-4[-.]?[56]|claude-haiku-4[-.]?5/.test(m)) return 4096;
+    if (/claude-opus-4[-.]?7/.test(m)) return 2048;
+    if (/claude|anthropic|qwen/.test(m)) return 1024;
+    if (/gemini/.test(m)) return 1024;
+    return 1024;
+  }
+
+  function buildExplicitSystemCacheBlocks(payload, cacheCtrl, minCacheTok = 1024) {
+    const fixed = String(payload?.systemFixed ?? payload?.systemStatic ?? payload?.systemTop ?? '').trim();
+    const semi = String(payload?.systemSemiStatic || '').trim();
+    if (!fixed && !semi) return { blocks: [], prefixTok: 0, bpUsed: 0 };
+
+    const fixedTok = fixed ? estimateTextTokens(fixed) : 0;
+    const semiTok = semi ? estimateTextTokens(semi) : 0;
+
+    if (fixed && semi) {
+      if (fixedTok >= minCacheTok) {
+        const blocks = [{ type: 'text', text: fixed, cache_control: cacheCtrl }];
+        let bpUsed = 1;
+        if (semiTok >= 240) {
+          blocks.push({ type: 'text', text: semi, cache_control: cacheCtrl });
+          bpUsed = 2;
+        } else {
+          blocks.push({ type: 'text', text: semi });
+        }
+        return { blocks, prefixTok: fixedTok + semiTok, bpUsed };
+      }
+      const merged = `${fixed}\n\n${semi}`;
+      const mergedTok = fixedTok + semiTok;
+      if (mergedTok >= minCacheTok) {
+        return {
+          blocks: [{ type: 'text', text: merged, cache_control: cacheCtrl }],
+          prefixTok: mergedTok,
+          bpUsed: 1,
+        };
+      }
+      return { blocks: [{ type: 'text', text: merged }], prefixTok: mergedTok, bpUsed: 0 };
+    }
+
+    const single = fixed || semi;
+    const singleTok = fixedTok || semiTok;
+    if (singleTok >= minCacheTok) {
+      return {
+        blocks: [{ type: 'text', text: single, cache_control: cacheCtrl }],
+        prefixTok: singleTok,
+        bpUsed: 1,
+      };
+    }
+    return { blocks: [{ type: 'text', text: single }], prefixTok: singleTok, bpUsed: 0 };
+  }
+
+  // 매 턴 이동하며 1.25x 캐시 쓰기 과금을 유발하던 rollingIdx를 폐기하고,
+  // 청크 윈도우 기준 고정 2턴(4메시지) 마일스톤에만 브레이크포인트를 찍어 연속 0.1x 캐시 적중을 보장한다.
+  function pickStableHistoryCacheBreakpoints(turns, { prefixTok = 0, minCacheTok = 1024, maxBp = 2 } = {}) {
+    if (!Array.isArray(turns) || turns.length < 3 || maxBp <= 0) return [];
+    const maxCandidateIdx = turns.length - 2; // 마지막 user 턴은 동적 꼬리가 붙으므로 항상 제외
+    const candidates = [];
+    let runningTok = prefixTok;
+    let lastBpTok = prefixTok;
+
+    for (let i = 0; i <= maxCandidateIdx; i++) {
+      const tok = estimateTextTokens(turns[i]?.content || '');
+      runningTok += tok;
+      const isMilestoneAssistant = turns[i]?.role === 'assistant' && (i + 1) % 4 === 0;
+      if (isMilestoneAssistant && runningTok >= minCacheTok && runningTok - lastBpTok >= 280) {
+        candidates.push({ idx: i, tokAt: runningTok });
+        lastBpTok = runningTok;
+      }
+    }
+
+    // 대화가 아직 2턴 미만(i=1만 존재)이고 긴 프롤로그/첫 답변이 충분히 큰 경우(>=600 tok)에만 첫 턴 마일스톤 허용
+    if (!candidates.length && maxCandidateIdx >= 1 && turns[1]?.role === 'assistant') {
+      const t01 = estimateTextTokens(`${turns[0]?.content || ''}\n${turns[1]?.content || ''}`);
+      if (prefixTok + t01 >= minCacheTok && t01 >= 600) {
+        candidates.push({ idx: 1, tokAt: prefixTok + t01 });
+      }
+    }
+
+    return candidates.slice(-maxBp).map((c) => c.idx);
+  }
 
   function estimateTextTokens(text) {
     const s = String(text || '');
@@ -1321,14 +1439,17 @@
   function lookupModelPricingPerM(spec) {
     const prov = String(spec?.provKey || spec?.kind || '').toLowerCase();
     const m = String(spec?.model || '').toLowerCase();
+    if (!m) {
+      return { inPerM: 0, outPerM: 0, cacheReadRatio: 0.5, cacheWriteMul: 1, isFree: false, priceKnown: false };
+    }
     if (prov === 'colab' || prov === 'groq' || m.endsWith(':free') || /_web$|^manual_copy$/i.test(prov)) {
-      return { inPerM: 0, outPerM: 0, cacheReadRatio: 0, cacheWriteMul: 1, isFree: true };
+      return { inPerM: 0, outPerM: 0, cacheReadRatio: 0, cacheWriteMul: 1, isFree: true, priceKnown: true };
     }
 
     // OpenRouter 실시간 공식 단가 캐시 우선 참조
     const orMap = loadCachedOpenRouterPricingMap();
     const orHit = orMap.get(m);
-    if (orHit && (orHit.inPerM > 0 || orHit.outPerM > 0)) {
+    if (orHit && (orHit.inPerM >= 0 && orHit.outPerM >= 0) && (orHit.inPerM > 0 || orHit.outPerM > 0 || m.endsWith(':free'))) {
       const defaultRatio = /claude|deepseek/.test(m) ? 0.1 : /gemini/.test(m) ? 0.25 : 0.5;
       const cacheReadRatio =
         orHit.cacheReadPerM !== null && orHit.inPerM > 0 ? orHit.cacheReadPerM / orHit.inPerM : defaultRatio;
@@ -1344,6 +1465,7 @@
         cacheReadRatio,
         cacheWriteMul,
         isFree: orHit.inPerM === 0 && orHit.outPerM === 0,
+        priceKnown: true,
       };
     }
 
@@ -1353,34 +1475,37 @@
       cacheReadRatio: family === 'claude' || family === 'deepseek' ? 0.1 : family === 'gemini' ? 0.25 : 0.5,
       cacheWriteMul: family === 'claude' ? 1.25 : 1.0,
       isFree: false,
+      priceKnown: true,
     });
 
-    // Gemini 4 & 3.x
+    // Gemini 4 & 3.x & 2.5
     if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini');
     if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini');
     if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini');
     if (/gemini-3\.[678]-flash/.test(m)) return mkPrice(0.75, 3.75, 'gemini');
-    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
-    if (/gemini-3\.1-pro/.test(m)) return mkPrice(2.0, 12.0, 'gemini');
+    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite|gemini-2\.5-flash-lite/.test(m)) return mkPrice(0.1, 0.4, 'gemini');
+    if (/gemini-2\.5-flash/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
+    if (/gemini-3\.1-pro|gemini-2\.5-pro/.test(m)) return mkPrice(2.0, 12.0, 'gemini');
     // Claude 5.x & 4.x
     if (/claude-fable-5/.test(m)) return mkPrice(8.0, 40.0, 'claude');
     if (/claude-opus-5/.test(m)) return mkPrice(4.0, 20.0, 'claude');
     if (/claude-sonnet-5/.test(m)) return mkPrice(2.0, 10.0, 'claude');
     if (/claude-haiku-5/.test(m)) return mkPrice(0.1, 0.5, 'claude');
-    if (/claude-opus-4-[56]|claude-opus-4\.[56]/.test(m)) return mkPrice(5.0, 25.0, 'claude');
+    if (/claude-opus-4-[567]|claude-opus-4\.[567]/.test(m)) return mkPrice(5.0, 25.0, 'claude');
     if (/claude-haiku-4-[56]|claude-haiku-4\.[56]|claude-3[-.]5-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
     if (/claude-opus/.test(m)) return mkPrice(15.0, 75.0, 'claude');
     if (/claude-sonnet/.test(m)) return mkPrice(3.0, 15.0, 'claude');
     if (/claude-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
-    // OpenAI GPT-6 & 5 & 4
+    // OpenAI GPT-6 & 5 & 4 & o-series
     if (/gpt-6\.3-astra/.test(m)) return mkPrice(8.0, 40.0, 'openai');
     if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return mkPrice(2.0, 10.0, 'openai');
     if (/gpt-6\.1-terra/.test(m)) return mkPrice(1.0, 5.0, 'openai');
     if (/gpt-6-luna/.test(m)) return mkPrice(0.1, 0.5, 'openai');
-    if (/gpt-5-mini/.test(m)) return mkPrice(0.25, 2.0, 'openai');
+    if (/gpt-5-nano|gpt-4\.1-nano/.test(m)) return mkPrice(0.1, 0.4, 'openai');
+    if (/gpt-5-mini|o4-mini|o3-mini/.test(m)) return mkPrice(0.25, 2.0, 'openai');
     if (/gpt-5/.test(m)) return mkPrice(1.25, 10.0, 'openai');
-    if (/gpt-4\.1-mini/.test(m)) return mkPrice(0.4, 1.6, 'openai');
-    if (/gpt-4\.1/.test(m)) return mkPrice(2.0, 8.0, 'openai');
+    if (/gpt-4\.1-mini|gpt-4o-mini/.test(m)) return mkPrice(0.4, 1.6, 'openai');
+    if (/gpt-4\.1|gpt-4o/.test(m)) return mkPrice(2.0, 8.0, 'openai');
     // DeepSeek V4 & V3/R1
     if (/deepseek-v4-pro/.test(m)) return mkPrice(0.66, 1.98, 'deepseek');
     if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return mkPrice(0.15, 0.6, 'deepseek');
@@ -1389,10 +1514,13 @@
     if (/gemini.*pro/.test(m)) return mkPrice(1.25, 10.0, 'gemini');
     if (/gemini/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
     if (/qwen-max/.test(m)) return mkPrice(1.6, 6.4, 'qwen');
-    if (/qwen-turbo/.test(m)) return mkPrice(0.05, 0.2, 'qwen');
+    if (/qwen-turbo|qwen.*flash/.test(m)) return mkPrice(0.05, 0.2, 'qwen');
     if (/qwen/.test(m)) return mkPrice(0.4, 1.2, 'qwen');
-    if (/grok-4/.test(m)) return mkPrice(3.0, 15.0, 'grok');
-    return { inPerM: 0, outPerM: 0, cacheReadRatio: 0.5, cacheWriteMul: 1.0, isFree: !spec?.apiKey };
+    if (/grok-4-fast|grok-3-mini/.test(m)) return mkPrice(0.3, 0.5, 'grok');
+    if (/grok-4|grok-3/.test(m)) return mkPrice(3.0, 15.0, 'grok');
+    if (/llama-3|llama-4|mistral|ministral/.test(m)) return mkPrice(0.2, 0.6, 'other');
+    // 단가를 확인할 수 없는 유료/커스텀 모델은 절대 0원(무료)으로 위장하지 않는다!
+    return { inPerM: 0, outPerM: 0, cacheReadRatio: 0.5, cacheWriteMul: 1.0, isFree: false, priceKnown: false };
   }
 
   // 현재 설정(목표 분량 + 추론 ON/OFF + 프롬프트 캐싱)과 100% 일치하는 정직한 1턴 예상 금액 계산기
@@ -1407,9 +1535,24 @@
     }
     const pricing = lookupModelPricingPerM(spec);
     const rate = Number(prefs?.usdToKrw) > 500 ? Number(prefs.usdToKrw) : DEFAULT_USD_TO_KRW;
+    if (pricing.priceKnown === false && !pricing.isFree) {
+      return {
+        isFree: false,
+        costUnknown: true,
+        minKrw: null,
+        maxKrw: null,
+        firstTurnKrw: null,
+        noCacheKrw: null,
+        cacheDiscountPct: 0,
+        badge: '단가 미확인',
+        shortBadge: '단가 미확인',
+        detail: '공식 단가 정보가 등록되지 않은 모델입니다. 실제 과금은 제공자 대시보드 또는 응답 usage.cost를 확인하세요.',
+      };
+    }
     if (pricing.isFree || (pricing.inPerM === 0 && pricing.outPerM === 0)) {
       return {
         isFree: true,
+        costUnknown: false,
         minKrw: 0,
         maxKrw: 0,
         firstTurnKrw: 0,
@@ -1508,28 +1651,49 @@
     taskKind = 'chat',
   }) {
     const pricing = lookupModelPricingPerM(spec);
-    const hasExact = rawInTok > 0 || rawOutTok > 0 || cachedReadTok > 0 || cacheWriteTok > 0;
+    const hasExactTokens = rawInTok > 0 || rawOutTok > 0 || cachedReadTok > 0 || cacheWriteTok > 0;
+    const hasExactCost = rawCostUsd !== null && Number.isFinite(Number(rawCostUsd)) && Number(rawCostUsd) >= 0;
     const promptCorpus = [
       payload?.systemTop || '',
       payload?.bottomForce || '',
       ...(payload?.messages || []).map((x) => x.content || ''),
     ].join('\n');
-    const totalIn = hasExact
-      ? Math.max(0, rawInTok) + Math.max(0, cachedReadTok) + Math.max(0, cacheWriteTok)
+    const safeCachedRead = Math.max(0, Number(cachedReadTok) || 0);
+    const safeCacheWrite = Math.max(0, Number(cacheWriteTok) || 0);
+    const safeUncachedIn = Math.max(0, Number(rawInTok) || 0);
+    const totalIn = hasExactTokens
+      ? safeUncachedIn + safeCachedRead + safeCacheWrite
       : estimateTextTokens(promptCorpus);
-    const outputTokens = rawOutTok > 0 ? rawOutTok : estimateTextTokens(outputText || '');
+    const outputTokens = rawOutTok > 0 ? Math.max(0, Number(rawOutTok)) : estimateTextTokens(outputText || '');
+    // 주의: Gemini(candidates+thoughts), OpenAI/OpenRouter(completion_tokens), Claude(output_tokens) 모두 outputTokens 안에 이미 추론 토큰이 포함되어 있으므로 절대 중복 합산하지 않는다!
     const resolvedThoughtTok =
-      thoughtTok > 0 ? thoughtTok : thoughtChars > 0 ? estimateTextTokens('a'.repeat(thoughtChars)) : 0;
-    const uncachedIn = hasExact ? Math.max(0, rawInTok) : totalIn;
+      thoughtTok > 0
+        ? Math.min(outputTokens, Math.max(0, Number(thoughtTok)))
+        : thoughtChars > 0
+        ? Math.min(outputTokens, estimateTextTokens('a'.repeat(thoughtChars)))
+        : 0;
+    const uncachedIn = hasExactTokens ? safeUncachedIn : totalIn;
     const effDiscount = cacheDiscountRatio !== null ? cacheDiscountRatio : pricing.cacheReadRatio ?? 0.1;
     const effWriteMul = cacheWriteMultiplier !== null ? cacheWriteMultiplier : pricing.cacheWriteMul ?? 1.25;
 
+    const costUnknown = !pricing.isFree && pricing.priceKnown === false && !hasExactCost;
+    const inCostUsd =
+      pricing.isFree || costUnknown ? 0 : (uncachedIn / 1e6) * pricing.inPerM;
+    const cacheWriteCostUsd =
+      pricing.isFree || costUnknown ? 0 : ((safeCacheWrite * effWriteMul) / 1e6) * pricing.inPerM;
+    const cacheReadCostUsd =
+      pricing.isFree || costUnknown ? 0 : ((safeCachedRead * effDiscount) / 1e6) * pricing.inPerM;
+    const outCostUsd =
+      pricing.isFree || costUnknown ? 0 : (outputTokens / 1e6) * pricing.outPerM;
+
+    const computedUsd = inCostUsd + cacheWriteCostUsd + cacheReadCostUsd + outCostUsd;
     const costUsd = pricing.isFree
       ? 0
-      : rawCostUsd !== null && Number.isFinite(Number(rawCostUsd)) && Number(rawCostUsd) >= 0
+      : hasExactCost
       ? Number(rawCostUsd)
-      : ((uncachedIn + cacheWriteTok * effWriteMul + cachedReadTok * effDiscount) / 1e6) * pricing.inPerM +
-        (outputTokens / 1e6) * pricing.outPerM;
+      : costUnknown
+      ? null
+      : computedUsd;
     const rate = Number(usdToKrw) > 500 ? Number(usdToKrw) : DEFAULT_USD_TO_KRW;
     const visibleChars = R?.countVisibleProseChars
       ? R.countVisibleProseChars(outputText || '')
@@ -1537,10 +1701,13 @@
       ? R.splitVisibleAndComments(outputText || '').visible.length
       : String(outputText || '').length;
 
-    const uncachedFullUsd = pricing.isFree
-      ? 0
-      : (totalIn / 1e6) * pricing.inPerM + (outputTokens / 1e6) * pricing.outPerM;
-    const cacheSavedUsd = Math.max(0, uncachedFullUsd - costUsd);
+    const uncachedFullUsd =
+      pricing.isFree || costUnknown
+        ? 0
+        : (totalIn / 1e6) * pricing.inPerM + (outputTokens / 1e6) * pricing.outPerM;
+    const cacheSavedUsd =
+      costUnknown || costUsd === null ? 0 : Math.max(0, uncachedFullUsd - costUsd);
+    const cacheHitRate = totalIn > 0 ? Math.min(1, safeCachedRead / totalIn) : 0;
 
     return {
       taskKind,
@@ -1548,18 +1715,26 @@
       modelLabel: spec?.providerName || spec?.model || 'AI',
       inputTokens: totalIn,
       uncachedInputTokens: uncachedIn,
-      cachedTokens: Math.max(0, cachedReadTok),
-      cacheWriteTokens: Math.max(0, cacheWriteTok),
+      cachedTokens: safeCachedRead,
+      cacheWriteTokens: safeCacheWrite,
+      cacheHitRate,
       outputTokens,
+      visibleOutputTokens: Math.max(0, outputTokens - resolvedThoughtTok),
       thoughtTokens: resolvedThoughtTok,
       totalTokens: totalIn + outputTokens,
       visibleChars,
+      inCostUsd,
+      cacheWriteCostUsd,
+      cacheReadCostUsd,
+      outCostUsd,
       costUsd,
-      costKrw: costUsd * rate,
+      costKrw: costUsd === null ? null : costUsd * rate,
       cacheSavedUsd,
       cacheSavedKrw: cacheSavedUsd * rate,
-      isFree: pricing.isFree || costUsd === 0,
-      estimated: !hasExact,
+      costUnknown,
+      exactCost: hasExactCost,
+      isFree: Boolean(pricing.isFree) && !costUnknown,
+      estimated: !hasExactTokens,
     };
   }
 
@@ -1659,15 +1834,20 @@
 
       const buildClaudePayload = (usePromptCache, use1h, withPrefill) => {
         const msgs = turns.map((m) => ({ role: m.role, content: m.content }));
+        const minTok = minCacheTokensForModel(spec.model);
+        let sysField = payload.systemTop;
+
         if (usePromptCache) {
           const cacheCtrl = makeCacheCtrl(use1h);
-          const rollingIdx = msgs.length - 2;
-          let milestoneIdx = -1;
-          if (rollingIdx >= 8) {
-            milestoneIdx = Math.floor((rollingIdx - 2) / 8) * 8 + 1;
-            if (milestoneIdx >= rollingIdx) milestoneIdx = -1;
-          }
-          for (const bpIdx of [milestoneIdx, rollingIdx]) {
+          const sysRes = buildExplicitSystemCacheBlocks(payload, cacheCtrl, minTok);
+          if (sysRes.blocks.length) sysField = sysRes.blocks;
+          const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
+          const bpIndices = pickStableHistoryCacheBreakpoints(msgs, {
+            prefixTok: sysRes.prefixTok,
+            minCacheTok: minTok,
+            maxBp: Math.min(2, maxHistBp),
+          });
+          for (const bpIdx of bpIndices) {
             if (bpIdx >= 0 && typeof msgs[bpIdx]?.content === 'string') {
               msgs[bpIdx] = {
                 role: msgs[bpIdx].role,
@@ -1683,11 +1863,6 @@
         }
         if (withPrefill && payload.prefill) msgs.push({ role: 'assistant', content: payload.prefill });
 
-        const staticSys = payload.systemStatic || payload.systemTop || '';
-        const sysField =
-          usePromptCache && staticSys
-            ? [{ type: 'text', text: staticSys, cache_control: makeCacheCtrl(use1h) }]
-            : payload.systemTop;
         return { sysField, msgs };
       };
 
@@ -2062,10 +2237,13 @@
 
     const useOaPrefill = Boolean(payload.prefill && !activeReasoning && !isOpenRouter);
 
-    // 핵심 수정: OpenRouter에서 Anthropic/Gemini 호출 시 명시적 3단 cache_control 브레이크포인트 주입 + bottomForce를 마지막 user 메시지에 결합하여 system 캐시 오염 원천 차단!
+    // 핵심 수정:
+    // - Anthropic / Qwen 계열은 명시적 3단계(Zone 1 고정 / Zone 2A 준고정 장기기억 / Zone 2B 2턴 마일스톤 히스토리) cache_control 브레이크포인트를 주입해 장기기억 갱신 시에도 고정 프롬프트 캐시 무효화를 원천 차단!
+    // - Gemini / OpenAI / DeepSeek 계열은 1.25x 쓰기 할증 없이 무료 자동 프리픽스 캐싱(Implicit Caching)이 작동하므로 Zone 1 → Zone 2A → Zone 2B 순서만 유지하고 session_id 스티키 라우팅으로 동일 노드에 고정!
     let useOrExplicitCache = Boolean(
-      isOpenRouter && !isProbe && /(?:^|\/)(?:anthropic|claude|google|gemini)/i.test(modelStr)
+      isOpenRouter && !isProbe && /(?:^|\/)(?:anthropic|claude|qwen)/i.test(modelStr)
     );
+    let useOrSessionId = Boolean(isOpenRouter && !isProbe && payload?.sessionId);
     let useOrProviderPrivacy = Boolean(isOpenRouter && prefs?.openrouterZdr !== false);
     let useOrReasoningParam = Boolean(isOpenRouter && !isProbe && (isHybridReasoningCapable || isStrictReasoner));
 
@@ -2073,24 +2251,30 @@
       const staticSys = payload.systemStatic || payload.systemTop || '';
       if (useOrExplicitCache) {
         const outMsgs = [];
-        if (staticSys) {
+        const minTok = minCacheTokensForModel(modelStr);
+        const cacheCtrl =
+          /claude/i.test(modelStr) && prefs?.claudeCacheTtl === '1h'
+            ? { type: 'ephemeral', ttl: '1h' }
+            : { type: 'ephemeral' };
+        const sysRes = buildExplicitSystemCacheBlocks(payload, cacheCtrl, minTok);
+        if (sysRes.blocks.length) {
           outMsgs.push({
             role: 'system',
-            content: [{ type: 'text', text: staticSys, cache_control: { type: 'ephemeral' } }],
+            content: sysRes.blocks,
           });
         }
         const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
-        const rollingIdx = turnCopies.length - 2;
-        let milestoneIdx = -1;
-        if (rollingIdx >= 10) {
-          milestoneIdx = Math.floor((rollingIdx - 2) / 10) * 10 + 1;
-          if (milestoneIdx >= rollingIdx) milestoneIdx = -1;
-        }
-        for (const bpIdx of [milestoneIdx, rollingIdx]) {
+        const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
+        const bpIndices = pickStableHistoryCacheBreakpoints(turnCopies, {
+          prefixTok: sysRes.prefixTok,
+          minCacheTok: minTok,
+          maxBp: Math.min(2, maxHistBp),
+        });
+        for (const bpIdx of bpIndices) {
           if (bpIdx >= 0 && typeof turnCopies[bpIdx]?.content === 'string') {
             turnCopies[bpIdx] = {
               role: turnCopies[bpIdx].role,
-              content: [{ type: 'text', text: turnCopies[bpIdx].content, cache_control: { type: 'ephemeral' } }],
+              content: [{ type: 'text', text: turnCopies[bpIdx].content, cache_control: cacheCtrl }],
             };
           }
         }
@@ -2106,21 +2290,16 @@
         return outMsgs;
       }
 
-      // OpenRouter 비-캐시블록 모델 및 일반 OpenAI/DeepSeek 호환:
-      // OpenRouter에서 Claude 계열 폴백 시에도 system이 오염되지 않도록 OpenRouter는 bottomForce를 마지막 user 메시지에 결합
-      if (isOpenRouter) {
-        const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
-        if (payload.bottomForce) {
-          const last = turnCopies[turnCopies.length - 1];
-          if (last && last.role === 'user') last.content += `\n\n${payload.bottomForce}`;
-          else turnCopies.push({ role: 'user', content: payload.bottomForce });
-        }
-        return [{ role: 'system', content: staticSys }, ...turnCopies];
+      // OpenRouter 자동 캐싱 모델(Gemini/OpenAI/DeepSeek) 및 모든 OpenAI 호환 엔드포인트:
+      // 동적 꼬리(bottomForce)를 마지막 user 메시지에 결합해 Zone 1 + Zone 2A + Zone 2B 프리픽스 캐시를 100% 보존!
+      const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
+      if (payload.bottomForce) {
+        const last = turnCopies[turnCopies.length - 1];
+        if (last && last.role === 'user') last.content += `\n\n${payload.bottomForce}`;
+        else turnCopies.push({ role: 'user', content: payload.bottomForce });
       }
-
-      const plain = [{ role: 'system', content: payload.systemTop }, ...turns];
-      if (payload.bottomForce) plain.push({ role: 'system', content: payload.bottomForce });
-      if (useOaPrefill) plain.push({ role: 'assistant', content: payload.prefill });
+      const plain = staticSys ? [{ role: 'system', content: staticSys }, ...turnCopies] : [...turnCopies];
+      if (!isOpenRouter && useOaPrefill) plain.push({ role: 'assistant', content: payload.prefill });
       return plain;
     };
 
@@ -2172,6 +2351,9 @@
         body.stream_options = { include_usage: true };
       }
       if (isOpenRouter) {
+        if (useOrSessionId && payload?.sessionId) {
+          body.session_id = payload.sessionId;
+        }
         if (useOrProviderPrivacy) {
           body.provider = { data_collection: 'deny', allow_fallbacks: true };
         }
@@ -2288,14 +2470,19 @@
         }
       }
 
+      const safeOaCached = Math.min(Math.max(0, oaCachedTok), oaInTok > 0 ? oaInTok : oaCachedTok);
+      const safeOaWrite = Math.min(
+        Math.max(0, oaCacheWriteTok),
+        oaInTok > 0 ? Math.max(0, oaInTok - safeOaCached) : oaCacheWriteTok
+      );
       const discountRatio = /claude|deepseek/i.test(modelStr) ? 0.1 : /gemini/i.test(modelStr) ? 0.25 : 0.5;
       streamLlmCall.lastUsage = computeCallUsageSummary({
         spec,
         payload,
         outputText: finalOut,
-        rawInTok: Math.max(0, oaInTok - oaCachedTok - oaCacheWriteTok),
-        cachedReadTok: oaCachedTok,
-        cacheWriteTok: oaCacheWriteTok,
+        rawInTok: Math.max(0, oaInTok - safeOaCached - safeOaWrite),
+        cachedReadTok: safeOaCached,
+        cacheWriteTok: safeOaWrite,
         cacheDiscountRatio: discountRatio,
         rawOutTok: oaOutTok,
         thoughtTok: oaReasoningTok,
@@ -2311,6 +2498,10 @@
       try {
         return await runOpenAiCompat();
       } catch (e) {
+        if (useOrSessionId && e.status === 400 && /session_id|unknown/i.test(e.message)) {
+          useOrSessionId = false;
+          continue;
+        }
         if (
           useOrProviderPrivacy &&
           (e.status === 404 || e.status === 400) &&
@@ -2389,6 +2580,9 @@
     assemblePromptPayload,
     streamLlmCall,
     estimateTextTokens,
+    minCacheTokensForModel,
+    buildExplicitSystemCacheBlocks,
+    pickStableHistoryCacheBreakpoints,
     lookupModelPricingPerM,
     estimateModelOneTurnCost,
     computeCallUsageSummary,

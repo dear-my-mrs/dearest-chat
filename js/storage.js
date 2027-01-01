@@ -448,31 +448,24 @@
     const rawVis = String(story?.visibility || '').trim().toLowerCase();
     const rawScope = String(story?.visibilityScope || '').trim().toLowerCase();
     const myBare = normalizeUserId(loadGDriveSession()?.userId || '');
+    const rawOwner = String(story?.ownerId || '').trim();
+    const ownerBare =
+      rawOwner && rawOwner !== 'local'
+        ? normalizeUserId(rawOwner.replace(/^gd:/i, ''))
+        : myBare;
     const allKnownOthers = (loadGDriveConfig().knownMembers || [])
       .map((m) => normalizeUserId(m?.userId || ''))
-      .filter((u) => u && u !== myBare);
-    const cleanAllow = Array.isArray(story?.allowedUsers)
-      ? Array.from(
-          new Set(
-            story.allowedUsers
-              .map((u) => normalizeAllowedTargetToken(u))
-              .filter((u) => u && u !== myBare)
-          )
-        )
-      : [];
+      .filter((u) => u && u !== ownerBare);
+    const cleanAllow = Array.from(
+      new Set(
+        (Array.isArray(story?.allowedUsers) ? story.allowedUsers : [])
+          .map((u) => normalizeAllowedTargetToken(u))
+          .filter((u) => u && u !== ownerBare)
+      )
+    );
 
-    if (rawScope === 'private' || rawVis === 'private') {
+    if (rawScope === 'private') {
       return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
-    }
-
-    if (rawScope === 'public' || rawVis === 'public' || rawVis === 'all' || (rawVis === '' && story?.isShared === true)) {
-      const snapshot = allKnownOthers.length ? allKnownOthers : cleanAllow;
-      return {
-        visibility: snapshot.length ? 'custom' : 'all',
-        visibilityScope: 'public',
-        allowedUsers: snapshot,
-        isShared: true,
-      };
     }
 
     if (rawScope === 'partial') {
@@ -484,16 +477,53 @@
       };
     }
 
+    if (rawScope === 'public') {
+      return {
+        visibility: 'all',
+        visibilityScope: 'public',
+        allowedUsers: allKnownOthers.length ? allKnownOthers : cleanAllow,
+        isShared: true,
+      };
+    }
+
+    if (rawVis === 'private') {
+      return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
+    }
+
+    if (rawVis === 'public' || rawVis === 'all') {
+      return {
+        visibility: 'all',
+        visibilityScope: 'public',
+        allowedUsers: allKnownOthers.length ? allKnownOthers : cleanAllow,
+        isShared: true,
+      };
+    }
+
     if (rawVis === 'custom') {
       if (!cleanAllow.length) {
         return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
       }
-      const coversAllKnown =
-        allKnownOthers.length > 0 && allKnownOthers.every((u) => cleanAllow.includes(u));
       return {
         visibility: 'custom',
-        visibilityScope: coversAllKnown ? 'public' : 'partial',
+        visibilityScope: 'partial',
         allowedUsers: cleanAllow,
+        isShared: true,
+      };
+    }
+
+    if (rawVis === '' && story?.isShared === true) {
+      if (cleanAllow.length > 0) {
+        return {
+          visibility: 'custom',
+          visibilityScope: 'partial',
+          allowedUsers: cleanAllow,
+          isShared: true,
+        };
+      }
+      return {
+        visibility: 'all',
+        visibilityScope: 'public',
+        allowedUsers: allKnownOthers,
         isShared: true,
       };
     }
@@ -508,9 +538,11 @@
     if (owner === uidNow) return true;
     const bareMe = normalizeUserId(uidNow.replace(/^gd:/i, ''));
     const v = normalizeStoryVisibilityRecord(story);
-    if (v.visibility === 'private' && v.visibilityScope !== 'public') return false;
-    if (v.visibilityScope === 'public' && !v.allowedUsers.length) return true;
-    if (v.visibility === 'custom' || v.allowedUsers.length) {
+    if (!v.isShared || v.visibility === 'private') return false;
+    if (v.visibilityScope === 'public') {
+      return true;
+    }
+    if (v.visibilityScope === 'partial' || v.visibility === 'custom' || v.allowedUsers.length) {
       return v.allowedUsers.includes(bareMe);
     }
     return false;
@@ -537,12 +569,17 @@
       ? saved
       : {
           totalInputTokens: 0,
+          totalUncachedInputTokens: 0,
           totalCachedTokens: 0,
+          totalCacheWriteTokens: 0,
           totalOutputTokens: 0,
           totalThoughtTokens: 0,
           totalUsd: 0,
+          totalCacheSavedUsd: 0,
           totalCalls: 0,
+          unknownCostCalls: 0,
           byModel: {},
+          byTask: {},
           history: [],
         };
   }
@@ -553,28 +590,40 @@
     const inTok = Math.max(0, Number(entry?.inputTokens) || 0);
     const cachedTok = Math.max(0, Number(entry?.cachedTokens) || 0);
     const cacheWriteTok = Math.max(0, Number(entry?.cacheWriteTokens) || 0);
+    const uncachedInTok =
+      entry?.uncachedInputTokens !== undefined
+        ? Math.max(0, Number(entry.uncachedInputTokens) || 0)
+        : Math.max(0, inTok - cachedTok - cacheWriteTok);
     const outTok = Math.max(0, Number(entry?.outputTokens) || 0);
     const thoughtTok = Math.max(0, Number(entry?.thoughtTokens) || 0);
     const visChars = Math.max(0, Number(entry?.visibleChars) || 0);
-    const usd = Math.max(0, Number(entry?.costUsd) || 0);
-    const savedUsd = Math.max(0, Number(entry?.cacheSavedUsd) || 0);
+    const costUnknown = Boolean(entry?.costUnknown);
+    const usd = costUnknown ? 0 : Math.max(0, Number(entry?.costUsd) || 0);
+    const savedUsd = costUnknown ? 0 : Math.max(0, Number(entry?.cacheSavedUsd) || 0);
     const modelKey = String(entry?.modelKey || entry?.modelLabel || 'unknown');
     const modelLabel = String(entry?.modelLabel || modelKey);
     const taskKind = String(entry?.taskKind || 'chat');
 
     cur.totalInputTokens = (Number(cur.totalInputTokens) || 0) + inTok;
+    cur.totalUncachedInputTokens = (Number(cur.totalUncachedInputTokens) || 0) + uncachedInTok;
     cur.totalCachedTokens = (Number(cur.totalCachedTokens) || 0) + cachedTok;
+    cur.totalCacheWriteTokens = (Number(cur.totalCacheWriteTokens) || 0) + cacheWriteTok;
     cur.totalOutputTokens = (Number(cur.totalOutputTokens) || 0) + outTok;
     cur.totalThoughtTokens = (Number(cur.totalThoughtTokens) || 0) + thoughtTok;
     cur.totalUsd = (Number(cur.totalUsd) || 0) + usd;
     cur.totalCacheSavedUsd = (Number(cur.totalCacheSavedUsd) || 0) + savedUsd;
     cur.totalCalls = (Number(cur.totalCalls) || 0) + 1;
+    if (costUnknown) cur.unknownCostCalls = (Number(cur.unknownCostCalls) || 0) + 1;
+
     cur.byModel = cur.byModel || {};
     const mRow = cur.byModel[modelKey] || {
       label: modelLabel,
       calls: 0,
+      unknownCostCalls: 0,
       inputTokens: 0,
+      uncachedInputTokens: 0,
       cachedTokens: 0,
+      cacheWriteTokens: 0,
       outputTokens: 0,
       thoughtTokens: 0,
       costUsd: 0,
@@ -582,13 +631,37 @@
     };
     mRow.label = modelLabel;
     mRow.calls += 1;
+    if (costUnknown) mRow.unknownCostCalls = (Number(mRow.unknownCostCalls) || 0) + 1;
     mRow.inputTokens += inTok;
+    mRow.uncachedInputTokens = (Number(mRow.uncachedInputTokens) || 0) + uncachedInTok;
     mRow.cachedTokens = (Number(mRow.cachedTokens) || 0) + cachedTok;
+    mRow.cacheWriteTokens = (Number(mRow.cacheWriteTokens) || 0) + cacheWriteTok;
     mRow.outputTokens += outTok;
     mRow.thoughtTokens = (Number(mRow.thoughtTokens) || 0) + thoughtTok;
     mRow.costUsd += usd;
     mRow.cacheSavedUsd = (Number(mRow.cacheSavedUsd) || 0) + savedUsd;
     cur.byModel[modelKey] = mRow;
+
+    cur.byTask = cur.byTask || {};
+    const tRow = cur.byTask[taskKind] || {
+      calls: 0,
+      unknownCostCalls: 0,
+      inputTokens: 0,
+      cachedTokens: 0,
+      cacheWriteTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      costUsd: 0,
+    };
+    tRow.calls += 1;
+    if (costUnknown) tRow.unknownCostCalls = (Number(tRow.unknownCostCalls) || 0) + 1;
+    tRow.inputTokens += inTok;
+    tRow.cachedTokens += cachedTok;
+    tRow.cacheWriteTokens += cacheWriteTok;
+    tRow.outputTokens += outTok;
+    tRow.thoughtTokens += thoughtTok;
+    tRow.costUsd += usd;
+    cur.byTask[taskKind] = tRow;
 
     cur.history = Array.isArray(cur.history) ? cur.history : [];
     cur.history.unshift({
@@ -599,14 +672,17 @@
       modelKey,
       modelLabel,
       inputTokens: inTok,
+      uncachedInputTokens: uncachedInTok,
       cachedTokens: cachedTok,
       cacheWriteTokens: cacheWriteTok,
       outputTokens: outTok,
       thoughtTokens: thoughtTok,
       visibleChars: visChars,
-      costUsd: usd,
+      costUsd: costUnknown ? null : usd,
       cacheSavedUsd: savedUsd,
-      isFree: Boolean(entry?.isFree),
+      costUnknown,
+      exactCost: Boolean(entry?.exactCost),
+      isFree: Boolean(entry?.isFree) && !costUnknown,
       estimated: Boolean(entry?.estimated),
     });
     if (cur.history.length > 400) cur.history.length = 400;
@@ -618,12 +694,17 @@
     const key = `usageLedger:${currentUserId()}`;
     const empty = {
       totalInputTokens: 0,
+      totalUncachedInputTokens: 0,
       totalCachedTokens: 0,
+      totalCacheWriteTokens: 0,
       totalOutputTokens: 0,
       totalThoughtTokens: 0,
       totalUsd: 0,
+      totalCacheSavedUsd: 0,
       totalCalls: 0,
+      unknownCostCalls: 0,
       byModel: {},
+      byTask: {},
       history: [],
     };
     await setKv(key, empty);
@@ -1646,6 +1727,7 @@
     signInWithEmail,
     signOut,
     currentUserId,
+    canCurrentUserSeeStory,
     saveStory,
     deleteStory,
     saveRoom,

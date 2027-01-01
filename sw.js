@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v5.1.0';
+const CACHE_NAME = 'dearest-chat-v5.2.0';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
@@ -34,6 +34,7 @@ const STATIC_ASSETS = [
   './js/storage.js',
   './js/llm.js',
   './js/rp-helper.js',
+  './js/crack-painter.js',
   './js/fx-painter.js',
   './js/tutorial.js',
   './js/app.js',
@@ -186,6 +187,10 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+      .catch(() =>
+        caches
+          .match(req, { ignoreSearch: true })
+          .then((cached) => cached || caches.match('./index.html', { ignoreSearch: true }))
+      )
   );
 });

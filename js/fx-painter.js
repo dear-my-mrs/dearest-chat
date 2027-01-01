@@ -418,11 +418,18 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       rafId = requestAnimationFrame(loop);
     }
 
+    function normalizeWeatherKind(k) {
+      if (k === 'petals') return 'petal';
+      if (k === 'fireflies') return 'firefly';
+      if (k === 'leaves') return 'leaf';
+      return k || 'off';
+    }
+
     function setEffect(canvasEl, kind, latestSceneText = '') {
       canvas = canvasEl;
       if (!canvas) return;
       cancelAnimationFrame(rafId);
-      const resolved = kind === 'auto' ? detectWeatherFromText(latestSceneText) : kind;
+      const resolved = kind === 'auto' ? detectWeatherFromText(latestSceneText) : normalizeWeatherKind(kind);
       activeKind = resolved || 'off';
       ctx = canvas.getContext('2d');
       const rect = canvas.parentElement?.getBoundingClientRect() || { width: window.innerWidth, height: window.innerHeight };
@@ -456,12 +463,27 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       }
     }
 
+    function setVolume(volume = 0.35) {
+      const clamped = Math.min(1, Math.max(0.02, Number(volume) || 0.35));
+      if (gainNode && audioCtx) {
+        try {
+          gainNode.gain.setTargetAtTime(Math.min(0.85, clamped), audioCtx.currentTime, 0.04);
+        } catch (_) {
+          gainNode.gain.value = Math.min(0.85, clamped);
+        }
+      }
+      if (htmlAudio) {
+        htmlAudio.volume = clamped;
+      }
+    }
+
     function playAmbientPreset(preset, volume = 0.25, customUrl = '') {
       stopAll();
       if (!preset || preset === 'off') return;
+      const normPreset = preset === 'fireplace' ? 'fire' : preset;
       currentPreset = preset;
 
-      if (preset === 'custom' && customUrl) {
+      if (normPreset === 'custom' && customUrl) {
         if (!htmlAudio) {
           htmlAudio = new Audio();
           htmlAudio.loop = true;
@@ -487,8 +509,10 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
         out[i] = (lastOut + 0.03 * white) / 1.03;
         lastOut = out[i];
         out[i] *= 3.2;
-        if (preset === 'fire' && Math.random() < 0.0012) {
+        if (normPreset === 'fire' && Math.random() < 0.0012) {
           out[i] += (Math.random() * 2 - 1) * 0.9; // 장작 타닥거림
+        } else if (normPreset === 'cafe' && Math.random() < 0.0005) {
+          out[i] += (Math.random() * 2 - 1) * 0.35; // 잔잔한 실내 잔향
         }
       }
 
@@ -497,13 +521,17 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       src.loop = true;
 
       const filter = audioCtx.createBiquadFilter();
-      if (preset === 'rain') {
+      if (normPreset === 'rain') {
         filter.type = 'bandpass';
         filter.frequency.value = 950;
         filter.Q.value = 0.55;
-      } else if (preset === 'fire') {
+      } else if (normPreset === 'fire') {
         filter.type = 'lowpass';
         filter.frequency.value = 520;
+      } else if (normPreset === 'cafe') {
+        filter.type = 'bandpass';
+        filter.frequency.value = 460;
+        filter.Q.value = 0.7;
       } else {
         // 밤바람 / 실내 정적
         filter.type = 'lowpass';
@@ -511,7 +539,7 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       }
 
       gainNode = audioCtx.createGain();
-      gainNode.gain.value = Math.min(0.8, Math.max(0.02, volume));
+      gainNode.gain.value = Math.min(0.85, Math.max(0.02, Number(volume) || 0.25));
 
       src.connect(filter);
       filter.connect(gainNode);
@@ -520,19 +548,69 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       noiseNode = src;
     }
 
-    return { playAmbientPreset, stopAll, getCurrent: () => currentPreset };
+    return { playAmbientPreset, stopAll, setVolume, getCurrent: () => currentPreset };
   })();
 
+  const AmbientAudio = {
+    play: (preset, volume = 0.35, customUrl = '') => SoundEngine.playAmbientPreset(preset, volume, customUrl),
+    stop: () => SoundEngine.stopAll(),
+    setVolume: (volume) => SoundEngine.setVolume(volume),
+    getCurrent: () => SoundEngine.getCurrent(),
+  };
+
+  async function checkNovelAiAccountStatus(opts = {}) {
+    const token = typeof opts === 'string' ? opts : (opts?.naiKey || opts?.apiKey || opts?.token || '');
+    const proxyUrl = typeof opts === 'object' ? (opts?.proxyUrl || '') : '';
+    const st = await checkNaiStatus(token, proxyUrl);
+    return {
+      ...st,
+      anlasTotal: st.anlas,
+      tierLabel: st.tierName,
+      v5FreeHigh: st.freeHigh,
+    };
+  }
+
   // ==================== 4. 크랙 라이브러리 서재 전송 & TXT/MD/HTML/JSON/EPUB 내보내기 ====================
-  function buildCrackLibraryBookPayload(story, room, persona) {
+  async function collectVaultTurnImagesMap(room) {
+    const map = new Map();
+    const painter = global.DearestCrackPainter;
+    if (!painter?.Vault || !room?.id) return map;
+    try {
+      const recs = await painter.Vault.roomList(room.id);
+      for (const rec of recs || []) {
+        const cur = (rec.history || [])[rec.index || 0] || (rec.history || [])[(rec.history || []).length - 1];
+        if (!cur?.imageId) continue;
+        const blob = await painter.Vault.imageBlob(cur.imageId);
+        if (!blob) continue;
+        const dataUrl = await new Promise((res) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result || '');
+          fr.onerror = () => res('');
+          fr.readAsDataURL(blob);
+        });
+        if (dataUrl) {
+          const list = map.get(rec.messageKey) || [];
+          list.push(dataUrl);
+          map.set(rec.messageKey, list);
+        }
+      }
+    } catch (_) {}
+    return map;
+  }
+
+  function buildCrackLibraryBookPayload(story, room, persona, vaultImagesMap = null) {
     const title = story?.title || room?.title || '디어리스트 대화';
     const userName = persona?.name || room?.userName || '유저';
     const ctx = { userName, charName: title };
 
     const turns = (room?.turns || []).map((t, idx) => {
       const isPrologue = Boolean(t.prologue || (idx === 0 && !t.user));
-      const rep = (t.replies || [])[t.activeIdx || 0];
-      const illustUrls = (rep?.illustrations || []).map((il) => il.dataUrl || il.url).filter(Boolean);
+      const aIdx = t.activeIdx || 0;
+      const rep = (t.replies || [])[aIdx];
+      const msgKey = `dc_${t.id || `t${idx}`}_${rep?.id || `r${aIdx}`}`;
+      const vaultUrls = vaultImagesMap?.get(msgKey) || [];
+      const legacyUrls = (rep?.illustrations || []).map((il) => il.dataUrl || il.url).filter(Boolean);
+      const illustUrls = [...new Set([...vaultUrls, ...legacyUrls])];
       return {
         no: isPrologue ? 0 : idx,
         prologue: isPrologue,
@@ -604,8 +682,9 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     return true;
   }
 
-  function exportRoomLog(format, story, room, persona) {
-    const payload = buildCrackLibraryBookPayload(story, room, persona);
+  async function exportRoomLog(format, story, room, persona) {
+    const vaultMap = await collectVaultTurnImagesMap(room);
+    const payload = buildCrackLibraryBookPayload(story, room, persona, vaultMap);
     const safeTitle = String(payload.title).replace(/[\\/:*?"<>|]/g, '_').slice(0, 44) || '대화로그';
     const turnCnt = payload.turns.filter((t) => !t.prologue).length;
     const stem = `${safeTitle}_${turnCnt}턴`;
@@ -703,7 +782,8 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
 
   // 크랙 라이브러리 웹 서재(https://dear-my-mrs.github.io/crack-library/)로 원클릭 보내기
   async function sendToCrackLibrary(story, room, persona, libraryUrl = 'https://dear-my-mrs.github.io/crack-library/') {
-    const payload = buildCrackLibraryBookPayload(story, room, persona);
+    const vaultMap = await collectVaultTurnImagesMap(room);
+    const payload = buildCrackLibraryBookPayload(story, room, persona, vaultMap);
     const targetOrigin = new URL(libraryUrl).origin;
     const win = window.open(libraryUrl, 'crack_library_window');
 
@@ -773,10 +853,15 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
 
   global.DearestFxPainter = {
     checkNaiStatus,
+    checkNovelAiAccountStatus,
     buildScenePromptFromTurn,
     generateNaiIllustration,
     WeatherEngine,
     SoundEngine,
+    AmbientAudio,
+    get Painter() {
+      return global.DearestCrackPainter || null;
+    },
     buildCrackLibraryBookPayload,
     exportRoomLog,
     sendToCrackLibrary,

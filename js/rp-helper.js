@@ -755,7 +755,7 @@
     return room;
   }
 
-  // 채팅 수정 / 삭제 / 재생성 시 장기기억 정합성 자동 유지 (사용자 고정/수동 편집 기억은 100% 보존!)
+  // 채팅 수정 / 삭제 / 재생성 / 분기 시 장기기억 정합성 자동 유지 (사용자 고정/수동 편집 기억은 100% 보존!)
   function reconcileMemoryAfterTurnMutation(room, mutatedTurnIdx, mutationKind = 'edit') {
     if (!room?.rpMemory || typeof room.rpMemory !== 'object') return false;
     const mem = ensureRichMemory(room.rpMemory);
@@ -763,10 +763,10 @@
     const safeIdx = Math.max(0, Number(mutatedTurnIdx) || 0);
     const realTurnNo = Math.max(
       0,
-      (room.turns || []).slice(0, safeIdx).filter((t) => !t?.prologue).length
+      (room.turns || []).slice(0, safeIdx).filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length))).length
     );
     const prevLast = Number(mem.lastSummarizedTurn) || 0;
-    if (realTurnNo >= prevLast && mutationKind !== 'delete') return false;
+    if (realTurnNo >= prevLast && mutationKind !== 'delete' && mutationKind !== 'branch') return false;
 
     if (Array.isArray(mem.summaryCards)) {
       mem.summaryCards = mem.summaryCards.filter((c) => {
@@ -1494,60 +1494,507 @@
   }
 
   const CHEAP_AUX_CANDIDATES = [
-    ['openrouter', 'deepseek/deepseek-v4.1-flash'],
-    ['openrouter', 'anthropic/claude-haiku-5.5'],
-    ['openrouter', 'google/gemini-3.5-flash-lite'],
-    ['openrouter', 'deepseek/deepseek-v3.2'],
-    ['openrouter', 'google/gemini-3.8-flash'],
-    ['gemini', 'gemini-3.5-flash-lite'],
-    ['gemini', 'gemini-3.8-flash'],
-    ['deepseek', 'deepseek-flash'],
-    ['claude', 'claude-haiku-5-5'],
-    ['openai', 'gpt-5-mini'],
+    ['openrouter', 'google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'],
+    ['openrouter', 'google/gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite'],
+    ['openrouter', 'deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
+    ['openrouter', 'anthropic/claude-haiku-5.5', 'Claude Haiku 5.5'],
+    ['openrouter', 'deepseek/deepseek-v3.2', 'DeepSeek V3.2'],
+    ['openrouter', 'google/gemini-3.8-flash', 'Gemini 3.8 Flash'],
+    ['gemini', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'],
+    ['gemini', 'gemini-3.8-flash', 'Gemini 3.8 Flash'],
+    ['deepseek', 'deepseek-flash', 'DeepSeek Flash'],
+    ['claude', 'claude-haiku-5-5', 'Claude Haiku 5.5'],
+    ['openai', 'gpt-5-mini', 'GPT-5 mini'],
   ];
 
-  function pickAutoCheapModelSpec(prefs, secrets, roomId = '') {
+  // 자동 저비용 선택에서 허용하는 최대 단가 상한 ($1.50/1M 입력, $8.00/1M 출력 이하만 저비용 보조 모델로 인정 — 고가 모델 자동 전환 원천 금지)
+  const MAX_AUTO_CHEAP_IN_PER_M = 1.5;
+  const MAX_AUTO_CHEAP_OUT_PER_M = 8.0;
+  const activeSummaryLocks = new Map();
+
+  function hasUsableProviderKey(provKey, prefs, secrets, roomId = '') {
+    const p = String(provKey || '').toLowerCase();
+    if (p === 'colab' || p === 'colab_zero') return Boolean(L.getColabPipelineUrl?.(prefs, roomId));
+    if (p === 'manual_copy') return true;
+    if (/_web$/.test(p)) return isWebBridgeAvailable();
     const keys = secrets?.keys || {};
-    const colabUrl = L.getColabPipelineUrl?.(prefs, roomId) || '';
-    if (colabUrl) {
-      try {
-        return L.resolveModelSpec('colab:colab-flash', prefs, secrets, roomId);
-      } catch (_) {}
-    }
-    for (const [prov, mid] of CHEAP_AUX_CANDIDATES) {
-      if (String(keys[prov] || '').trim().length > 5) {
-        try {
-          return L.resolveModelSpec(`${prov}:${mid}`, prefs, secrets, roomId);
-        } catch (_) {}
-      }
-    }
-    const allReady = (L.listSelectableModels(prefs, secrets) || [])
-      .filter((m) => m.hasKey)
-      .sort((a, b) => (a.costEst?.maxKrw || 0) - (b.costEst?.maxKrw || 0));
-    if (allReady.length) {
-      try {
-        return L.resolveModelSpec(allReady[0].value, prefs, secrets, roomId);
-      } catch (_) {}
-    }
-    return L.resolveModelSpec(prefs?.activeModel || '', prefs, secrets, roomId);
+    if (String(keys[p] || '').trim().length > 5) return true;
+    const customList = Array.isArray(prefs?.customProviders) ? prefs.customProviders : [];
+    const hit = customList.find((c) => c && c.id === provKey);
+    if (hit && (String(keys[hit.id] || hit.apiKey || '').trim().length > 3 || hit.noKeyRequired)) return true;
+    return false;
   }
 
-  function listAuxChannelOptions(prefs, secrets) {
-    const colabOn = Boolean(L.getColabPipelineUrl?.(prefs));
+  function resolveSummarizerPlan(prefs = {}, secrets = {}, roomId = '', { channelOverride = '' } = {}) {
+    const picked = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim() || 'auto_cheap';
+    const selectable = L.listSelectableModels?.(prefs, secrets) || [];
+    const findSelectable = (val) => selectable.find((m) => m.value === val) || null;
+
+    if (picked === 'manual_copy') {
+      return {
+        modeKey: 'manual_copy',
+        modeLabel: '직접 복사 및 붙여넣기',
+        channel: 'manual_copy',
+        spec: null,
+        modelId: 'manual_copy',
+        modelLabel: '수동 복사 · 붙여넣기 (API 미호출)',
+        providerLabel: '수동 (사용자 직접 입력)',
+        routeLabel: '브라우저 로컬 → 사용자 웹 AI 복사/붙여넣기',
+        autoReason: '유료 API를 호출하지 않는 수동 모드가 선택되어 있습니다.',
+        callable: true,
+        isFreeMode: true,
+        isManualMode: true,
+        unavailableReason: '',
+        fallbackUsed: false,
+        fallbackReason: '',
+      };
+    }
+
+    if (picked === 'colab_zero') {
+      const colabUrl = L.getColabPipelineUrl?.(prefs, roomId) || '';
+      const ok = Boolean(colabUrl);
+      let spec = null;
+      if (ok) {
+        try {
+          spec = L.resolveModelSpec('colab:colab-flash', prefs, secrets, roomId);
+        } catch (_) {}
+      }
+      return {
+        modeKey: 'colab_zero',
+        modeLabel: 'Colab 연동',
+        channel: 'colab_zero',
+        spec,
+        modelId: 'colab-flash',
+        modelLabel: 'Colab 0원 브릿지 (colab-flash)',
+        providerLabel: 'Google Colab 브릿지',
+        routeLabel: ok ? `Colab 터널 직접 연결 (${colabUrl.replace(/^https?:\/\//, '').slice(0, 32)}…)` : 'Colab 서버 미연결',
+        autoReason: ' 사용자가 Colab 0원 브릿지 연동을 직접 지정했습니다.',
+        callable: ok,
+        isFreeMode: true,
+        isManualMode: false,
+        unavailableReason: ok ? '' : 'Google Colab 0원 서버 URL이 연결되지 않았습니다. 코랩 노트북을 실행하거나 요약 방식을 변경해 주세요.',
+        fallbackUsed: false,
+        fallbackReason: '',
+      };
+    }
+
+    if (picked === 'chatgpt_web' || picked === 'gemini_web' || picked === 'claude_web') {
+      const webNames = {
+        chatgpt_web: ['ChatGPT 웹 창', 'OpenAI ChatGPT 웹'],
+        gemini_web: ['Gemini 웹 창', 'Google Gemini 웹'],
+        claude_web: ['Claude 웹 창', 'Anthropic Claude 웹'],
+      };
+      const [mLabel, pLabel] = webNames[picked];
+      const ok = isWebBridgeAvailable();
+      return {
+        modeKey: picked,
+        modeLabel: '웹 AI 연동',
+        channel: picked,
+        spec: null,
+        modelId: picked,
+        modelLabel: mLabel,
+        providerLabel: pLabel,
+        routeLabel: ok ? '브라우저 웹 브릿지 유저스크립트 연동' : '웹 브릿지 미설치 (수동 복붙 전환 가능)',
+        autoReason: `사용자가 ${mLabel} 무료 연동을 직접 지정했습니다.`,
+        callable: ok,
+        isFreeMode: true,
+        isManualMode: false,
+        unavailableReason: ok
+          ? ''
+          : '웹 창 브릿지 스크립트가 감지되지 않았습니다. 스크립트를 활성화하거나 [직접 복사 및 붙여넣기]를 사용해 주세요 (유료 API는 절대 자동 호출되지 않습니다).',
+        fallbackUsed: false,
+        fallbackReason: '',
+      };
+    }
+
+    if (picked === 'same') {
+      const activeVal = String(prefs?.activeModel || '').trim();
+      let spec = null;
+      try {
+        spec = L.resolveModelSpec(activeVal, prefs, secrets, roomId);
+      } catch (_) {}
+      const sel = findSelectable(activeVal);
+      const ok = Boolean(spec && hasUsableProviderKey(spec.provKey, prefs, secrets, roomId));
+      const pricing = spec ? L.lookupModelPricingPerM(spec) : null;
+      return {
+        modeKey: 'same',
+        modeLabel: '현재 대화 모델과 동일',
+        channel: 'same',
+        spec,
+        modelId: spec?.model || activeVal || '미지정',
+        modelLabel: sel?.shortName || spec?.model || '현재 대화 모델',
+        providerLabel: sel?.providerTitle || spec?.providerName || 'API',
+        routeLabel: spec?.provKey === 'openrouter' ? `OpenRouter 중계 → ${spec.model}` : `${spec?.providerName || '직접 API'} → ${spec?.model || ''}`,
+        autoReason: '사용자가 현재 채팅방 대화 모델과 동일한 모델로 요약하도록 지정했습니다.',
+        callable: ok,
+        isFreeMode: Boolean(pricing?.isFree),
+        isManualMode: false,
+        unavailableReason: ok ? '' : '현재 대화 모델의 API 키가 설정되지 않아 호출할 수 없습니다.',
+        fallbackUsed: false,
+        fallbackReason: '',
+      };
+    }
+
+    if (picked === 'auto_cheap') {
+      const colabUrl = L.getColabPipelineUrl?.(prefs, roomId) || '';
+      if (colabUrl) {
+        try {
+          const spec = L.resolveModelSpec('colab:colab-flash', prefs, secrets, roomId);
+          return {
+            modeKey: 'auto_cheap',
+            modeLabel: '저비용 보조 모델 자동 선택',
+            channel: 'colab_zero',
+            spec,
+            modelId: 'colab-flash',
+            modelLabel: 'Colab 0원 브릿지 (colab-flash)',
+            providerLabel: 'Google Colab 브릿지',
+            routeLabel: 'Colab 0원 브릿지 직접 연결',
+            autoReason: '연결된 Google Colab 0원 브릿지가 감지되어 API 비용 0원 경로를 최우선 선택했습니다.',
+            callable: true,
+            isFreeMode: true,
+            isManualMode: false,
+            unavailableReason: '',
+            fallbackUsed: false,
+            fallbackReason: '',
+          };
+        } catch (_) {}
+      }
+
+      const readyCandidates = [];
+      for (const [prov, mid, label] of CHEAP_AUX_CANDIDATES) {
+        if (!hasUsableProviderKey(prov, prefs, secrets, roomId)) continue;
+        try {
+          const spec = L.resolveModelSpec(`${prov}:${mid}`, prefs, secrets, roomId);
+          const pricing = L.lookupModelPricingPerM(spec);
+          if (
+            pricing.isFree ||
+            (pricing.priceKnown !== false &&
+              pricing.inPerM <= MAX_AUTO_CHEAP_IN_PER_M &&
+              pricing.outPerM <= MAX_AUTO_CHEAP_OUT_PER_M)
+          ) {
+            const score = pricing.isFree ? 0 : pricing.inPerM * 3 + pricing.outPerM;
+            readyCandidates.push({ prov, mid, label, spec, pricing, score });
+          }
+        } catch (_) {}
+      }
+
+      if (readyCandidates.length) {
+        readyCandidates.sort((a, b) => a.score - b.score);
+        const best = readyCandidates[0];
+        const sel = findSelectable(`${best.prov}:${best.mid}`);
+        const rateDesc = best.pricing.isFree
+          ? '무료'
+          : `입력 $${best.pricing.inPerM}/1M · 출력 $${best.pricing.outPerM}/1M`;
+        return {
+          modeKey: 'auto_cheap',
+          modeLabel: '저비용 보조 모델 자동 선택',
+          channel: `${best.prov}:${best.mid}`,
+          spec: best.spec,
+          modelId: best.spec.model,
+          modelLabel: sel?.shortName || best.label || best.spec.model,
+          providerLabel: sel?.providerTitle || best.spec.providerName || best.prov,
+          routeLabel:
+            best.prov === 'openrouter'
+              ? `OpenRouter 공식 API → ${best.spec.model}`
+              : `${best.spec.providerName || best.prov} 직접 API → ${best.spec.model}`,
+          autoReason: `키가 연결된 저비용 요약 후보 ${readyCandidates.length}개 중 최저 단가 모델(${rateDesc})을 자동 선택했습니다.`,
+          callable: true,
+          isFreeMode: Boolean(best.pricing.isFree),
+          isManualMode: false,
+          unavailableReason: '',
+          fallbackUsed: false,
+          fallbackReason: '',
+        };
+      }
+
+      const lowCostReady = selectable
+        .filter((m) => {
+          if (!m.hasKey) return false;
+          const pr = L.lookupModelPricingPerM({ provKey: m.provKey, model: m.modelId, apiKey: '1' });
+          return pr.isFree || (pr.priceKnown !== false && pr.inPerM <= MAX_AUTO_CHEAP_IN_PER_M && pr.outPerM <= MAX_AUTO_CHEAP_OUT_PER_M);
+        })
+        .sort((a, b) => (a.costEst?.maxKrw ?? 999999) - (b.costEst?.maxKrw ?? 999999));
+
+      if (lowCostReady.length) {
+        const hit = lowCostReady[0];
+        const spec = L.resolveModelSpec(hit.value, prefs, secrets, roomId);
+        const pr = L.lookupModelPricingPerM(spec);
+        return {
+          modeKey: 'auto_cheap',
+          modeLabel: '저비용 보조 모델 자동 선택',
+          channel: hit.value,
+          spec,
+          modelId: spec.model,
+          modelLabel: hit.shortName || spec.model,
+          providerLabel: hit.providerTitle || spec.providerName,
+          routeLabel:
+            spec.provKey === 'openrouter'
+              ? `OpenRouter 공식 API → ${spec.model}`
+              : `${spec.providerName} 직접 API → ${spec.model}`,
+          autoReason: `등록된 모델 목록 중 호출 가능한 최저가 보조 모델(입력 $${pr.inPerM}/1M · 출력 $${pr.outPerM}/1M)을 자동 선택했습니다.`,
+          callable: true,
+          isFreeMode: Boolean(pr.isFree),
+          isManualMode: false,
+          unavailableReason: '',
+          fallbackUsed: false,
+          fallbackReason: '',
+        };
+      }
+
+      // 고가 모델로 몰래 전환 금지! 명확히 호출 불가 사유 안내
+      const anyHasKey = selectable.some((m) => m.hasKey);
+      return {
+        modeKey: 'auto_cheap',
+        modeLabel: '저비용 보조 모델 자동 선택',
+        channel: 'auto_cheap',
+        spec: null,
+        modelId: '',
+        modelLabel: '호출 가능한 저비용 모델 없음',
+        providerLabel: '미연결',
+        routeLabel: '연결된 저비용 API 경로 없음',
+        autoReason: anyHasKey
+          ? '현재 연결된 키에는 고비용 모델만 있어 임의로 고가 모델로 전환하지 않고 보호 중입니다.'
+          : '연결된 API 키가 없어 자동 선택할 수 있는 모델이 없습니다.',
+        callable: false,
+        isFreeMode: false,
+        isManualMode: false,
+        unavailableReason: anyHasKey
+          ? '저비용 보조 모델을 호출할 수 있는 키가 없습니다(고가 모델 자동 전환 차단됨). OpenRouter/Gemini 키를 등록하거나 원하는 모델을 직접 지정해 주세요.'
+          : '연결된 API 키가 없습니다. [API 설정…]에서 키를 입력하거나 [직접 복사 및 붙여넣기] 모드를 선택해 주세요.',
+        fallbackUsed: false,
+        fallbackReason: '',
+      };
+    }
+
+    // 특정 모델 직접 지정 (예: openrouter:google/gemini-3.5-flash-lite)
+    let directSpec = null;
+    try {
+      directSpec = L.resolveModelSpec(picked, prefs, secrets, roomId);
+    } catch (_) {}
+    const sel = findSelectable(picked);
+    const provKey = directSpec?.provKey || (picked.includes(':') ? picked.split(':')[0] : '');
+    const keyOk = Boolean(directSpec && hasUsableProviderKey(provKey, prefs, secrets, roomId));
+    const pr = directSpec ? L.lookupModelPricingPerM(directSpec) : null;
+
+    return {
+      modeKey: 'direct_model',
+      modeLabel: '특정 모델 직접 지정',
+      channel: picked,
+      spec: keyOk ? directSpec : null,
+      modelId: directSpec?.model || picked,
+      modelLabel: sel?.shortName || directSpec?.model || picked,
+      providerLabel: sel?.providerTitle || directSpec?.providerName || provKey || 'API',
+      routeLabel:
+        provKey === 'openrouter'
+          ? `OpenRouter 공식 API → ${directSpec?.model || picked}`
+          : `${directSpec?.providerName || provKey || '직접 API'} → ${directSpec?.model || picked}`,
+      autoReason: '사용자가 요약 전용 모델을 직접 지정했습니다.',
+      callable: keyOk,
+      isFreeMode: Boolean(pr?.isFree),
+      isManualMode: false,
+      unavailableReason: keyOk
+        ? ''
+        : `지정한 모델(${sel?.shortName || directSpec?.model || picked})의 API 키가 없거나 연결할 수 없습니다. 임의로 다른 유료 모델을 호출하지 않습니다.`,
+      fallbackUsed: false,
+      fallbackReason: '',
+    };
+  }
+
+  function pickAutoCheapModelSpec(prefs, secrets, roomId = '') {
+    const plan = resolveSummarizerPlan(prefs, secrets, roomId, { channelOverride: 'auto_cheap' });
+    if (plan.callable && plan.spec) return plan.spec;
+    throw new Error(plan.unavailableReason || '호출 가능한 저비용 보조 모델이 없습니다.');
+  }
+
+  function describeSummarizerRuntime({ prefs = {}, secrets = {}, room = null, story = null, persona = null } = {}) {
+    const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '');
+    const turns = (room?.turns || []).filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length)));
+    const totalRealTurns = turns.length;
+    const mem = ensureRichMemory(room?.rpMemory);
+    const lastSumTurn = Math.min(totalRealTurns, Math.max(0, Number(mem.lastSummarizedTurn) || 0));
+    const meta = mem.lastSummaryMeta && typeof mem.lastSummaryMeta === 'object' ? mem.lastSummaryMeta : null;
+    const isRunning = Boolean(room?.id && activeSummaryLocks.has(room.id));
+
+    const autoEvery = Math.max(2, Number(prefs?.rpAutoEveryTurns) || 10);
+    const autoOn = prefs?.rpAutoEnabled !== false && Number(prefs?.rpAutoEveryTurns) > 0 && room?.rpMemoryEnabled !== false;
+
+    const unsummarizedTurns = turns.slice(lastSumTurn);
+    const pendingTurnCount = unsummarizedTurns.length;
+    const targetTurnsSlice = unsummarizedTurns.slice(-28);
+    const targetFromTurn = pendingTurnCount > 0 ? totalRealTurns - targetTurnsSlice.length + 1 : totalRealTurns + 1;
+    const targetToTurn = totalRealTurns;
+
+    let rawDialogueChars = 0;
+    for (const t of targetTurnsSlice) {
+      if (t?.user?.content) rawDialogueChars += String(t.user.content).length;
+      const rep = (t?.replies || [])[t?.activeIdx || 0];
+      if (rep?.content) rawDialogueChars += String(rep.content).length;
+    }
+    const existingMemChars =
+      JSON.stringify((mem.summaryCards || []).slice(-24)).length +
+      String(mem.currentSituation || '').length +
+      String(mem.foreshadowing || '').length;
+
+    const targetScopeText =
+      pendingTurnCount > 0
+        ? `프롤로그 제외 ${targetFromTurn}~${targetToTurn}턴 (미정리 ${pendingTurnCount}턴${
+            pendingTurnCount > 28 ? ' 중 최근 28턴 우선 / 전체 재정리 시 분할' : ''
+          } · 원문 약 ${rawDialogueChars.toLocaleString()}자)`
+        : totalRealTurns > 0
+        ? `현재 ${totalRealTurns}턴까지 모두 정리됨 (새 대화 대기 중 · 프롤로그 제외)`
+        : '아직 진행된 대화가 없음 (프롤로그 제외 1턴 이후부터 집계)';
+
+    const fmtTs = (ts) => {
+      if (!ts) return '';
+      try {
+        return new Date(ts).toLocaleString('ko-KR', {
+          month: 'numeric',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+      } catch (_) {
+        return '';
+      }
+    };
+
+    const lastSummaryText =
+      lastSumTurn > 0
+        ? `1~${lastSumTurn}턴 정리 완료${meta?.summarizedAt || mem.updatedAt ? ` (${fmtTs(meta?.summarizedAt || mem.updatedAt)})` : ''}`
+        : '아직 요약 실행 이력 없음';
+
+    const nextDueTurn = lastSumTurn + autoEvery;
+    const remainingToNext = Math.max(0, nextDueTurn - totalRealTurns);
+    const nextSummaryText = !autoOn
+      ? room?.rpMemoryEnabled === false
+        ? '이 대화방 기억 전달/자동 정리 일시 중지됨 (수동 실행만 가능)'
+        : `자동 정리 꺼짐 (수동 실행 대기 · 켜면 ${autoEvery}턴 주기 복원)`
+      : remainingToNext === 0 && totalRealTurns > 0
+      ? `다음 답변 완료 즉시 실행 예정 (${totalRealTurns}턴 도달 · ${autoEvery}턴 주기)`
+      : `${nextDueTurn}턴 완료 시 예정 (앞으로 ${remainingToNext}턴 남음 · ${autoEvery}턴 주기)`;
+
+    // 요약 1회당 예상 비용: 실제 미정리 원문(또는 평균 1주기 분량) 토큰 + 프롬프트 스키마 + JSON 출력 토큰으로 정직하게 산출
+    const rate = Number(prefs?.usdToKrw) > 500 ? Number(prefs.usdToKrw) : 1450;
+    let estimatedOneRunCostText = '';
+    if (plan.isManualMode || plan.isFreeMode) {
+      estimatedOneRunCostText = plan.isManualMode
+        ? '0원 (API 호출 없음 · 수동 복사/붙여넣기)'
+        : '0원 (무료 브릿지 경로)';
+    } else if (!plan.callable || !plan.spec) {
+      estimatedOneRunCostText = '산출 불가 (호출 가능한 모델/API 키 확인 필요)';
+    } else {
+      const pr = L.lookupModelPricingPerM(plan.spec);
+      if (pr.isFree) {
+        estimatedOneRunCostText = '0원 (무료 모델)';
+      } else if (pr.priceKnown === false) {
+        estimatedOneRunCostText = '단가 미확인 (공식 가격표 미등록 모델)';
+      } else {
+        const sampleChars = rawDialogueChars > 0 ? rawDialogueChars : autoEvery * 2100;
+        const estInTok = Math.round((sampleChars + existingMemChars + 1350) * 0.62);
+        const estOutTok = 850;
+        const estUsd = (estInTok / 1e6) * pr.inPerM + (estOutTok / 1e6) * pr.outPerM;
+        const estKrw = estUsd * rate;
+        const krwStr = estKrw < 0.5 ? '1원 미만' : `약 ${estKrw < 10 ? estKrw.toFixed(1) : Math.round(estKrw).toLocaleString()}원`;
+        const basisLabel = rawDialogueChars > 0 ? `현재 미정리 ${pendingTurnCount}턴` : `${autoEvery}턴 평균 분량`;
+        estimatedOneRunCostText = `${krwStr} ($${estUsd.toFixed(4)} · ${basisLabel} 입력 ~${estInTok.toLocaleString()} + 출력 ~${estOutTok} tok 추정)`;
+      }
+    }
+
+    let lastActualCostText = '최근 실행 기록 없음';
+    if (meta && (meta.summarizedAt || meta.attemptedAt)) {
+      if (meta.isManual || meta.isFree) {
+        lastActualCostText = `0원 (${meta.routeLabel || '무료/수동'})`;
+      } else if (meta.costUnknown) {
+        lastActualCostText = `단가 미확인 (입력 ${(meta.inputTokens || 0).toLocaleString()} · 출력 ${(meta.outputTokens || 0).toLocaleString()} tok)`;
+      } else if (typeof meta.costUsd === 'number') {
+        const krw = meta.costUsd * rate;
+        const krwLabel = krw === 0 ? '0원' : krw < 1 ? `${krw.toFixed(2)}원` : `${krw < 10 ? krw.toFixed(1) : Math.round(krw).toLocaleString()}원`;
+        const measureTag = meta.exactCost ? '제공자 실측' : meta.estimated ? '토큰 추정' : '토큰 실측';
+        lastActualCostText = `${krwLabel} ($${meta.costUsd.toFixed(5)} · ${measureTag} · 입력 ${(meta.inputTokens || 0).toLocaleString()} / 출력 ${(meta.outputTokens || 0).toLocaleString()} tok)`;
+      }
+    }
+
+    let statusKey = 'idle';
+    let statusLabel = '대기 중';
+    if (isRunning) {
+      statusKey = 'running';
+      statusLabel = '요약 실행 중…';
+    } else if (!plan.callable) {
+      statusKey = 'blocked';
+      statusLabel = `호출 불가 (${plan.unavailableReason})`;
+    } else if (meta?.status === 'error') {
+      statusKey = 'error';
+      statusLabel = `최근 요약 실패 — 기존 기억 보존됨 (${meta.errorMessage || '오류'})`;
+    } else if (meta?.status === 'success') {
+      statusKey = 'success';
+      statusLabel = `정상 (최근 ${meta.toTurn || lastSumTurn}턴까지 성공)`;
+    } else if (pendingTurnCount > 0) {
+      statusKey = 'pending';
+      statusLabel = `대기 중 (미정리 ${pendingTurnCount}턴)`;
+    }
+
+    const fallbackText = meta?.fallbackUsed
+      ? `사용됨 — ${meta.fallbackReason || '지정 모델 일시 오류로 대체'}`
+      : plan.fallbackUsed
+      ? `예정됨 — ${plan.fallbackReason}`
+      : '없음 (고가 모델 임의 전환 및 몰래 유료 호출 차단됨)';
+
+    return {
+      plan,
+      modeKey: plan.modeKey,
+      modeLabel: plan.modeLabel,
+      plannedModelId: plan.modelId,
+      plannedModelLabel: plan.modelLabel,
+      lastUsedModelLabel: meta?.usedModelLabel || (lastSumTurn > 0 ? '이전 버전 요약 기록' : '아직 없음'),
+      providerLabel: plan.providerLabel,
+      routeLabel: plan.routeLabel,
+      autoReason: plan.autoReason,
+      targetScopeText,
+      lastSummaryText,
+      nextSummaryText,
+      estimatedOneRunCostText,
+      lastActualCostText,
+      statusKey,
+      statusLabel,
+      fallbackText,
+      callable: plan.callable,
+      unavailableReason: plan.unavailableReason,
+      totalRealTurns,
+      lastSumTurn,
+      pendingTurnCount,
+      autoOn,
+      autoEvery,
+    };
+  }
+
+  function listAuxChannelOptions(prefs, secrets, room = null) {
+    const colabOn = Boolean(L.getColabPipelineUrl?.(prefs, room?.id));
     const webOn = isWebBridgeAvailable();
+    const autoPlan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: 'auto_cheap' });
+    const autoTargetHint = autoPlan.callable
+      ? `→ ${autoPlan.modelLabel} (${autoPlan.providerLabel})`
+      : '(호출 가능 키 없음)';
     const models = (L.listSelectableModels(prefs, secrets) || []).filter((m) => m.hasKey);
     return [
-      { value: 'auto_cheap', label: '저비용 보조 모델 자동 선택 (권장 / ~1원)' },
-      { value: 'manual_copy', label: '직접 복사 / TXT 붙여넣기 (웹 AI 0원)' },
-      { value: 'colab_zero', label: `구글 코랩 0원 서버${colabOn ? ' (연결됨)' : ' (코랩 실행 시 0원)'}` },
-      { value: 'chatgpt_web', label: `ChatGPT 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
-      { value: 'gemini_web', label: `Gemini 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
-      { value: 'claude_web', label: `Claude 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
-      { value: 'same', label: '현재 대화 AI 모델과 동일 (고비용 주의)' },
-      ...models.map((m) => ({
-        value: m.value,
-        label: `${m.shortName} (${m.providerTitle} / ${m.costEst?.shortBadge || '0원'})`,
-      })),
+      { value: 'auto_cheap', label: `저비용 보조 모델 자동 선택 ${autoTargetHint}` },
+      { value: 'manual_copy', label: '직접 복사 / TXT 붙여넣기 (API 미호출 · 0원)' },
+      { value: 'colab_zero', label: `구글 코랩 0원 서버${colabOn ? ' (연결됨)' : ' (미연결)'}` },
+      { value: 'chatgpt_web', label: `ChatGPT 웹 창 연동 (${webOn ? '브릿지 연결됨' : '브릿지 필요'})` },
+      { value: 'gemini_web', label: `Gemini 웹 창 연동 (${webOn ? '브릿지 연결됨' : '브릿지 필요'})` },
+      { value: 'claude_web', label: `Claude 웹 창 연동 (${webOn ? '브릿지 연결됨' : '브릿지 필요'})` },
+      { value: 'same', label: '현재 대화 AI 모델과 동일' },
+      ...models.map((m) => {
+        const pr = L.lookupModelPricingPerM({ provKey: m.provKey, model: m.modelId, apiKey: '1' });
+        const rateTxt = pr.isFree
+          ? '무료'
+          : pr.priceKnown === false
+          ? '단가 미확인'
+          : `$${pr.inPerM}/$${pr.outPerM}·1M`;
+        return {
+          value: m.value,
+          label: `${m.shortName} (${m.providerTitle} · ${rateTxt})`,
+        };
+      }),
     ];
   }
 
@@ -1566,97 +2013,127 @@
     onStatus = null,
     signal = null,
   }) {
-    const picked = String(channelPref || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+    const picked = String(channelPref || prefs?.rpSummarizerModel || 'auto_cheap').trim() || 'auto_cheap';
     const effStory = story || room?.storySnapshot || null;
+    const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: picked });
 
-    if (picked === 'colab_zero') {
+    if (plan.isManualMode) {
+      const err = new Error('현재 수동(직접 복사 · 붙여넣기) 모드이므로 유료 API를 호출하지 않습니다.');
+      err.isManualZeroMode = true;
+      throw err;
+    }
+
+    if (!plan.callable) {
+      throw new Error(plan.unavailableReason || '선택한 보조 모델을 호출할 수 없습니다. 연결 설정을 확인해 주세요.');
+    }
+
+    if (plan.channel === 'colab_zero') {
       const colabUrl = L.getColabPipelineUrl?.(prefs, room?.id) || '';
       onStatus?.('구글 코랩 0원 서버로 처리하고 있습니다…');
       const text = await callColabZeroBridge(colabUrl, systemPrompt, userPrompt);
       onChunk?.(text);
-      S?.recordUsageEntry?.({
+      const inTok = L.estimateTextTokens(systemPrompt + '\n' + userPrompt);
+      const outTok = L.estimateTextTokens(text);
+      const usage = {
         ts: Date.now(),
         storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
-        taskKind,
+        taskKind: taskKind === 'summary' ? 'rp_summary' : taskKind,
         modelKey: 'colab:colab-flash',
-        modelLabel: 'Colab 0원 서버',
-        inputTokens: L.estimateTextTokens(systemPrompt + '\n' + userPrompt),
-        outputTokens: L.estimateTextTokens(text),
+        modelLabel: 'Colab 0원 서버 (colab-flash)',
+        inputTokens: inTok,
+        uncachedInputTokens: inTok,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: outTok,
         visibleChars: text.length,
         costUsd: 0,
         isFree: true,
         estimated: true,
-      }).catch(() => {});
-      return { text, channelLabel: 'Colab 0원 서버' };
+      };
+      S?.recordUsageEntry?.(usage).catch(() => {});
+      return { text, channelLabel: 'Colab 0원 서버 (colab-flash)', plan, usage };
     }
 
-    if (picked === 'chatgpt_web' || picked === 'gemini_web' || picked === 'claude_web') {
+    if (plan.channel === 'chatgpt_web' || plan.channel === 'gemini_web' || plan.channel === 'claude_web') {
       const labelMap = {
         chatgpt_web: 'ChatGPT 웹 창 (0원)',
         gemini_web: 'Gemini 웹 창 (0원)',
         claude_web: 'Claude 웹 창 (0원)',
       };
-      onStatus?.(`${labelMap[picked]}에서 답변을 받아오고 있습니다…`);
+      onStatus?.(`${labelMap[plan.channel]}에서 답변을 받아오고 있습니다…`);
       const combined = systemPrompt ? `[시스템 지침]\n${systemPrompt}\n\n${userPrompt}` : userPrompt;
-      const text = await callWebWindowBridge(picked, combined);
+      const text = await callWebWindowBridge(plan.channel, combined);
       onChunk?.(text);
-      S?.recordUsageEntry?.({
+      const inTok = L.estimateTextTokens(combined);
+      const outTok = L.estimateTextTokens(text);
+      const usage = {
         ts: Date.now(),
         storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
-        taskKind,
-        modelKey: picked,
-        modelLabel: labelMap[picked],
-        inputTokens: L.estimateTextTokens(combined),
-        outputTokens: L.estimateTextTokens(text),
+        taskKind: taskKind === 'summary' ? 'rp_summary' : taskKind,
+        modelKey: plan.channel,
+        modelLabel: labelMap[plan.channel],
+        inputTokens: inTok,
+        uncachedInputTokens: inTok,
+        cachedTokens: 0,
+        cacheWriteTokens: 0,
+        outputTokens: outTok,
         visibleChars: text.length,
         costUsd: 0,
         isFree: true,
         estimated: true,
-      }).catch(() => {});
-      return { text, channelLabel: labelMap[picked] };
+      };
+      S?.recordUsageEntry?.(usage).catch(() => {});
+      return { text, channelLabel: labelMap[plan.channel], plan, usage };
     }
 
-    let spec;
-    if (!picked || picked === 'auto_cheap' || picked === 'manual_copy') {
-      spec = pickAutoCheapModelSpec(prefs, secrets, room?.id);
-    } else if (picked === 'same') {
-      spec = L.resolveModelSpec(prefs?.activeModel || '', prefs, secrets, room?.id);
-    } else {
-      try {
-        spec = L.resolveModelSpec(picked, prefs, secrets, room?.id);
-      } catch (_) {
-        spec = pickAutoCheapModelSpec(prefs, secrets, room?.id);
-      }
+    const spec = plan.spec;
+    if (!spec) {
+      throw new Error(plan.unavailableReason || '선택한 보조 모델을 확인할 수 없습니다.');
     }
 
-    onStatus?.(`${spec.providerName} 보조 모델로 처리하고 있습니다…`);
+    onStatus?.(`${plan.modelLabel} (${plan.providerLabel}) 모델로 처리하고 있습니다…`);
+    const normalizedTaskKind = taskKind === 'summary' ? 'rp_summary' : taskKind;
     const text = await L.streamLlmCall(
       spec,
       {
+        systemFixed: systemPrompt,
+        systemSemiStatic: '',
         systemStatic: systemPrompt,
         systemTop: systemPrompt,
         bottomForce: '',
         prefill: '',
         messages: [{ role: 'user', content: userPrompt }],
       },
-      { ...prefs, maxTokens, temperature, thinkLevel: 'off', _taskKind: taskKind },
+      { ...prefs, maxTokens, temperature, thinkLevel: 'off', _taskKind: normalizedTaskKind },
       onChunk,
       signal
     );
 
-    if (L.streamLlmCall.lastUsage && S?.recordUsageEntry) {
+    const lastUsage = L.streamLlmCall.lastUsage
+      ? {
+          ...L.streamLlmCall.lastUsage,
+          taskKind: normalizedTaskKind,
+          modelLabel: `${plan.modelLabel} (${plan.providerLabel})`,
+        }
+      : null;
+
+    if (lastUsage && S?.recordUsageEntry) {
       S.recordUsageEntry({
-        ...L.streamLlmCall.lastUsage,
-        taskKind,
+        ...lastUsage,
         ts: Date.now(),
         storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
       }).catch(() => {});
     }
 
-    return { text, channelLabel: spec.providerName };
+    return {
+      text,
+      channelLabel: `${plan.modelLabel} (${plan.providerLabel})`,
+      plan,
+      usage: lastUsage,
+    };
   }
 
   // ==================== 7. 증분 자동 요약 & 장편 구간 분할 재정리 엔진 ====================
@@ -2000,79 +2477,148 @@ ${R.applyMacros(transcript, ctx)}
   }
 
   async function organizeRoomMemory({ story, room, persona, prefs, secrets, channelOverride = '', onStatus, signal = null }) {
-    const turns = room?.turns || [];
-    const realTurns = turns.filter((t) => !t?.prologue);
-    const prevMem = ensureRichMemory(room?.rpMemory);
-    const prevSumTurn = Math.max(0, Number(prevMem.lastSummarizedTurn) || 0);
-    const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
-
-    // 미요약 구간이 30턴을 넘어가고 자동 API 채널인 경우 자동으로 구간 분할 요약하여 누락 0% 보장!
-    if (chosenChannel !== 'manual_copy' && realTurns.length - prevSumTurn > 30) {
-      return rebuildRoomMemoryFromScratch({
-        story,
-        room,
-        persona,
-        prefs,
-        secrets,
-        channelOverride: chosenChannel,
-        startFromRealTurn: prevSumTurn,
-        preserveExisting: true,
-        onStatus,
-        signal,
-      });
+    const lockKey = String(room?.id || 'global');
+    if (activeSummaryLocks.has(lockKey)) {
+      return activeSummaryLocks.get(lockKey);
     }
 
-    const { prompt: summaryPrompt, totalTurns, fromTurn } = buildSummaryPromptForRoom({ story, room, persona });
-    if (chosenChannel === 'manual_copy') {
-      const manualErr = new Error('직접 복사 / TXT 붙여넣기(0원) 창을 엽니다.');
-      manualErr.isManualZeroMode = true;
-      manualErr.summaryPrompt = summaryPrompt;
-      manualErr.prevMem = prevMem;
-      manualErr.totalTurns = totalTurns;
-      throw manualErr;
-    }
+    const runner = (async () => {
+      const turns = room?.turns || [];
+      const realTurns = turns.filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length)));
+      const prevMem = ensureRichMemory(room?.rpMemory);
+      const prevSumTurn = Math.max(0, Number(prevMem.lastSummarizedTurn) || 0);
+      const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+      const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: chosenChannel });
 
-    const res = await runAuxiliaryLlmTask({
-      taskKind: 'summary',
-      channelPref: chosenChannel,
-      systemPrompt: 'JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다.',
-      userPrompt: summaryPrompt,
-      room,
-      story,
-      prefs,
-      secrets,
-      maxTokens: 4096,
-      temperature: 0.2,
-      onStatus,
-      signal,
-    });
-
-    const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn);
-    // 마지막 메시지의 원본 messageId도 커서로 기록
-    const lastTurn = turns[turns.length - 1];
-    const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
-    if (lastRep?.messageId || lastTurn?.messageId) {
-      nextMemory.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
-    }
-
-    if (prefs?.rpEnPackEnabled) {
-      try {
-        await compressMemoryObjectToEnglish({
-          mem: nextMemory,
-          room,
+      // 미요약 구간이 30턴을 넘어가고 자동 API 채널인 경우 자동으로 구간 분할 요약하여 누락 0% 보장!
+      if (chosenChannel !== 'manual_copy' && realTurns.length - prevSumTurn > 30) {
+        return rebuildRoomMemoryFromScratch({
           story,
+          room,
           persona,
           prefs,
           secrets,
+          channelOverride: chosenChannel,
+          startFromRealTurn: prevSumTurn,
+          preserveExisting: true,
           onStatus,
+          signal,
+          _bypassLock: true,
         });
-      } catch (_) {}
-    }
+      }
 
-    return {
-      memory: nextMemory,
-      usedChannel: res.channelLabel,
-    };
+      const { prompt: summaryPrompt, totalTurns, fromTurn } = buildSummaryPromptForRoom({ story, room, persona });
+      if (chosenChannel === 'manual_copy') {
+        const manualErr = new Error('직접 복사 / TXT 붙여넣기(0원) 창을 엽니다.');
+        manualErr.isManualZeroMode = true;
+        manualErr.summaryPrompt = summaryPrompt;
+        manualErr.prevMem = prevMem;
+        manualErr.totalTurns = totalTurns;
+        throw manualErr;
+      }
+
+      try {
+        const res = await runAuxiliaryLlmTask({
+          taskKind: 'summary',
+          channelPref: chosenChannel,
+          systemPrompt: 'JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다.',
+          userPrompt: summaryPrompt,
+          room,
+          story,
+          prefs,
+          secrets,
+          maxTokens: 4096,
+          temperature: 0.2,
+          onStatus,
+          signal,
+        });
+
+        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn);
+        const lastTurn = turns[turns.length - 1];
+        const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
+        if (lastRep?.messageId || lastTurn?.messageId) {
+          nextMemory.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
+        }
+
+        const u = res.usage || null;
+        nextMemory.lastSummaryMeta = {
+          status: 'success',
+          summarizedAt: Date.now(),
+          attemptedAt: Date.now(),
+          fromTurn: Math.max(1, Number(fromTurn) + 1),
+          toTurn: totalTurns,
+          modeKey: plan.modeKey,
+          modeLabel: plan.modeLabel,
+          usedModelId: plan.modelId,
+          usedModelLabel: res.channelLabel || plan.modelLabel,
+          providerLabel: plan.providerLabel,
+          routeLabel: plan.routeLabel,
+          inputTokens: u?.inputTokens || 0,
+          outputTokens: u?.outputTokens || 0,
+          costUsd: u?.costUnknown ? null : Number(u?.costUsd || 0),
+          costUnknown: Boolean(u?.costUnknown),
+          exactCost: Boolean(u?.exactCost),
+          isFree: Boolean(plan.isFreeMode || u?.isFree),
+          isManual: false,
+          estimated: Boolean(u?.estimated),
+          fallbackUsed: Boolean(plan.fallbackUsed),
+          fallbackReason: plan.fallbackReason || '',
+          errorMessage: '',
+        };
+
+        // 자동 요약 직후 숨겨진 2차 유료 LLM 압축 호출을 금지! (브라우저 0원 내장 번역기가 있을 때만 무과금 변환)
+        if (prefs?.rpEnPackEnabled) {
+          try {
+            await compressMemoryObjectToEnglish({
+              mem: nextMemory,
+              room,
+              story,
+              persona,
+              prefs,
+              secrets,
+              onStatus,
+              allowPaidApi: false,
+            });
+          } catch (_) {}
+        }
+
+        return {
+          memory: nextMemory,
+          usedChannel: res.channelLabel,
+          summaryMeta: nextMemory.lastSummaryMeta,
+        };
+      } catch (err) {
+        if (!err?.isManualZeroMode && room) {
+          room.rpMemory = ensureRichMemory({
+            ...prevMem,
+            lastSummaryMeta: {
+              ...(prevMem.lastSummaryMeta || {}),
+              status: 'error',
+              attemptedAt: Date.now(),
+              modeKey: plan.modeKey,
+              modeLabel: plan.modeLabel,
+              usedModelId: plan.modelId,
+              usedModelLabel: plan.modelLabel,
+              providerLabel: plan.providerLabel,
+              routeLabel: plan.routeLabel,
+              fallbackUsed: Boolean(plan.fallbackUsed),
+              fallbackReason: plan.fallbackReason || '',
+              errorMessage: String(err?.message || err).slice(0, 200),
+            },
+          });
+        }
+        throw err;
+      }
+    })();
+
+    activeSummaryLocks.set(lockKey, runner);
+    try {
+      return await runner;
+    } finally {
+      if (activeSummaryLocks.get(lockKey) === runner) {
+        activeSummaryLocks.delete(lockKey);
+      }
+    }
   }
 
   // 장편(수백~수천 턴) 처음부터 또는 지정 지점부터 구간 분할 자동 재정리 (v3.1.12 자료 관리 > 지난 대화 처음부터 다시 정리)
@@ -2089,104 +2635,179 @@ ${R.applyMacros(transcript, ctx)}
     preservePinned = true,
     onStatus = null,
     signal = null,
+    _bypassLock = false,
   }) {
-    const turns = room?.turns || [];
-    const realTurns = turns.filter((t) => !t?.prologue);
-    if (!realTurns.length) throw new Error('정리할 대화가 없습니다.');
-
-    const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
-    if (chosenChannel === 'manual_copy') {
-      const kit = buildManualFullRebuildKit({ story, room, persona });
-      const manualErr = new Error('직접 붙여넣기로 처음부터 정리 창을 엽니다.');
-      manualErr.isManualZeroMode = true;
-      manualErr.summaryPrompt = kit.instructionPrompt;
-      manualErr.transcriptTxt = kit.transcriptTxt;
-      manualErr.prevMem = preserveExisting ? ensureRichMemory(room.rpMemory) : createEmptyMemory();
-      manualErr.totalTurns = realTurns.length;
-      throw manualErr;
+    const lockKey = String(room?.id || 'global');
+    if (!_bypassLock && activeSummaryLocks.has(lockKey)) {
+      return activeSummaryLocks.get(lockKey);
     }
 
-    const oldMem = ensureRichMemory(room?.rpMemory);
-    let workingMem;
-    if (preserveExisting) {
-      workingMem = oldMem;
-    } else {
-      workingMem = createEmptyMemory();
-      if (preservePinned) {
-        workingMem.summaryCards = (oldMem.summaryCards || []).filter((c) => c && (c.pinned || c.userEdited));
-        workingMem.relations = (oldMem.relations || []).filter((r) => r && (r.pinned || r.userEdited));
-        workingMem.speechRows = (oldMem.speechRows || []).filter((s) => s && (s.pinned || s.userEdited));
-        workingMem.threadsList = (oldMem.threadsList || []).filter((t) => t && (t.pinned || t.userEdited));
-        workingMem.actors = (oldMem.actors || []).filter((a) => a && (a.pinned || a.userEdited));
-        workingMem.facts = (oldMem.facts || []).filter((f) => f && (f.pinned || f.userEdited));
-        workingMem.userLockedFields = { ...(oldMem.userLockedFields || {}) };
-        if (workingMem.userLockedFields.currentSituation) workingMem.currentSituation = oldMem.currentSituation;
-        if (workingMem.userLockedFields.foreshadowing) workingMem.foreshadowing = oldMem.foreshadowing;
+    const execRebuild = async () => {
+      const turns = room?.turns || [];
+      const realTurns = turns.filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length)));
+      if (!realTurns.length) throw new Error('정리할 대화가 없습니다.');
+
+      const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+      const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: chosenChannel });
+      if (chosenChannel === 'manual_copy') {
+        const kit = buildManualFullRebuildKit({ story, room, persona });
+        const manualErr = new Error('직접 붙여넣기로 처음부터 정리 창을 엽니다.');
+        manualErr.isManualZeroMode = true;
+        manualErr.summaryPrompt = kit.instructionPrompt;
+        manualErr.transcriptTxt = kit.transcriptTxt;
+        manualErr.prevMem = preserveExisting ? ensureRichMemory(room.rpMemory) : createEmptyMemory();
+        manualErr.totalTurns = realTurns.length;
+        throw manualErr;
       }
-    }
 
-    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
-    const turnOffset = hasPrologue ? 1 : 0;
-    const step = Math.max(8, Math.min(30, Number(chunkSizeTurns) || 20));
-    const segments = [];
-    for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length; rIdx += step) {
-      const sliceStart = rIdx === 0 ? 0 : turnOffset + rIdx;
-      const sliceEnd = Math.min(turns.length, turnOffset + rIdx + step);
-      const endRealTurn = Math.min(realTurns.length, rIdx + step);
-      segments.push({
-        sliceStart,
-        targetTurns: turns.slice(sliceStart, sliceEnd),
-        fromRealTurn: rIdx,
-        endRealTurn,
-      });
-    }
+      const oldMem = ensureRichMemory(room?.rpMemory);
+      let workingMem;
+      if (preserveExisting) {
+        workingMem = oldMem;
+      } else {
+        workingMem = createEmptyMemory();
+        if (preservePinned) {
+          workingMem.summaryCards = (oldMem.summaryCards || []).filter((c) => c && (c.pinned || c.userEdited));
+          workingMem.relations = (oldMem.relations || []).filter((r) => r && (r.pinned || r.userEdited));
+          workingMem.speechRows = (oldMem.speechRows || []).filter((s) => s && (s.pinned || s.userEdited));
+          workingMem.threadsList = (oldMem.threadsList || []).filter((t) => t && (t.pinned || t.userEdited));
+          workingMem.actors = (oldMem.actors || []).filter((a) => a && (a.pinned || a.userEdited));
+          workingMem.facts = (oldMem.facts || []).filter((f) => f && (f.pinned || f.userEdited));
+          workingMem.userLockedFields = { ...(oldMem.userLockedFields || {}) };
+          if (workingMem.userLockedFields.currentSituation) workingMem.currentSituation = oldMem.currentSituation;
+          if (workingMem.userLockedFields.foreshadowing) workingMem.foreshadowing = oldMem.foreshadowing;
+        }
+      }
 
-    let usedChannel = '';
-    for (let i = 0; i < segments.length; i++) {
-      if (signal?.aborted) throw new Error('기억 재정리가 취소되었습니다.');
-      const seg = segments[i];
-      const label = `구간 ${i + 1}/${segments.length} 정리 중 (${seg.fromRealTurn + 1}~${seg.endRealTurn}턴)…`;
-      onStatus?.(label);
-      const { prompt } = buildSummaryPromptForSlice({
-        story,
-        room,
-        persona,
-        prevMem: workingMem,
-        targetTurns: seg.targetTurns,
-        sliceFromIdx: seg.sliceStart,
-        hasPrologue,
-        totalRealTurns: seg.endRealTurn,
-        fromRealTurn: seg.fromRealTurn,
-      });
-      const res = await runAuxiliaryLlmTask({
-        taskKind: 'summary',
-        channelPref: chosenChannel,
-        systemPrompt: 'JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다.',
-        userPrompt: prompt,
-        room,
-        story,
-        prefs,
-        secrets,
-        maxTokens: 4096,
-        temperature: 0.2,
-        onStatus: (s) => onStatus?.(`${label} ${s}`),
-        signal,
-      });
-      usedChannel = res.channelLabel;
-      workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn);
-    }
+      const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
+      const turnOffset = hasPrologue ? 1 : 0;
+      const step = Math.max(8, Math.min(30, Number(chunkSizeTurns) || 20));
+      const segments = [];
+      for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length; rIdx += step) {
+        const sliceStart = rIdx === 0 ? 0 : turnOffset + rIdx;
+        const sliceEnd = Math.min(turns.length, turnOffset + rIdx + step);
+        const endRealTurn = Math.min(realTurns.length, rIdx + step);
+        segments.push({
+          sliceStart,
+          targetTurns: turns.slice(sliceStart, sliceEnd),
+          fromRealTurn: rIdx,
+          endRealTurn,
+        });
+      }
 
-    const lastTurn = turns[turns.length - 1];
-    const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
-    if (lastRep?.messageId || lastTurn?.messageId) {
-      workingMem.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
-    }
+      let usedChannel = '';
+      let sumInTok = 0;
+      let sumOutTok = 0;
+      let sumUsd = 0;
+      let anyUnknown = false;
 
-    return {
-      memory: workingMem,
-      usedChannel: usedChannel || '보조 모델',
-      segmentsCount: segments.length,
+      try {
+        for (let i = 0; i < segments.length; i++) {
+          if (signal?.aborted) throw new Error('기억 재정리가 취소되었습니다.');
+          const seg = segments[i];
+          const label = `구간 ${i + 1}/${segments.length} 정리 중 (${seg.fromRealTurn + 1}~${seg.endRealTurn}턴)…`;
+          onStatus?.(label);
+          const { prompt } = buildSummaryPromptForSlice({
+            story,
+            room,
+            persona,
+            prevMem: workingMem,
+            targetTurns: seg.targetTurns,
+            sliceFromIdx: seg.sliceStart,
+            hasPrologue,
+            totalRealTurns: seg.endRealTurn,
+            fromRealTurn: seg.fromRealTurn,
+          });
+          const res = await runAuxiliaryLlmTask({
+            taskKind: 'summary',
+            channelPref: chosenChannel,
+            systemPrompt: 'JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다.',
+            userPrompt: prompt,
+            room,
+            story,
+            prefs,
+            secrets,
+            maxTokens: 4096,
+            temperature: 0.2,
+            onStatus: (s) => onStatus?.(`${label} ${s}`),
+            signal,
+          });
+          usedChannel = res.channelLabel;
+          if (res.usage) {
+            sumInTok += Number(res.usage.inputTokens || 0);
+            sumOutTok += Number(res.usage.outputTokens || 0);
+            if (res.usage.costUnknown) anyUnknown = true;
+            else sumUsd += Number(res.usage.costUsd || 0);
+          }
+          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn);
+        }
+      } catch (err) {
+        if (room) {
+          room.rpMemory = ensureRichMemory({
+            ...oldMem,
+            lastSummaryMeta: {
+              ...(oldMem.lastSummaryMeta || {}),
+              status: 'error',
+              attemptedAt: Date.now(),
+              modeKey: plan.modeKey,
+              modeLabel: plan.modeLabel,
+              usedModelId: plan.modelId,
+              usedModelLabel: plan.modelLabel,
+              providerLabel: plan.providerLabel,
+              routeLabel: plan.routeLabel,
+              errorMessage: String(err?.message || err).slice(0, 200),
+            },
+          });
+        }
+        throw err;
+      }
+
+      const lastTurn = turns[turns.length - 1];
+      const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
+      if (lastRep?.messageId || lastTurn?.messageId) {
+        workingMem.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
+      }
+
+      workingMem.lastSummaryMeta = {
+        status: 'success',
+        summarizedAt: Date.now(),
+        attemptedAt: Date.now(),
+        fromTurn: Math.max(1, Number(startFromRealTurn) + 1),
+        toTurn: realTurns.length,
+        modeKey: plan.modeKey,
+        modeLabel: plan.modeLabel,
+        usedModelId: plan.modelId,
+        usedModelLabel: usedChannel || plan.modelLabel,
+        providerLabel: plan.providerLabel,
+        routeLabel: plan.routeLabel,
+        inputTokens: sumInTok,
+        outputTokens: sumOutTok,
+        costUsd: anyUnknown ? null : sumUsd,
+        costUnknown: anyUnknown,
+        isFree: Boolean(plan.isFreeMode),
+        isManual: false,
+        estimated: false,
+        fallbackUsed: Boolean(plan.fallbackUsed),
+        fallbackReason: plan.fallbackReason || '',
+        errorMessage: '',
+      };
+
+      return {
+        memory: workingMem,
+        usedChannel: usedChannel || plan.modelLabel || '보조 모델',
+        segmentsCount: segments.length,
+        summaryMeta: workingMem.lastSummaryMeta,
+      };
     };
+
+    if (_bypassLock) return execRebuild();
+    const p = execRebuild();
+    activeSummaryLocks.set(lockKey, p);
+    try {
+      return await p;
+    } finally {
+      if (activeSummaryLocks.get(lockKey) === p) activeSummaryLocks.delete(lockKey);
+    }
   }
 
   function buildManualFullRebuildKit({ story, room, persona }) {
@@ -2241,7 +2862,16 @@ ${R.applyMacros(transcript, ctx)}
   }
 
   // CrStudioEnPack 실행기
-  async function compressMemoryObjectToEnglish({ mem, room, story, persona, prefs, secrets, onStatus }) {
+  async function compressMemoryObjectToEnglish({
+    mem,
+    room,
+    story,
+    persona,
+    prefs,
+    secrets,
+    onStatus,
+    allowPaidApi = true,
+  }) {
     if (!mem) return { compressedCount: 0, savedChars: 0 };
     mem.enPackMap = mem.enPackMap || {};
     const names = collectKnownRoomNames(room, story, persona);
@@ -2290,11 +2920,18 @@ ${R.applyMacros(transcript, ctx)}
     }
 
     if (!translatedList) {
+      if (!allowPaidApi) {
+        return { compressedCount: 0, savedChars: 0, skippedPaidApi: true };
+      }
+      const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '');
+      if (plan.isManualMode || plan.isFreeMode) {
+        throw new Error('현재 무료/수동 요약 모드이므로 유료 API 영문 압축을 실행하지 않습니다. 브라우저 내장 번역기를 사용하거나 API 연결 모드에서 실행해 주세요.');
+      }
       onStatus?.('보조 AI로 기억을 개조식 영문으로 압축하고 있습니다…');
       const batchPayload = JSON.stringify({ items: pending.map((p) => p.text) });
       const res = await runAuxiliaryLlmTask({
         taskKind: 'enpack',
-        channelPref: prefs?.rpSummarizerModel === 'manual_copy' ? 'auto_cheap' : prefs?.rpSummarizerModel,
+        channelPref: prefs?.rpSummarizerModel || 'auto_cheap',
         systemPrompt: EN_COMPRESS_SYS,
         userPrompt: batchPayload,
         room,
@@ -3878,6 +4515,9 @@ ${draftContent}
     getMemoryInjectionStats,
     searchRoomRpRecords,
     isWebBridgeAvailable,
+    isRoomSummaryRunning: (roomId) => activeSummaryLocks.has(String(roomId || 'global')),
+    resolveSummarizerPlan,
+    describeSummarizerRuntime,
     listAuxChannelOptions,
     pickAutoCheapModelSpec,
     buildSummaryPromptForRoom,

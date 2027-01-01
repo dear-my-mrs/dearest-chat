@@ -299,23 +299,23 @@ html:not([data-shell="crack"]) #viewChatRoom .dlg-quote {
   border-radius: 3px;
 }
 html:not([data-shell="crack"]) #viewChatRoom .msg-row.user {
-  align-items: stretch !important;
-  border-top: 1px solid var(--border-subtle) !important;
-  border-bottom: 1px solid var(--border-subtle) !important;
-  padding: 16px 0 !important;
+  align-items: flex-end !important;
+  border: 0 !important;
+  padding: 2px 0 !important;
 }
 html:not([data-shell="crack"]) #viewChatRoom .user-msg-line {
-  justify-content: space-between !important;
-  align-items: flex-start !important;
+  justify-content: flex-end !important;
+  align-items: flex-end !important;
 }
 html:not([data-shell="crack"]) #viewChatRoom .user-bubble {
-  max-width: 100% !important;
-  flex: 1 !important;
-  background: transparent !important;
-  border: 0 !important;
-  padding: 0 !important;
-  border-radius: 0 !important;
-  color: var(--chat-nar-ink) !important;
+  width: fit-content !important;
+  max-width: min(76%, 540px) !important;
+  flex: 0 1 auto !important;
+  background: var(--user-bubble) !important;
+  border: 1px solid var(--user-bubble-border) !important;
+  padding: 10px 15px !important;
+  border-radius: 18px 18px 4px 18px !important;
+  color: var(--user-bubble-ink) !important;
 }
 html:not([data-shell="crack"]) #viewChatRoom .user-persona-avatar {
   display: none !important;
@@ -1519,13 +1519,20 @@ html[data-shell="crack"] #viewChatRoom .model-bolt-ico,
 }
 html[data-shell="crack"] #viewChatRoom .crack-send-circle,
 #viewChatRoom .crack-send-circle {
-  background: var(--model-accent, var(--cr-surface-primary, var(--accent, #558cff))) !important;
-  color: var(--model-accent-ink, #ffffff) !important;
+  background: var(--send-btn-bg, #7f5cc9) !important;
+  color: var(--send-btn-ink, #ffffff) !important;
   border: 0 !important;
+}
+html[data-shell="crack"] #viewChatRoom .crack-send-circle:disabled,
+#viewChatRoom .crack-send-circle:disabled,
+#viewChatRoom .crack-send-circle.is-disabled {
+  background: var(--send-btn-disabled-bg, rgba(127, 92, 201, 0.34)) !important;
+  color: var(--send-btn-disabled-ink, rgba(255, 255, 255, 0.78)) !important;
+  cursor: default !important;
 }
 html[data-shell="crack"] #viewChatRoom .crack-send-circle.stop,
 .crack-send-circle.stop {
-  background: #ff4432 !important;
+  background: var(--down, #cc587c) !important;
   color: #ffffff !important;
 }
 
@@ -1806,14 +1813,14 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   overflow: hidden;
 }
 
-/* 크랙 대화 모델 선택 팝오버 (★ 내 즐겨찾기 기본 탭 + 빠른 검색 + 카드 하단 잘림 0%) */
+/* 크랙형 간결한 대화 모델 선택 팝오버 (단일 열 · 핵심 정보 우선 · 모바일 잘림 0%) */
 .popover-panel.cr-model-pop {
-  width: min(576px, calc(100vw - 24px)) !important;
-  max-height: min(540px, calc(100dvh - 88px)) !important;
-  padding: 14px 15px !important;
+  width: min(392px, calc(100vw - 24px)) !important;
+  max-height: min(500px, calc(100dvh - 88px)) !important;
+  padding: 12px 13px !important;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   overflow: hidden !important;
 }
 .cr-mpop-tabs {
