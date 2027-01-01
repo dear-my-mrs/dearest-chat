@@ -480,7 +480,7 @@
 
   // ==================== 3. CrStudioEnPack — 고유명사·인용문·수치 보호 개조식 영문 기억 압축 ====================
   const EN_PACK_GUIDE_NOTE =
-    '- 일부 배경 기억은 토큰 절약용 압축 영문 메모다(인물 이름·호칭·인용 대사는 한국어 원문 유지). RP 응답은 원래 한국어 서술로만 작성하고 영문 메모 형식을 절대 노출하지 않는다.';
+    '- Note: Telegraphic English notes below are internal memory (Korean names/honorifics/quotes kept exact); write all RP prose & dialogue strictly in Korean.';
   const EN_COMPRESS_SYS =
     'Compress Korean RP memory notes into ultra-concise telegraphic English notes to minimize LLM token count while preserving 100% of facts. Keep every QZ.. uppercase token, Arabic numeral, unit, and symbol (: ; / → ↔ = ≠ @) verbatim. Omit redundant articles (a/an/the) and filler words where unambiguous, strictly preserving who→whom direction, negation, uncertainty, causality, and timeline. Output ONLY a JSON object {"t":["compressed1",...]} matching input items count and order.';
 
@@ -1053,11 +1053,50 @@
 
   function resolveEnPackedText(mem, rawText, useEnPack) {
     const clean = String(rawText || '').trim();
-    if (!clean || !useEnPack || clean.length < 80) return { text: clean, packed: false };
+    if (!clean || !useEnPack || clean.length < 10) return { text: clean, packed: false };
     const h = tinyHash(clean);
     const hit = mem?.enPackMap?.[h];
     if (hit && typeof hit === 'string') return { text: hit, packed: true };
     return { text: clean, packed: false };
+  }
+
+  function resolveRelationTextsForApi(mem, r, useEnPack) {
+    const relPart = resolveEnPackedText(mem, r?.relation || '', useEnPack);
+    const trajPart = r?.trajectory ? resolveEnPackedText(mem, r.trajectory, useEnPack) : { text: '', packed: false };
+    const unresPart = r?.unresolved ? resolveEnPackedText(mem, r.unresolved, useEnPack) : { text: '', packed: false };
+    const knPart = resolveEnPackedText(mem, r?.knows || '', useEnPack);
+    const secPart = resolveEnPackedText(mem, r?.secrets || '', useEnPack);
+    const anySubPacked = relPart.packed || trajPart.packed || unresPart.packed;
+    let relJoined = [
+      relPart.text,
+      trajPart.text ? `${trajPart.packed ? 'shift' : '전환'}: ${trajPart.text}` : '',
+      unresPart.text ? `${unresPart.packed ? 'issue' : '쟁점'}: ${unresPart.text}` : '',
+    ]
+      .filter(Boolean)
+      .join(' / ');
+    let packed = anySubPacked || knPart.packed || secPart.packed;
+    if (!anySubPacked && useEnPack) {
+      const legacyJoined = [
+        r?.relation,
+        r?.trajectory ? `전환: ${r.trajectory}` : '',
+        r?.unresolved ? `쟁점: ${r.unresolved}` : '',
+      ]
+        .filter(Boolean)
+        .join(' / ');
+      const leg = resolveEnPackedText(mem, legacyJoined, true);
+      if (leg.packed) {
+        relJoined = leg.text;
+        packed = true;
+      }
+    }
+    return {
+      relText: relJoined,
+      knowsText: knPart.text,
+      secretsText: secPart.text,
+      knowsPacked: knPart.packed,
+      secretsPacked: secPart.packed,
+      packed,
+    };
   }
 
   const OVERFLOW_CARRIER_NOTE =
@@ -1522,6 +1561,7 @@
         JSON.stringify({
           ms: stableMilestoneTurn,
           en: useEnPack,
+          enCnt: useEnPack ? Object.keys(mem.enPackMap || {}).length : 0,
           tb: effectiveTokenBudget,
           all: isSendAll,
           pol: resolvedPolicy,
@@ -1622,24 +1662,18 @@
           );
           for (const r of baseRels) {
             const rKey = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
-            const relObj = resolveEnPackedText(
-              mem,
-              [r.relation, r.trajectory ? `전환: ${r.trajectory}` : '', r.unresolved ? `쟁점: ${r.unresolved}` : '']
-                .filter(Boolean)
-                .join(' / '),
-              useEnPack
-            );
-            const knObj = resolveEnPackedText(mem, r.knows || '', useEnPack);
-            const secObj = resolveEnPackedText(mem, r.secrets || '', useEnPack);
-            if (relObj.packed || knObj.packed || secObj.packed) snapEnUsed = true;
+            const rt = resolveRelationTextsForApi(mem, r, useEnPack);
+            if (rt.packed) snapEnUsed = true;
+            const knLbl = rt.knowsPacked ? 'knows' : '아는 사실';
+            const secLbl = rt.secretsPacked ? 'unaware' : '모르는 비밀/오해';
             const fullLine =
               baseRels.length <= 5 || r.pinned || r.userEdited || isSendAll
-                ? `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${relObj.text}${
+                ? `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${rt.relText}${
                     r.speech ? ` (호칭/말투: ${r.speech})` : ''
-                  }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`
-                : `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${String(relObj.text).split(/[./]/)[0].trim().slice(0, 68)}${
+                  }${rt.knowsText ? ` | ${knLbl}: ${rt.knowsText}` : ''}${rt.secretsText ? ` | ${secLbl}: ${rt.secretsText}` : ''}`
+                : `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${String(rt.relText).split(/[./]/)[0].trim().slice(0, 68)}${
                     r.speech ? ` (${r.speech})` : ''
-                  }${secObj.text ? ` | 미인지: ${String(secObj.text).slice(0, 54)}` : ''}`;
+                  }${rt.secretsText ? ` | ${rt.secretsPacked ? 'unaware' : '미인지'}: ${String(rt.secretsText).slice(0, 54)}` : ''}`;
             const lTok = estimateMemoryTokens(fullLine);
             if (relUsed + lTok + 12 <= Math.min(relQuota, stableRemTok)) {
               baseRelLines.push(fullLine);
@@ -1666,7 +1700,9 @@
           if (baseFacts.length && stableRemTok > 45) {
             const fLines = [];
             for (const f of baseFacts.slice(-14)) {
-              const ln = `  - ${f.statement}`;
+              const fObj = resolveEnPackedText(mem, f.statement, useEnPack);
+              if (fObj.packed) snapEnUsed = true;
+              const ln = `  - ${fObj.text}`;
               const lt = estimateMemoryTokens(ln);
               if (lt + 12 <= Math.min(stableRemTok, 180)) {
                 fLines.push(ln);
@@ -1769,8 +1805,9 @@
       // D2) 장면 변동 기억(deltaBlock): 남은 토큰 예산(effectiveTokenBudget - stableWrappedTok) 안에서만 엄격 조립!
       const remainingForDelta = Math.max(0, effectiveTokenBudget - stableWrappedTok);
       const deltaHdr = [
-        `# 현재 장면 기억 보충`,
+        `# 현재 장면 기억 보충 (최신 우선)`,
         `기준 기억 이후 갱신된 현재 상황·인물 태도 변화 및 지금 대화와 직접 관련된 과거 기억이다.`,
+        `- 앞선 기준 기록(<rph_milestone_archive>)과 동일 인물의 태도·호칭·인지 또는 상황이 다를 경우, 아래 최신 기록이 앞선 기준 기록을 100% 대체(최우선 적용)한다.`,
       ];
       const deltaWrapOverhead = estimateMemoryTokens(`<rph_scene_focus>\n${deltaHdr.join('\n')}\n${footerLine}\n</rph_scene_focus>`) + 6;
       let deltaAvailTok = Math.max(0, remainingForDelta - deltaWrapOverhead);
@@ -1833,14 +1870,14 @@
         if (deltaRels.length) {
           const dRelLines = [];
           for (const r of deltaRels) {
-            const line = `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${[
-              r.relation,
-              r.trajectory ? `전환: ${r.trajectory}` : '',
-              r.unresolved ? `쟁점: ${r.unresolved}` : '',
-            ]
-              .filter(Boolean)
-              .join(' / ')}${r.speech ? ` (호칭: ${r.speech})` : ''}${r.knows ? ` | 아는 사실: ${r.knows}` : ''}${
-              r.secrets ? ` | 미인지/오해: ${r.secrets}` : ''
+            const rt = resolveRelationTextsForApi(mem, r, useEnPack);
+            if (rt.packed) usedAnyEnPack = true;
+            const knLbl = rt.knowsPacked ? 'knows' : '아는 사실';
+            const secLbl = rt.secretsPacked ? 'unaware' : '미인지/오해';
+            const line = `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${rt.relText}${
+              r.speech ? ` (호칭: ${r.speech})` : ''
+            }${rt.knowsText ? ` | ${knLbl}: ${rt.knowsText}` : ''}${
+              rt.secretsText ? ` | ${secLbl}: ${rt.secretsText}` : ''
             }`;
             const lt = estimateMemoryTokens(line);
             if (relDeltaUsed + lt + 12 <= relDeltaCap && lt + 12 <= deltaAvailTok) {
@@ -1858,7 +1895,9 @@
         if (deltaFacts.length && deltaAvailTok > 30) {
           const dfLines = [];
           for (const f of deltaFacts.slice(-6)) {
-            const ln = `  - ${f.statement}`;
+            const fObj = resolveEnPackedText(mem, f.statement, useEnPack);
+            if (fObj.packed) usedAnyEnPack = true;
+            const ln = `  - ${fObj.text}`;
             const lt = estimateMemoryTokens(ln);
             if (lt + 10 <= deltaAvailTok) {
               dfLines.push(ln);
@@ -2071,21 +2110,14 @@
           const overflowRelLines = [];
 
           for (const r of sortedRels) {
-            const fullRelRaw = [
-              r.relation,
-              r.trajectory ? `전환: ${r.trajectory}` : '',
-              r.unresolved ? `쟁점: ${r.unresolved}` : '',
-            ]
-              .filter(Boolean)
-              .join(' / ');
-            const relObj = resolveEnPackedText(mem, fullRelRaw, useEnPack);
-            const knObj = resolveEnPackedText(mem, r.knows || '', useEnPack);
-            const secObj = resolveEnPackedText(mem, r.secrets || '', useEnPack);
-            if (relObj.packed || knObj.packed || secObj.packed) usedAnyEnPack = true;
+            const rt = resolveRelationTextsForApi(mem, r, useEnPack);
+            if (rt.packed) usedAnyEnPack = true;
+            const knLbl = rt.knowsPacked ? 'knows' : '아는 사실';
+            const secLbl = rt.secretsPacked ? 'unaware' : '모르는 비밀/오해';
 
-            const fullLine = `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${relObj.text}${
+            const fullLine = `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${rt.relText}${
               r.speech ? ` (호칭/말투: ${r.speech})` : ''
-            }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`;
+            }${rt.knowsText ? ` | ${knLbl}: ${rt.knowsText}` : ''}${rt.secretsText ? ` | ${secLbl}: ${rt.secretsText}` : ''}`;
 
             const fromLow = String(r.from || '').trim().toLowerCase();
             const toLow = String(r.to || '').trim().toLowerCase();
@@ -3751,6 +3783,7 @@
     fromRealTurn,
     scope = 'all',
     deltaEconomy = false,
+    includeEnPack = false,
   }) {
     const effStory = story || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
@@ -3794,6 +3827,9 @@
     const deltaHint = deltaEconomy
       ? '\n5. [비용 절감 델타 모드] currentSituation은 기존 문장 중 실제로 달라진 사항만 최소 수정하고 변화가 없으면 빈 문자열("")로 두세요.'
       : '';
+    const enPackHint = includeEnPack
+      ? `\n${deltaEconomy ? '6' : '5'}. [영문 압축 전송 동시 생성] 한국어 본문 필드(UI 표시용)는 그대로 한국어로 작성하고, 대응하는 en* 필드에는 AI 프롬프트 전송용 개조식 영문(관사 a/an/the·군더더기 생략, 핵심 사실·인과만 압축)을 함께 작성하세요. 단, 인물/장소/아이템 고유명사, 한국어 호칭·말투 표현, 따옴표 대사("…", '…'), 숫자·날짜·시각은 절대 영어로 번역하거나 음차하지 말고 한국어/숫자 원문 그대로 유지하세요.`
+      : '';
 
     const contextObj =
       normScope === 'observe'
@@ -3817,6 +3853,25 @@
             relations: prevMem.relations,
           };
 
+    const enRelFields = includeEnPack
+      ? `,
+      "enRelation": "telegraphic English of relation (keep Korean names/honorifics/numbers exact)",
+      "enTrajectory": "telegraphic English of trajectory (optional)",
+      "enUnresolved": "telegraphic English of unresolved (optional)",
+      "enKnows": "telegraphic English of knows",
+      "enSecrets": "telegraphic English of secrets"`
+      : '';
+    const enFactField = includeEnPack ? `, "enStatement": "telegraphic English of statement (keep Korean names/numbers exact)"` : '';
+    const enCardField = includeEnPack
+      ? `,
+      "enSummary": "telegraphic English of summary (keep Korean proper nouns/honorifics/quotes/numbers exact)"`
+      : '';
+    const enSitFsFields = includeEnPack
+      ? `,
+  "enCurrentSituation": "telegraphic English of currentSituation (keep Korean proper nouns/numbers exact)",
+  "enForeshadowing": "telegraphic English bullets of foreshadowing (keep Korean proper nouns/numbers exact)"`
+      : '';
+
     const schemaJson =
       normScope === 'observe'
         ? `{
@@ -3832,11 +3887,11 @@
       "unresolved": "남아 있는 갈등 / 쟁점 (선택)",
       "speech": "현재 호칭 및 말투 특징",
       "knows": "이 인물이 직접 확인해 알고 있는 사실",
-      "secrets": "이 인물이 아직 모르거나 오해하고 있는 사실"
+      "secrets": "이 인물이 아직 모르거나 오해하고 있는 사실"${enRelFields}
     }
   ],
   "facts": [
-    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"] }
+    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"]${enFactField} }
   ]
 }`
         : normScope === 'memory'
@@ -3845,26 +3900,26 @@
     {
       "title": "20자 이내 주제 명사구",
       "summary": "300자 이내 장기 보존 사실 평서문",
-      "supersedesTitle": "갱신할 기존 카드 제목 (없으면 빈 문자열)"
+      "supersedesTitle": "갱신할 기존 카드 제목 (없으면 빈 문자열)"${enCardField}
     }
   ],
   "currentSituation": "현재 날짜·시각·장소와 직전 장면의 핵심 상황 2~4줄",
   "newEventLog": "• 이번 대화에서 새로 일어난 핵심 사건만 시간순 불릿으로 작성",
   "foreshadowing": "• 현재 시점 기준 아직 회수되지 않은 열린 약속, 기한, 복선 목록",
-  "newTimeline": "• 날짜/회차 전환점이 새로 생겼을 때만 '[시점] 사건' 불릿 작성"
+  "newTimeline": "• 날짜/회차 전환점이 새로 생겼을 때만 '[시점] 사건' 불릿 작성"${enSitFsFields}
 }`
         : `{
   "newOrUpdatedCards": [
     {
       "title": "20자 이내 주제 명사구",
       "summary": "300자 이내 장기 보존 사실 평서문 (관계 전환 / 약속 / 비밀 / 주요 사건 결과)",
-      "supersedesTitle": "기존 카드 중 이 내용으로 갱신·대체할 카드 제목 (없으면 빈 문자열)"
+      "supersedesTitle": "기존 카드 중 이 내용으로 갱신·대체할 카드 제목 (없으면 빈 문자열)"${enCardField}
     }
   ],
   "currentSituation": "현재 날짜·시각·장소와 직전 장면의 핵심 상황 2~4줄",
   "newEventLog": "• 이번 대화에서 새로 일어난 핵심 사건만 시간순 불릿으로 작성",
   "foreshadowing": "• 현재 시점 기준 아직 회수되지 않은 열린 약속, 기한, 복선, 숨겨진 물증 전체 목록 (이미 해결된 복선은 제외)",
-  "newTimeline": "• 날짜/회차 전환점이 새로 생겼을 때만 '[시점] 사건 : 요약' 불릿 작성",
+  "newTimeline": "• 날짜/회차 전환점이 새로 생겼을 때만 '[시점] 사건 : 요약' 불릿 작성"${enSitFsFields},
   "relations": [
     {
       "from": "인물 이름",
@@ -3874,11 +3929,11 @@
       "unresolved": "남아 있는 갈등 / 쟁점 (선택)",
       "speech": "현재 호칭 및 말투 특징",
       "knows": "이 인물이 직접 확인해 알고 있는 사실",
-      "secrets": "이 인물이 아직 모르거나 오해하고 있는 사실"
+      "secrets": "이 인물이 아직 모르거나 오해하고 있는 사실"${enRelFields}
     }
   ],
   "facts": [
-    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"] }
+    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"]${enFactField} }
   ]
 }`;
 
@@ -3890,7 +3945,7 @@ ${scopeHeading}
 1. 이미 기존 기록에 정리된 사실을 표현만 바꿔 중복 생성하지 마세요.
 2. 신규 대화에서 기존 설정·관계·상황이 변경되었거나 오해가 풀렸다면 최신 확정 상태를 우선 반영하세요. 단, pinned가 true인 사용자 고정 항목은 절대 임의로 삭제하거나 왜곡하지 마세요.
 3. 기억 카드에는 핵심 사건·약속·관계 전환·중요 설정만(title 20자 이내 명사구, summary 300자 이내 한국어 평서문) 작성하세요.
-4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${deltaHint}
+4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${deltaHint}${enPackHint}
 
 [기존 기록 요약본]
 ${JSON.stringify(contextObj, null, 2)}
@@ -3950,6 +4005,7 @@ ${schemaJson}
       fromRealTurn: prevSumTurn,
       scope: normScope,
       deltaEconomy: Boolean(prefs?.rpEconomyDelta),
+      includeEnPack: Boolean(prefs?.rpEnPackEnabled),
     });
   }
 
@@ -3958,6 +4014,15 @@ ${schemaJson}
     const allowMemMerge = normScope === 'all' || normScope === 'memory';
     const allowObsMerge = normScope === 'all' || normScope === 'observe';
     const prevMem = ensureRichMemory(rawPrevMem);
+    const nextEnPackMap = { ...(prevMem.enPackMap || {}) };
+    const tryStoreEnPair = (koRaw, enRaw) => {
+      const ko = String(koRaw || '').trim();
+      const en = String(enRaw || '').trim();
+      if (ko.length < 10 || !en) return;
+      if (verifyEnCompressed(ko, en)) {
+        nextEnPackMap[tinyHash(ko)] = en;
+      }
+    };
     const cleaned = String(rawReply || '').trim();
     const jsonMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i) || cleaned.match(/(\{[\s\S]*\})/);
     if (!jsonMatch) {
@@ -3992,6 +4057,7 @@ ${schemaJson}
       const cleanTitle = String(rawC.title || '기억').trim().slice(0, 28);
       const cleanSum = String(rawC.summary || '').trim().slice(0, 380);
       if (!cleanSum) continue;
+      if (rawC.enSummary) tryStoreEnPair(cleanSum, rawC.enSummary);
       const supKey = normalizeCardKey(rawC.supersedesTitle || '');
       const titleKey = normalizeCardKey(cleanTitle);
       const sumSig = cleanSum.toLowerCase().replace(/[^가-힣a-z0-9]/g, '').slice(0, 42);
@@ -4074,6 +4140,7 @@ ${schemaJson}
       for (const inf of parsed.facts) {
         const st = String(inf?.statement || '').trim();
         if (!st) continue;
+        if (inf?.enStatement) tryStoreEnPair(st, inf.enStatement);
         const dup = mergedFacts.some((f) => String(f?.statement || '').trim() === st);
         if (!dup) {
           mergedFacts.push({
@@ -4093,6 +4160,11 @@ ${schemaJson}
 
     for (const ir of incomingRels) {
       if (!ir || (!ir.from && !ir.relation && !ir.knows)) continue;
+      if (ir.relation && ir.enRelation) tryStoreEnPair(ir.relation, ir.enRelation);
+      if (ir.trajectory && ir.enTrajectory) tryStoreEnPair(ir.trajectory, ir.enTrajectory);
+      if (ir.unresolved && ir.enUnresolved) tryStoreEnPair(ir.unresolved, ir.enUnresolved);
+      if (ir.knows && ir.enKnows) tryStoreEnPair(ir.knows, ir.enKnows);
+      if (ir.secrets && ir.enSecrets) tryStoreEnPair(ir.secrets, ir.enSecrets);
       const pairKey = `${String(ir.from || '').trim().toLowerCase()}->${String(ir.to || '').trim().toLowerCase()}`;
       const hitIdx = mergedRelations.findIndex(
         (pr) => `${String(pr.from || '').trim().toLowerCase()}->${String(pr.to || '').trim().toLowerCase()}` === pairKey
@@ -4188,6 +4260,14 @@ ${schemaJson}
       nextForeshadowing = formatThreadsToText(nextThreadsList, { includeClosed: false });
     }
 
+    if (allowMemMerge && !locked.currentSituation && nextSituation && parsed.enCurrentSituation) {
+      tryStoreEnPair(nextSituation, parsed.enCurrentSituation);
+    }
+    if (allowMemMerge && !locked.foreshadowing && nextForeshadowing && parsed.enForeshadowing) {
+      tryStoreEnPair(nextForeshadowing, parsed.enForeshadowing);
+      if (parsed.foreshadowing) tryStoreEnPair(String(parsed.foreshadowing).trim(), parsed.enForeshadowing);
+    }
+
     const nextTimelineList = allowMemMerge ? parseTimelineTextToList(nextTimeline) : prevMem.timelineList || [];
     const nextMemCursor = allowMemMerge
       ? Math.max(Number(prevMem.lastMemorySummarizedTurn ?? prevMem.lastSummarizedTurn) || 0, Number(totalTurns) || 0)
@@ -4198,6 +4278,7 @@ ${schemaJson}
 
     return ensureRichMemory({
       ...prevMem,
+      enPackMap: nextEnPackMap,
       summaryCards: mergedCards,
       currentSituation: nextSituation,
       eventLog: nextEventLog,
@@ -4493,6 +4574,7 @@ ${schemaJson}
             hasPrologue,
             totalRealTurns: seg.endRealTurn,
             fromRealTurn: seg.fromRealTurn,
+            includeEnPack: Boolean(prefs?.rpEnPackEnabled),
           });
           const res = await runAuxiliaryLlmTask({
             taskKind: 'summary',
@@ -4654,16 +4736,25 @@ ${schemaJson}
 
     const rawTargets = [];
     for (const c of mem.summaryCards || []) {
-      if (c?.enabled !== false && String(c?.summary || '').trim().length >= 80) {
+      if (c?.enabled !== false && String(c?.summary || '').trim().length >= 12) {
         rawTargets.push(String(c.summary).trim());
       }
     }
-    for (const fld of [mem.currentSituation, mem.eventLog, mem.foreshadowing, mem.timeline]) {
-      if (String(fld || '').trim().length >= 80) rawTargets.push(String(fld).trim());
+    const formattedOpenFs =
+      Array.isArray(mem.threadsList) && mem.threadsList.length
+        ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+        : '';
+    for (const fld of [mem.currentSituation, mem.eventLog, mem.foreshadowing, formattedOpenFs, mem.timeline]) {
+      if (String(fld || '').trim().length >= 12) rawTargets.push(String(fld).trim());
     }
     for (const r of mem.relations || []) {
       for (const rf of [r?.relation, r?.trajectory, r?.unresolved, r?.knows, r?.secrets]) {
-        if (String(rf || '').trim().length >= 80) rawTargets.push(String(rf).trim());
+        if (String(rf || '').trim().length >= 12) rawTargets.push(String(rf).trim());
+      }
+    }
+    for (const f of mem.facts || []) {
+      if (f?.enabled !== false && String(f?.statement || '').trim().length >= 12) {
+        rawTargets.push(String(f.statement).trim());
       }
     }
 

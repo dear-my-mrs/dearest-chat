@@ -8785,12 +8785,12 @@
                    </div>
                  </div>
 
-                 <div class="sw-sec-h"><span>영문으로 줄여 보내기 (선택 · 수동 압축)</span></div>
+                 <div class="sw-sec-h"><span>영문으로 줄여 보내기 (선택 · 추가 호출 0회)</span></div>
                  <div class="sw-grp">
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">영문 압축 전송</div>
-                       <div class="sw-sub">내 화면은 한국어 그대로 두고 AI 전송본만 압축합니다 (자동 요약 시 추가 과금 호출은 실행하지 않음)</div>
+                       <div class="sw-sub">내 화면은 한국어 그대로 두고 AI 전송본만 개조식 영문으로 압축합니다 (2·4턴 자동 요약 시 추가 API 호출 없이 동시 생성)</div>
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetEnPack" ${state.prefs.rpEnPackEnabled ? 'checked' : ''}>
                    </div>
@@ -11082,7 +11082,7 @@
             toast(
               res.compressedCount > 0
                 ? `기억 ${res.compressedCount}건을 영문 메모로 압축했습니다.`
-                : '새로 압축할 80자 이상 기억이 아직 없습니다.'
+                : '새로 압축할 미압축 기억 항목이 없습니다.'
             );
           } catch (err) {
             toast(err.message || '영문 압축 실패', 'err', 4000);

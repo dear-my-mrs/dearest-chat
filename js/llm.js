@@ -1073,10 +1073,14 @@
       breakdownChars.stateHudRules += `\n${stateDefBlk}`;
     }
 
-    // 3-4) 상황 이미지 규칙 (작품 본문에 이미 이미지 규칙이 정의돼 있으면 중복 생략 + 언더스코어 다중 조합 태그는 축 분해 압축으로 수천~수만 토큰 절감!)
+    // 3-4) 상황 이미지 규칙 (작품 본문에 이미 '## img rule' 또는 실제 이미지 태그 목록이 정의돼 있으면 중복 생략.
+    //      단, 본문에 '{{img::분류::상황}}' 같은 형식 안내 예시 1~2개만 적혀 있을 때는 실제 업로드 미디어 카탈로그(분류/상황)를 반드시 주입!)
+    const concreteMainImgTags = ((story?.mainPrompt || '').match(/\{\{img::[^}\r\n]+\}\}/gi) || []).filter(
+      (tag) => !/\{\{img::\s*(?:분류|캐릭터|인물|이름|키워드|태그|category|char|name)\s*::\s*(?:상황|감정|상태|장면|표정|situation|emotion)\s*\}\}/i.test(tag)
+    );
     const mainAlreadyDefinesImgCatalog =
       /##\s*img\s*rule/i.test(story?.mainPrompt || '') ||
-      /\{\{img::[^}\r\n]+\}\}/i.test(story?.mainPrompt || '');
+      concreteMainImgTags.length >= 6;
 
     if (cr.imageRuleMode !== 'off' && !mainAlreadyDefinesImgCatalog && (discoveredImgKeys.length || mediaItems.length)) {
       const notesMap = story?.mediaNotes || {};
