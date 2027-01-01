@@ -12960,7 +12960,7 @@
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
                 <a class="btn sm primary" id="lnkCrackBookmarklet" href="javascript:void(0)" title="북마크바(즐겨찾기줄)로 마우스로 끌어다 놓은 뒤 크랙 채팅방에서 클릭하세요" style="text-decoration:none">★ 크랙 전수추출 (북마크바로 드래그)</a>
                 <button type="button" class="btn sm" id="btnCopyCrackFullExtractor">콘솔 코드 복사</button>
-                <a class="btn sm" href="./userscript/dearest-web-bridge.user.js" target="_blank" rel="noopener">Tampermonkey 브릿지 설치</a>
+                <a class="btn sm" href="https://raw.githubusercontent.com/dear-my-mrs/dearest-chat/main/userscript/dearest-web-bridge.user.js" target="_blank" rel="noopener">Tampermonkey 브릿지 설치</a>
               </div>
             </div>
 

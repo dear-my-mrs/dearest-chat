@@ -4,8 +4,8 @@
 // @version      1.3.0
 // @description  크랙(crack.wrtn.ai) 2,000턴+ 초장편 채팅방 원문(1턴~끝턴 무손실·스와이프·숨김 주석 보존)·페르소나·유저노트·RP 도우미 기억 원클릭 이주 및 구독형 웹 창(ChatGPT / Claude / Gemini) 0원 요약
 // @author       dear-my-mrs
-// @downloadURL  https://dear-my-mrs.github.io/dearest-chat/userscript/dearest-web-bridge.user.js
-// @updateURL    https://dear-my-mrs.github.io/dearest-chat/userscript/dearest-web-bridge.user.js
+// @downloadURL  https://raw.githubusercontent.com/dear-my-mrs/dearest-chat/main/userscript/dearest-web-bridge.user.js
+// @updateURL    https://raw.githubusercontent.com/dear-my-mrs/dearest-chat/main/userscript/dearest-web-bridge.user.js
 // @match        https://crack.wrtn.ai/*
 // @match        http://localhost:*/*
 // @match        http://127.0.0.1:*/*

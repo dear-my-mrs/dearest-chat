@@ -16,7 +16,8 @@
 
   const DEFAULT_COLAB_NOTEBOOK_URL =
     'https://colab.research.google.com/github/dear-my-mrs/dearest-chat/blob/main/cloud/dearest-colab-bridge.ipynb';
-  const DEFAULT_USERSCRIPT_PATH = './userscript/dearest-web-bridge.user.js';
+  const DEFAULT_USERSCRIPT_PATH =
+    'https://raw.githubusercontent.com/dear-my-mrs/dearest-chat/main/userscript/dearest-web-bridge.user.js';
 
   const WEB_AI_URLS = {
     chatgpt: 'https://chatgpt.com/',
