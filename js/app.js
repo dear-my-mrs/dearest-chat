@@ -4861,6 +4861,7 @@
         extraUserText: userText,
         isContinue,
       });
+      if (payloadRoomSnap._rpFullBase) room._rpFullBase = payloadRoomSnap._rpFullBase;
       const memSent = payload.memoryCarrierMeta?.metrics;
       if (memSent?.mode === 'all' && memSent.omittedCardCount > 0 && state._fullMemoryCutNotified !== room.id) {
         state._fullMemoryCutNotified = room.id;
@@ -4980,6 +4981,7 @@
         prefs: state.prefs,
         secrets: state.secrets,
         scope: autoPlan.scope,
+        auto: true,
       })
         .then(async (res) => {
           const merged = RP.rebaseOrganizedMemory(prevMemBackup, room.rpMemory, res.memory);
@@ -4988,6 +4990,7 @@
           room._rpNeedsRefresh = false;
           room._rpRetryPending = false;
           room._rpRetryCount = 0;
+          room._rpRetryAtTurn = 0;
           await S.saveRoom(room);
           if (state.nav === 'chatroom' && state.activeRoomId === room.id) {
             renderActiveChatRoom();
@@ -4997,6 +5000,7 @@
           console.warn('[Auto Long-Term Memory]', e);
           room._rpRetryCount = (Number(room._rpRetryCount) || 0) + 1;
           room._rpRetryPending = room._rpRetryCount <= 2;
+          room._rpRetryAtTurn = autoPlan.confirmedTurns + (room._rpRetryCount >= 2 ? Math.max(4, autoPlan.rules.memoryEvery) : 1);
           await S.saveRoom(room).catch(() => {});
         });
     }
@@ -6983,6 +6987,7 @@
       const stats = RP.getMemoryInjectionStats(room, story, persona, state.prefs);
       const mCap = Math.max(3000, Math.min(100000, Number(state.prefs.rpMainBudgetChars) || 50000));
       const subOn = state.prefs.rpSubCarrierEnabled !== false;
+      const sendsAll = room.rpSendAllMemory !== undefined ? Boolean(room.rpSendAllMemory) : state.prefs.rpMemorySelectionMode === 'all';
       const errLogs = RP.getRpErrorLogs ? RP.getRpErrorLogs() : [];
       const latestErr = mem.lastSummaryMeta?.status === 'error' ? mem.lastSummaryMeta.errorMessage : errLogs[0]?.message || '';
       const lvList = [
@@ -7016,9 +7021,9 @@
               <b>저장된 기억</b>
               <small>${
                 stats.masterOn
-                  ? `확인됨 ${itemRows.filter((r) => r[3]).length}개 · ${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${
-                      subOn ? ' · 서브 켜짐' : ''
-                    }`
+                  ? sendsAll
+                      ? `확인됨 ${itemRows.filter((r) => r[3]).length}개 · ${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${subOn ? ' · 서브 켜짐' : ''}`
+                      : `저장 ${stats.memoryOnlyChars.toLocaleString()}자 중 관련 기억만 골라 전송 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)`
                   : `전달 꺼짐 · 상한 ${mCap.toLocaleString()}자`
               }</small>
             </div>
@@ -7829,7 +7834,7 @@
             <div class="sw-row sw-stack">
               <div class="sw-rm">
                 <div class="sw-t">기억 전달 분량 상한 (최대 10만자)</div>
-                <div class="sw-sub">AI에게 붙여 보내는 장기기억의 최대 글자 수 / 3,000~100,000자 (기본 50,000자)</div>
+                <div class="sw-sub">${state.prefs.rpMemorySelectionMode === 'all' ? 'AI에게 붙여 보내는 장기기억의 최대 글자 수 / 3,000~100,000자 (기본 50,000자)' : "'전체 기억 전달'일 때의 한도입니다. 지금은 관련 기억만 골라 보내는 방식이라 쓰이지 않습니다"}</div>
               </div>
               <div class="rph-cap-bar">
                 <span class="rph-cap-chips">
@@ -9529,7 +9534,7 @@
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
                        <div class="sw-t">AI에게 전송하는 기억 분량 상한 (현재 최대 ${mainCap.toLocaleString()}자)</div>
-                       <div class="sw-sub">장기기억·인물 관계·복선·자료집 합산 주입 한도입니다 (최대 100,000자 지원)</div>
+                       <div class="sw-sub">${state.prefs.rpMemorySelectionMode === 'all' ? '장기기억·인물 관계·복선·자료집 합산 주입 한도입니다 (최대 100,000자 지원)' : "위에서 '전체 기억 전달'을 골랐을 때의 한도입니다. 지금은 관련 기억만 골라 보내므로 쓰이지 않습니다"}</div>
                      </div>
                      <div class="rph-cap-chips" style="flex-wrap:wrap">
                        ${[15000, 30000, 50000, 80000, 100000]
@@ -17308,7 +17313,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.4.0')
+        .register('./sw.js?v=5.4.1')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

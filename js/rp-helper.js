@@ -717,6 +717,8 @@
         ? 'all'
         : '';
 
+    // 실패한 자동 정리를 매 턴 되풀이하지 않는다 (요청마다 비용이 든다)
+    const coolingDown = !normForce && Number(room?._rpRetryAtTurn) > confirmedTurns;
     const wantMem = normForce
       ? normForce === 'all' || normForce === 'memory'
       : Boolean(rules.enabled && rules.memoryEnabled && (memPending >= rules.memoryEvery || room?._rpNeedsRefresh || room?._rpRetryPending) && memPending > 0);
@@ -731,7 +733,7 @@
     const alreadyDoneSameRange = !normForce && scope !== 'none' && completedOrganizeSignatures.has(rangeSignature);
 
     return {
-      due: scope !== 'none' && confirmedTurns > 0 && !alreadyDoneSameRange,
+      due: scope !== 'none' && confirmedTurns > 0 && !alreadyDoneSameRange && !coolingDown,
       scope,
       wantMemory: wantMem,
       wantObserve: wantObs,
@@ -911,6 +913,12 @@
       base.lastObserveSummarizedTurn = legacyLast;
     } else {
       base.lastObserveSummarizedTurn = Math.max(0, Number(base.lastObserveSummarizedTurn) || 0);
+    }
+    // 전체 정리 지점은 있는데 기억·인물 지점이 모두 0이면 가져오기에서 값이 빠진 것이다.
+    // 0으로 두면 고정 기억이 만들어지지 않아 캐시를 못 쓰고, 자동 정리가 1턴부터 전부 다시 시작된다.
+    if (legacyLast > 0 && !base.lastMemorySummarizedTurn && !base.lastObserveSummarizedTurn) {
+      base.lastMemorySummarizedTurn = legacyLast;
+      base.lastObserveSummarizedTurn = legacyLast;
     }
     base.lastSummarizedTurn = Math.max(legacyLast, base.lastMemorySummarizedTurn, base.lastObserveSummarizedTurn);
     return base;
@@ -1369,6 +1377,101 @@
     return { text: outText, deferredCount, compacted: deferredCount > 0 };
   }
 
+  // 전체 전달에서 앞쪽에 고정해 둘 기억 묶음을 만든다. 한 번 만든 묶음은 room._rpFullBase에 두고 같은 글을 계속 쓴다.
+  // 사용자가 지운 기억이 남지 않도록, 묶음에 든 항목이 하나라도 사라지면 다시 만든다.
+  function buildFullMemoryBase(room, mem, { flags, useEnPack, userName, cards, memoryLines, milestone, bucket, cap, header, footer }) {
+    let packed = false;
+    const entries = [];
+    const add = (sec, key, line, extra = {}) => entries.push({ sec, key: `${sec}:${key}`, line, hash: tinyHash(line), ...extra });
+    const isLive = (turn) => milestone > 0 && Number(turn) > milestone;
+    if (flags.useRelations) {
+      for (const r of mem.relations || []) {
+        if (!r || (!r.from && !r.relation && !r.knows)) continue;
+        const t = resolveRelationTextsForApi(mem, r, useEnPack);
+        if (t.packed) packed = true;
+        const relKey = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
+        add('rel', relKey, `- ${r.from || '?'} → ${r.to || userName || '상대'}: ${t.relText}${r.speech ? ` (호칭/말투: ${r.speech})` : ''}${t.knowsText ? ` | 아는 사실: ${t.knowsText}` : ''}${t.secretsText ? ` | 모르는 비밀/오해: ${t.secretsText}` : ''}`, { relKey, pin: r.pinned || r.userEdited, live: isLive(r.updatedTurn) });
+      }
+      for (const f of mem.facts || []) {
+        if (!f || f.enabled === false || !f.statement) continue;
+        const t = resolveEnPackedText(mem, f.statement, useEnPack);
+        if (t.packed) packed = true;
+        add('fact', f.id || tinyHash(f.statement), `- ${t.text}`, { pin: f.pinned || f.userEdited, live: isLive(f.updatedTurn) });
+      }
+      for (const a of mem.actors || []) {
+        if (!a?.name || a.isPlayer || (!a.role && !a.profile)) continue;
+        add('actor', a.name, `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`, { pin: a.pinned || a.userEdited });
+      }
+      for (const s of mem.speechRows || []) {
+        if (!s?.from || (!s.address && !s.reg && !s.note)) continue;
+        add('speech', `${s.from}->${s.to || ''}`, `- ${s.from} → ${s.to || userName || '상대'}: ${[s.address, s.reg, s.note].filter(Boolean).join(' / ')}`, { pin: s.pinned || s.userEdited });
+      }
+    }
+    cards.forEach((c) => {
+      const t = resolveEnPackedText(mem, c.summary || '', useEnPack);
+      if (t.packed) packed = true;
+      const cardId = c.id || `idx_${(mem.summaryCards || []).indexOf(c)}`;
+      add('card', cardId, `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${t.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}`, { cardId, pin: c.pinned || c.userEdited, live: isLive(c.sourceTurnEnd) });
+    });
+    for (const l of memoryLines) add(l.kind, tinyHash(l.text), l.text);
+
+    // 연표나 사건 일지에 같은 줄이 두 번 들어 있으면 한 번만 보낸다
+    const byKey = new Map(entries.map((e) => [e.key, e]));
+    const list = [...byKey.values()];
+    const sizeOf = (arr) => arr.reduce((s, e) => s + e.line.length + 1, 0);
+    const sig = tinyHash(JSON.stringify([bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
+    const limit = Math.max(2000, cap);
+    const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
+
+    let snap = room?._rpFullBase;
+    let changed = [];
+    const usable = snap && snap.sig === sig && Object.keys(snap.sent).every((k) => byKey.has(k));
+    if (usable) changed = changedFor(snap);
+    if (!usable || snap.text.length + sizeOf(changed) > limit) {
+      const SECTIONS = [['card', '장기기억 카드'], ['rel', '인물 관계 및 인지 (독심 금지)'], ['fact', '확정 인지 사실'], ['actor', '등장인물 프로필'], ['speech', '호칭 / 말투 규칙'], ['timeline', '연표'], ['log', '사건 일지'], ['closed', '마무리된 복선 / 약속']];
+      const pool = list.filter((e) => !e.live);
+      const of = (...secs) => pool.filter((e) => secs.includes(e.sec));
+      let left = limit - header.length - footer.length - 300;
+      if (sizeOf(pool) > left) left -= Math.min(6000, Math.round(limit * 0.08)); // 다음 묶음까지 새로 생길 기억의 자리
+      const taken = new Set();
+      // 중요 표시한 것부터, 그다음 최신 순으로 담는다
+      const take = (arr, max) => {
+        let room2 = Math.min(max, left);
+        for (const e of arr.map((e2, i) => [e2, i]).sort((a, b) => Number(Boolean(b[0].pin)) - Number(Boolean(a[0].pin)) || b[1] - a[1]).map((x) => x[0])) {
+          const n = e.line.length + 1;
+          if (taken.has(e.key) || n > room2) continue;
+          taken.add(e.key);
+          room2 -= n;
+          left -= n;
+        }
+      };
+      const people = of('rel', 'fact', 'actor', 'speech');
+      const cardPool = of('card');
+      const cardShare = Math.min(sizeOf(cardPool), Math.max(Math.floor(left / 2), left - sizeOf(people)));
+      take(cardPool, cardShare);
+      for (const s of ['rel', 'speech', 'actor', 'fact']) take(of(s), left);
+      take(cardPool, left);
+      for (const s of ['timeline', 'log', 'closed']) take(of(s), left);
+      const body = SECTIONS.map(([sec, title]) => {
+        const ls = of(sec).filter((e) => taken.has(e.key));
+        return ls.length ? `[${title}${sec === 'card' ? ` (${ls.length}장)` : ''}]\n${ls.map((e) => e.line).join('\n')}` : '';
+      }).filter(Boolean);
+      const pick = (want) => Object.fromEntries(pool.filter((e) => taken.has(e.key) === want).map((e) => [e.key, e.hash]));
+      snap = { sig, text: body.length ? [header, ...body, footer].join('\n') : '', sent: pick(true), left_out: pick(false) };
+      changed = [];
+      if (room && typeof room === 'object') room._rpFullBase = snap;
+    }
+    return {
+      text: snap.text,
+      packed,
+      changedText: changed.map((e) => e.line).join('\n'),
+      cardIds: list.filter((e) => e.cardId && snap.sent[e.key]).map((e) => e.cardId),
+      changedCardIds: changed.filter((e) => e.cardId).map((e) => e.cardId),
+      relKeys: list.filter((e) => e.relKey && !e.live).map((e) => e.relKey),
+      left: Math.max(0, limit - snap.text.length - sizeOf(changed)),
+    };
+  }
+
   // RisuAI HypaV3 + 고정 기준(4턴 마일스톤) / 변동 장면(동적 꼬리) 2단 분리 + 하드 토큰 예산 보장 엔진
   // - 저장된 5만~10만 자 기억은 100% 무손실 보존하되, 스마트 예산 모드에서는 메인+서브+래퍼 합산 토큰이 절대 tokenBudget을 초과하지 않음!
   // - splitMode(D 혼합 방식): 4턴 주기 기억 정리 시점의 고정 기준 스냅샷(stableBlock)을 동결해 4턴 연속 90~95% 캐시 할인을 받고,
@@ -1652,32 +1755,27 @@
 
     // ==================== [모드 D 전용] 4턴 마일스톤 동결 기준 기억(stableBlock) + 장면 변동 기억(deltaBlock) 2단 분리 ====================
     if (splitMode && mem) {
-      // 전체 전달: 카드 묶음을 앞쪽 고정 영역에 두고 24턴 단위로만 다시 묶는다.
-      // 기억을 정리할 때마다 수만 자를 캐시에 새로 쓰지 않게 하려는 것이며, 그사이 생긴 카드는 아래 기준 기록에 함께 넣는다.
+      // 전체 전달: 기억 묶음을 앞쪽 고정 영역에 두고 24턴 단위로만 다시 묶는다.
+      // 그사이 새로 생기거나 바뀐 줄만 아래 기준 기록에 넣어, 정리할 때마다 수만 자를 캐시에 새로 쓰지 않게 한다.
       const FULL_BASE_STEP = 24;
-      const baseTurn = Math.floor(stableMilestoneTurn / FULL_BASE_STEP) * FULL_BASE_STEP;
-      const baseCardIds = new Set();
-      let baseText = '';
-      if (isSendAll) {
-        const rows = summaryCardList.map((c, idx) => {
-          const sumObj = resolveEnPackedText(mem, c.summary || '', useEnPack);
-          if (sumObj.packed) usedAnyEnPack = true;
-          return { c, idx, isBase: (Number(c.sourceTurnEnd) || 0) <= baseTurn, line: `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}` };
-        });
-        const allLen = rows.reduce((s, r) => s + r.line.length + 1, 0);
-        // 모두 들어가면 그대로 담고, 상한을 넘을 때만 중요 카드와 최근 카드부터 담는다
-        let left = allLen + Math.min(mainCharCap * 0.2, storedChars * 0.5) <= mainCharCap ? Infinity : Math.floor(mainCharCap * 0.8);
-        const order = rows.filter((r) => r.isBase).sort((a, b) => Number(Boolean(b.c.pinned || b.c.userEdited)) - Number(Boolean(a.c.pinned || a.c.userEdited)) || b.idx - a.idx);
-        const kept = [];
-        for (const r of order) {
-          if (r.line.length + 1 > left) continue;
-          left -= r.line.length + 1;
-          kept.push(r);
-          baseCardIds.add(r.c.id || `idx_${(mem.summaryCards || []).indexOf(r.c)}`);
-        }
-        kept.sort((a, b) => a.idx - b.idx);
-        if (kept.length) baseText = [...headerLines, `[장기기억 카드 (${kept.length}장)]`, ...kept.map((r) => r.line), footerLine].join('\n');
-      }
+      const openThreadText = mem.threadsList?.length ? formatThreadsToText(mem.threadsList, { includeClosed: false }) : String(mem.foreshadowing || '').trim();
+      const full = isSendAll
+        ? buildFullMemoryBase(room, mem, {
+            flags,
+            useEnPack,
+            userName: ctx.userName,
+            cards: summaryCardList,
+            memoryLines,
+            milestone: stableMilestoneTurn,
+            bucket: Math.floor(stableMilestoneTurn / FULL_BASE_STEP),
+            cap: mainCharCap - (flags.useSituation ? String(mem.currentSituation || '').length + openThreadText.length : 0) - 700,
+            header: headerLines.join('\n'),
+            footer: footerLine,
+          })
+        : null;
+      const baseText = full?.text || '';
+      const baseCardIds = new Set(full?.cardIds || []);
+      if (full?.packed) usedAnyEnPack = true;
       const baseTok = baseText ? estimateMemoryTokens(baseText) + 12 : 0;
       const stableEditSig = tinyHash(
         JSON.stringify({
@@ -1689,8 +1787,7 @@
           pol: resolvedPolicy,
           fl: flags,
           cap: isSendAll ? mainCharCap : 0,
-          base: isSendAll ? tinyHash(baseText) : 0,
-          stored: isSendAll ? storedChars : 0,
+          base: isSendAll ? tinyHash(`${baseText}|${full.changedText}|${mem.currentSituation}|${openThreadText}`) : 0,
           pins: (mem.summaryCards || [])
             .filter((c) => c && (c.pinned || c.userEdited))
             .map((c) => `${c.id}:${c.title}:${(c.summary || '').length}`),
@@ -1711,7 +1808,7 @@
         (mem.summaryCards || []).some((c) => c && c.enabled !== false && (c.pinned || c.userEdited)) ||
         (mem.relations || []).some((r) => r && (r.pinned || r.userEdited));
 
-      if (!cachedSnap && (stableMilestoneTurn > 0 || hasPinnedItems)) {
+      if (!cachedSnap && (stableMilestoneTurn > 0 || hasPinnedItems || isSendAll)) {
         const stableWrapOverhead = estimateMemoryTokens(
           `<rph_milestone_archive>\n${headerLines.join('\n')}\n${EN_PACK_GUIDE_NOTE}\n${footerLine}\n</rph_milestone_archive>`
         ) + 8;
@@ -1775,8 +1872,8 @@
         }
 
         // S2) 마일스톤 시점(updatedTurn <= stableMilestoneTurn)의 기준 인물 프로필·관계·인지
-        if (flags.useRelations && stableRemTok > 50) {
-          const relQuota = isSendAll ? stableRemTok : Math.max(140, Math.floor(stableRemTok * 0.36));
+        if (!isSendAll && flags.useRelations && stableRemTok > 50) {
+          const relQuota = Math.max(140, Math.floor(stableRemTok * 0.36));
           let relUsed = 0;
           const baseRelLines = [];
           const baseRels = (mem.relations || []).filter(
@@ -1792,7 +1889,7 @@
             const knLbl = rt.knowsPacked ? 'knows' : '아는 사실';
             const secLbl = rt.secretsPacked ? 'unaware' : '모르는 비밀/오해';
             const fullLine =
-              baseRels.length <= 5 || r.pinned || r.userEdited || isSendAll
+              baseRels.length <= 5 || r.pinned || r.userEdited
                 ? `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${rt.relText}${
                     r.speech ? ` (호칭/말투: ${r.speech})` : ''
                   }${rt.knowsText ? ` | ${knLbl}: ${rt.knowsText}` : ''}${rt.secretsText ? ` | ${secLbl}: ${rt.secretsText}` : ''}`
@@ -1824,12 +1921,12 @@
           );
           if (baseFacts.length && stableRemTok > 45) {
             const fLines = [];
-            for (const f of isSendAll ? baseFacts : baseFacts.slice(-14)) {
+            for (const f of baseFacts.slice(-14)) {
               const fObj = resolveEnPackedText(mem, f.statement, useEnPack);
               if (fObj.packed) snapEnUsed = true;
               const ln = `  - ${fObj.text}`;
               const lt = estimateMemoryTokens(ln);
-              if (lt + 12 <= (isSendAll ? stableRemTok : Math.min(stableRemTok, 180))) {
+              if (lt + 12 <= Math.min(stableRemTok, 180)) {
                 fLines.push(ln);
                 stableRemTok -= lt;
                 if (f.id) includedFactIds.add(f.id);
@@ -1839,34 +1936,19 @@
           }
         }
 
-        // 전체 전달일 때는 선별 방식에서 생략하는 기록까지 모두 담는다
         if (isSendAll) {
-          if (flags.useRelations) {
-            const actorLines = (mem.actors || [])
-              .filter((a) => a?.name && !a.isPlayer && (a.role || a.profile))
-              .map((a) => `  - ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`);
-            if (actorLines.length) stableParts.push(`- 등장인물 프로필:\n${actorLines.join('\n')}`);
-            const speechLines = (mem.speechRows || [])
-              .filter((sp) => sp?.from && (sp.address || sp.reg || sp.note))
-              .map((sp) => `  - ${sp.from} → ${sp.to || ctx.userName || '상대'}: ${[sp.address, sp.reg, sp.note].filter(Boolean).join(' / ')}`);
-            if (speechLines.length) stableParts.push(`- 호칭 / 말투 규칙:\n${speechLines.join('\n')}`);
-          }
-          const label = { timeline: '- 연표:', log: '- 사건 일지:', closed: '- 마무리된 복선 / 약속:' };
-          for (const kind of Object.keys(label)) {
-            const ls = memoryLines.filter((l) => l.kind === kind).map((l) => l.text);
-            if (ls.length) stableParts.push(`${label[kind]}\n${ls.join('\n')}`);
-          }
+          if (full.changedText) stableParts.push(`[앞선 기록 이후 새로 정리되거나 바뀐 기억]\n${full.changedText}`);
+          full.cardIds.concat(full.changedCardIds).forEach((id) => includedCardIds.add(id));
+          full.relKeys.forEach((k) => includedRelKeys.add(k));
         }
-        let stableCharsLeft = isSendAll ? Math.max(0, mainCharCap - baseText.length - stableParts.join('\n').length) : Infinity;
 
         // S3) 고정(pinned/userEdited) 중요 카드 + 마일스톤(<= stableMilestoneTurn) 최근 요약 카드 (recallHintText 무관 동결!)
         let snapImpCnt = 0;
         let snapRecCnt = 0;
-        if (flags.useSummaryCards && Array.isArray(mem.summaryCards) && stableRemTok > 35) {
+        if (!isSendAll && flags.useSummaryCards && Array.isArray(mem.summaryCards) && stableRemTok > 35) {
           const eligibleCards = [];
           mem.summaryCards.forEach((c, idx) => {
             if (!c || c.enabled === false || c.excluded || (!c.title && !c.summary)) return;
-            if (baseCardIds.has(c.id || `idx_${idx}`)) return;
             const endT = Number(c.sourceTurnEnd) || 0;
             const isImp = Boolean(c.pinned || c.userEdited);
             if (!isImp && endT > stableMilestoneTurn && stableMilestoneTurn > 0) return;
@@ -1880,27 +1962,23 @@
           const pickedSnap = [];
           for (const it of eligibleCards) {
             if (!it.isImp) continue;
-            if (it.tok + 14 <= stableRemTok && it.line.length + 1 <= stableCharsLeft) {
+            if (it.tok + 14 <= stableRemTok) {
               pickedSnap.push(it);
               includedCardIds.add(it.c.id || `idx_${it.idx}`);
               stableRemTok -= it.tok;
-              stableCharsLeft -= it.line.length + 1;
               snapImpCnt++;
             }
           }
-          const recentSnapCap = isSendAll
-            ? stableRemTok
-            : Math.min(stableRemTok, Math.max(220, Math.floor(stableRemTok * 0.48)));
+          const recentSnapCap = Math.min(stableRemTok, Math.max(220, Math.floor(stableRemTok * 0.48)));
           let recentSnapUsed = 0;
           for (let i = eligibleCards.length - 1; i >= 0; i--) {
             const it = eligibleCards[i];
             if (it.isImp) continue;
-            if (!isSendAll && recentSnapUsed + it.tok > recentSnapCap && snapRecCnt >= 2) break;
-            if (it.tok + 14 <= stableRemTok && it.line.length + 1 <= stableCharsLeft) {
+            if (recentSnapUsed + it.tok > recentSnapCap && snapRecCnt >= 2) break;
+            if (it.tok + 14 <= stableRemTok) {
               pickedSnap.push(it);
               includedCardIds.add(it.c.id || `idx_${it.idx}`);
               stableRemTok -= it.tok;
-              stableCharsLeft -= it.line.length + 1;
               recentSnapUsed += it.tok;
               snapRecCnt++;
             }
@@ -1928,7 +2006,7 @@
 
         cachedSnap = {
           sig: stableEditSig,
-          charsLeft: Number.isFinite(stableCharsLeft) ? stableCharsLeft : null,
+          charsLeft: isSendAll ? full.left : null,
           innerText: innerStable,
           wrappedTokens: stableWrappedTokens,
           sitHash: snapSitHash,
@@ -1936,7 +2014,7 @@
           includedRelKeys: [...includedRelKeys],
           includedFactIds: [...includedFactIds],
           importantCardCount: snapImpCnt,
-          recentCardCount: snapRecCnt,
+          recentCardCount: isSendAll ? full.changedCardIds.filter((id) => !baseCardIds.has(id)).length : snapRecCnt,
           enUsed: snapEnUsed,
         };
         if (room && typeof room === 'object') {
@@ -2099,11 +2177,12 @@
       );
 
       const pickedDeltaCards = [];
+      let deltaCharsLeft = cachedSnap?.charsLeft ?? Infinity;
       for (const item of deltaCardPool) {
         if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0) {
           continue;
         }
-        if (isSendAll && cachedSnap?.charsLeft != null && item.line.length + 1 > cachedSnap.charsLeft) continue;
+        if (item.line.length + 1 > deltaCharsLeft) continue;
         // 관련 카드가 남은 자리보다 길면 버리지 않고 앞뒤 사실을 골라 줄여 담는다
         if (useSemanticCompress && item.relScore > 0 && item.tok + 12 > deltaAvailTok && deltaAvailTok > 90) {
           const cut = compactLinesSemantically(String(item.c.summary || ''), deltaAvailTok - 40, weightedTerms, { addDeferTag: false });
@@ -2116,6 +2195,7 @@
         if (item.tok + 12 <= deltaAvailTok) {
           pickedDeltaCards.push(item);
           deltaAvailTok -= item.tok;
+          deltaCharsLeft -= item.line.length + 1;
           if (item.isPostMilestone) deltaRecCardCnt++;
           else deltaRelCardCnt++;
         }
@@ -4012,9 +4092,11 @@
       ? `\n${deltaEconomy ? '6' : '5'}. [영문 압축 전송 동시 생성] 한국어 본문 필드(UI 표시용)는 그대로 한국어로 작성하고, 대응하는 en* 필드에는 AI 프롬프트 전송용 개조식 영문(관사 a/an/the·군더더기 생략, 핵심 사실·인과만 압축)을 함께 작성하세요. 단, 인물/장소/아이템 고유명사, 한국어 호칭·말투 표현, 따옴표 대사("…", '…'), 숫자·날짜·시각은 절대 영어로 번역하거나 음차하지 말고 한국어/숫자 원문 그대로 유지하세요.`
       : '';
 
+    // 요약에 쓰이지 않는 내부 값(id, 시각, 빈칸)은 보내지 않는다
+    const slim = (rows) => (rows || []).map((x) => Object.fromEntries(Object.entries(x || {}).filter(([k, v]) => !['id', 'userEdited', 'updatedTurn', 'updatedAt', 'createdAt', 'enabled'].includes(k) && v !== '' && v !== false && v != null && !(Array.isArray(v) && !v.length)).concat(x?.userEdited ? [['pinned', true]] : [])));
     const contextObj =
       normScope === 'observe'
-        ? { actors: prevMem.actors, relations: prevMem.relations, facts: (prevMem.facts || []).slice(-14) }
+        ? { actors: slim(prevMem.actors), relations: slim(prevMem.relations), facts: slim((prevMem.facts || []).slice(-14)) }
         : normScope === 'memory'
         ? {
             existingCardTitles: allCardTitles,
@@ -4031,7 +4113,7 @@
             recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-8).join('\n'),
             foreshadowing: prevMem.foreshadowing,
             timeline: String(prevMem.timeline || '').split('\n').slice(-8).join('\n'),
-            relations: prevMem.relations,
+            relations: slim(prevMem.relations),
           };
 
     const enRelFields = includeEnPack
@@ -4129,7 +4211,7 @@ ${scopeHeading}
 4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${deltaHint}${enPackHint}
 
 [기존 기록 요약본]
-${JSON.stringify(contextObj, null, 2)}
+${JSON.stringify(contextObj)}
 
 [새로 진행된 대화 로그]
 ${R.applyMacros(transcript, ctx)}
@@ -4508,6 +4590,7 @@ ${schemaJson}
     channelOverride = '',
     onStatus,
     signal = null,
+    auto = false,
   }) {
     const normScope = scope === 'memory' ? 'memory' : scope === 'observe' ? 'observe' : 'all';
     const lockKey = String(room?.id || 'global');
@@ -4537,6 +4620,7 @@ ${schemaJson}
           channelOverride: chosenChannel,
           startFromRealTurn: prevSumTurn,
           preserveExisting: true,
+          maxSegments: auto ? 1 : Infinity,
           onStatus,
           signal,
           _bypassLock: true,
@@ -4570,7 +4654,8 @@ ${schemaJson}
           story,
           prefs,
           secrets,
-          maxTokens: normScope === 'observe' ? 2560 : 4096,
+          // 한도에서 잘리면 결과 전체를 못 쓰게 되므로 넉넉히 둔다. 비용은 실제로 쓴 만큼만 든다.
+          maxTokens: normScope === 'observe' ? 5120 : 8192,
           temperature: 0.2,
           onStatus,
           signal,
@@ -4689,6 +4774,7 @@ ${schemaJson}
     startFromRealTurn = 0,
     preserveExisting = false,
     preservePinned = true,
+    maxSegments = Infinity,
     onStatus = null,
     signal = null,
     _bypassLock = false,
@@ -4740,7 +4826,7 @@ ${schemaJson}
       const turnOffset = hasPrologue ? 1 : 0;
       const step = Math.max(8, Math.min(30, Number(chunkSizeTurns) || 20));
       const segments = [];
-      for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length; rIdx += step) {
+      for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length && segments.length < maxSegments; rIdx += step) {
         const sliceStart = rIdx === 0 ? 0 : turnOffset + rIdx;
         const sliceEnd = Math.min(turns.length, turnOffset + rIdx + step);
         const endRealTurn = Math.min(realTurns.length, rIdx + step);
@@ -4785,7 +4871,7 @@ ${schemaJson}
             story,
             prefs,
             secrets,
-            maxTokens: 4096,
+            maxTokens: 8192,
             temperature: 0.2,
             onStatus: (s) => onStatus?.(`${label} ${s}`),
             signal,
@@ -4801,8 +4887,10 @@ ${schemaJson}
         }
       } catch (err) {
         if (room) {
+          // 이어서 정리하던 중이면 이미 끝난 구간은 남긴다
+          const kept = preserveExisting && workingMem !== oldMem ? rebaseOrganizedMemory(oldMem, room.rpMemory, workingMem) || room.rpMemory : oldMem;
           room.rpMemory = ensureRichMemory({
-            ...oldMem,
+            ...kept,
             lastSummaryMeta: {
               ...(oldMem.lastSummaryMeta || {}),
               status: 'error',
@@ -4820,7 +4908,8 @@ ${schemaJson}
         throw err;
       }
 
-      const lastTurn = turns[turns.length - 1];
+      const doneTurn = segments.length ? segments[segments.length - 1].endRealTurn : realTurns.length;
+      const lastTurn = realTurns[doneTurn - 1];
       const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
       if (lastRep?.messageId || lastTurn?.messageId) {
         workingMem.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
@@ -4831,7 +4920,7 @@ ${schemaJson}
         summarizedAt: Date.now(),
         attemptedAt: Date.now(),
         fromTurn: Math.max(1, Number(startFromRealTurn) + 1),
-        toTurn: realTurns.length,
+        toTurn: doneTurn,
         modeKey: plan.modeKey,
         modeLabel: plan.modeLabel,
         usedModelId: plan.modelId,

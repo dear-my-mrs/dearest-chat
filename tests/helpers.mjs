@@ -129,3 +129,17 @@ export const distanceFromBottom = (page) =>
     const s = document.getElementById('chatScrollArea');
     return Math.round(s.scrollHeight - s.scrollTop - s.clientHeight);
   });
+
+// 가져온 방의 모양: 기억은 많고 전체 정리 지점만 있으며 기억·인물 지점은 0이다
+export const bigRoom = (total, cardCount = 217) => {
+  const s = (n, t) => `${t} `.repeat(Math.ceil(n / (t.length + 1))).slice(0, n);
+  return {
+    summaryCards: Array.from({ length: cardCount }, (_, i) => ({ id: `c${i}`, title: `기록 ${i}`, summary: `카드${i}번 ${s(330, `가브리엘은 ${i}번 창고를 정리했다.`)}`, enabled: true })),
+    relations: Array.from({ length: 53 }, (_, i) => ({ id: `r${i}`, from: `인물${i}`, to: '하린', relation: `관계${i}번 ${s(330, '서로를 믿지만 말을 아낀다.')}`, speech: '존댓말', knows: s(150, '열쇠의 위치를 안다.'), secrets: s(120, '편지의 내용을 모른다.') })),
+    actors: Array.from({ length: 53 }, (_, i) => ({ id: `a${i}`, name: `인물${i}`, role: '상인', profile: s(150, '꼼꼼하고 조용하다.') })),
+    facts: Array.from({ length: 80 }, (_, i) => ({ id: `f${i}`, statement: `사실${i}번 ${s(100, '창고는 잠겨 있다.')}`, enabled: true })),
+    eventLog: Array.from({ length: 900 }, (_, i) => `• 일지${i}번 ${s(105, '둘은 부두를 걸었다.')}`).join('\n'),
+    currentSituation: s(1500, '밤, 항구의 창고 앞이다.'),
+    lastSummarizedTurn: total, lastMemorySummarizedTurn: 0, lastObserveSummarizedTurn: 0,
+  };
+};

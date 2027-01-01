@@ -17,6 +17,7 @@ npx playwright test
 | `chat-ui.spec.mjs` | 스크롤, 화면 폭 8종, 하단 액션, 형광펜 |
 | `memory.spec.mjs` | 20~500턴 전 회상, 전체 전달, 자동 정리, 대사 형식 |
 | `flows.spec.mjs` | 모든 창과 탭, 뒤로 가기, 테마 8종, 키보드 위치, 동기화 병합, 백업 |
+| `cache.spec.mjs` | 카본 요청 앞부분 유지, 전체 전달 상한, 자동 정리 반복 방지 |
 | `scenario.spec.mjs` | 29단계 통합 시나리오 |
 
 ## 배포 전 기준

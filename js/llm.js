@@ -949,7 +949,11 @@
     const chunkStep = trimStrideTurns * 2;
     const memMilestoneTurn = Math.max(
       0,
-      Number(room?.rpMemory?.lastMemorySummarizedTurn ?? room?.rpMemory?.lastSummarizedTurn) || 0
+      Number(
+        room?.rpMemory && global.DearestRpHelper?.ensureRichMemory
+          ? global.DearestRpHelper.ensureRichMemory(room.rpMemory).lastMemorySummarizedTurn
+          : room?.rpMemory?.lastSummarizedTurn
+      ) || 0
     );
     const maxMilestoneLagTurns = Math.max(trimStrideTurns * 2, autoMemEvery * 2, 12);
 
@@ -959,8 +963,8 @@
       memMilestoneTurn > rawTurnsPref &&
       confirmedTurnSeq - memMilestoneTurn <= maxMilestoneLagTurns
     ) {
-      const keepBeforeMilestone = Math.max(2, rawTurnsPref - Math.floor(trimStrideTurns / 2));
-      const anchorTurn = Math.max(1, memMilestoneTurn - keepBeforeMilestone + 1);
+      // 지금 입력까지 합쳐 사용자가 정한 턴 수보다 적게 남기지 않는다 (아래 일반 창과 같은 기준)
+      const anchorTurn = Math.max(1, memMilestoneTurn - Math.max(2, rawTurnsPref - 1) + 1);
       const anchorIdx = rawHistory.findIndex((m) => m.role === 'user' && (m._realTurnNo || 0) >= anchorTurn);
       if (anchorIdx > 0) sliceStart = anchorIdx;
     } else if (rawHistory.length > baseWindow + chunkStep) {
@@ -1984,9 +1988,11 @@
     });
 
     // Gemini 4 & 3.x & 2.5 (OpenRouter 실측 카탈로그 단가 반영)
-    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini', isOr ? 0.05 : 0.25, 1.0);
-    if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini', isOr ? 0.05 : 0.25, 1.0);
-    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini', isOr ? 0.05 : 0.25, 1.0);
+    // 구글 공식 안내: 2027-01-12부터 Gemini 4의 캐시 쓰기는 입력 단가의 1.25배
+    const gemini4Write = Date.now() >= Date.UTC(2027, 0, 12) ? 1.25 : 1.0;
+    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini', 0.05, gemini4Write);
+    if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini', 0.05, gemini4Write);
+    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini', 0.05, gemini4Write);
     if (/gemini-3\.[678]-flash/.test(m)) return mkPrice(1.5, 7.5, 'gemini', 0.25, 1.0);
     if (/gemini-3\.1-flash-lite/.test(m)) return mkPrice(0.25, 1.5, 'gemini', 0.25, 1.0);
     if (/gemini-3\.5-flash-lite/.test(m)) return mkPrice(0.3, 2.5, 'gemini', 0.25, 1.0);
@@ -3030,6 +3036,7 @@
       let oaDirectUsd = null;
       let oaThoughtChars = 0;
       let oaFinishReason = '';
+      let oaProvider = '';
       const rawOut = await readSseStream(
         res,
         (line) => {
@@ -3039,6 +3046,7 @@
           if (!data || data === '[DONE]') return '';
           try {
             const j = JSON.parse(data);
+            if (j?.provider) oaProvider = String(j.provider);
             if (j?.usage) {
               oaInTok = Number(j.usage.prompt_tokens) || oaInTok;
               oaCachedTok =
@@ -3133,6 +3141,7 @@
         usdToKrw: prefs?.usdToKrw,
         taskKind,
       });
+      if (oaProvider) streamLlmCall.lastUsage.provider = oaProvider;
       return finalOut;
     };
 

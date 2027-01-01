@@ -55,7 +55,7 @@ async function mockChat(req, res, url) {
     send({ choices: [{ delta: { content: pieces[i] } }] });
     await sleep(delay);
   }
-  send({ choices: [{ delta: {}, finish_reason: 'stop' }], usage });
+  send({ provider: 'Google AI Studio', choices: [{ delta: {}, finish_reason: 'stop' }], usage });
   res.end('data: [DONE]\n\n');
 }
 
