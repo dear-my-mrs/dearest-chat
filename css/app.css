@@ -813,9 +813,9 @@
   justify-content: space-between;
   gap: 10px;
   flex-wrap: nowrap;
-  margin-bottom: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 16px;
+  padding-bottom: 2px;
+  border-bottom: 0;
 }
 .story-home-feed-meta {
   display: inline-flex;
@@ -1112,35 +1112,38 @@
   color: var(--cta-ink);
 }
 
-/* ==================== 크랙 2:3 세로 포스터 카드 (NSO 평면 2D 파스텔 픽셀 프레임!) ==================== */
+/* ==================== 크랙 2:3 세로 포스터 피드 (불필요한 외곽 테두리·배경·호버 효과 없이 여백과 타이포그래피로 정돈) ==================== */
 .crack-poster-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(162px, 1fr));
-  gap: 16px 14px;
+  gap: 20px 15px;
 }
 .crack-poster-card {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
-  background: var(--panel-2);
-  border: 1px solid var(--win-border);
-  padding: 4px;
-  transition: background-color 0.1s, border-color 0.1s, transform 0.1s;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
 }
 .crack-poster-card:hover {
-  background: var(--livebar-bg);
-  border-color: var(--win-frame);
-  transform: translateY(-2px);
+  background: transparent;
+  border-color: transparent;
+  transform: none;
+  box-shadow: none;
 }
 .poster-thumb {
   width: 100%;
   aspect-ratio: 2 / 3;
+  background-color: var(--panel-2);
   background-size: cover;
   background-position: center;
   position: relative;
   overflow: hidden;
-  border: 1px solid var(--win-border);
+  border: 0;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1210,7 +1213,7 @@
   max-height: 3.6em;
   overflow: hidden;
 }
-[data-theme="dark"] .poster-fallback-letter { background: rgba(27, 21, 46, 0.88); }
+html[data-color-mode="dark"] .poster-fallback-letter { background: rgba(27, 21, 46, 0.88); }
 .poster-corner-badges {
   display: inline-flex;
   align-items: center;
@@ -1225,7 +1228,7 @@
 }
 
 .poster-footer {
-  padding: 5px 3px 2px;
+  padding: 0 1px;
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1233,7 +1236,7 @@
 .poster-title {
   font-family: var(--font);
   font-size: 14px;
-  font-weight: 750;
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--label);
   line-height: 1.36;
@@ -1264,11 +1267,11 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  height: 21px;
-  padding: 0 7.5px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: var(--panel-2);
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 0;
+  background: var(--fill);
   color: var(--label-2);
   font-family: var(--font);
   font-size: 11px;
@@ -1278,22 +1281,18 @@
 }
 button.poster-meta-chip {
   cursor: pointer;
-  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 button.poster-meta-chip:hover {
-  background: var(--livebar-bg);
-  border-color: var(--win-border);
+  background: var(--fill-2);
   color: var(--label);
 }
 .poster-meta-chip.vis-public {
   background: var(--accent-soft);
-  border-color: var(--soft-border);
-  color: var(--soft-ink);
+  color: var(--label);
 }
 .poster-meta-chip.vis-partial {
-  background: var(--soft-flat);
-  border-color: var(--soft-border);
-  color: var(--soft-ink);
+  background: var(--selected-bg);
+  color: var(--selected-ink);
 }
 
 /* 크랙 '스토리 정보' 컴팩트 헤더 */
@@ -2470,10 +2469,16 @@ button.poster-meta-chip:hover {
     z-index: 200;
     background-color: var(--sidebar);
     padding-top: env(safe-area-inset-top, 0px);
-    transform: translateX(-105%);
-    transition: transform 0.18s ease-out;
+    transform: translateX(-115%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.18s ease-out, visibility 0.18s ease-out;
   }
-  .crack-shell.mobile-side-open .crack-sidebar { transform: translateX(0); }
+  .crack-shell.mobile-side-open .crack-sidebar {
+    transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
 
   .crack-main-col { border: 0; outline: 0; background-color: var(--panel); }
   .crack-stage { margin: 0; border: 0; }

@@ -45,6 +45,70 @@
 
   --chat-nar-ink: var(--label-2);
   --vvh: 100dvh;
+
+  /* §4 테마별 공통 시맨틱 컬러 토큰 (선택된 테마의 라이트/다크 변수를 자동 승계) */
+  --up: #429e74;
+  --down: #cc587c;
+  --warn: #c48835;
+
+  --ds-primary: var(--accent);
+  --ds-primary-fill: var(--cta-bg);
+  --ds-primary-ink: var(--cta-ink);
+  --ds-secondary: var(--accent-2);
+  --ds-bg: var(--window);
+  --ds-surface: var(--panel);
+  --ds-surface-2: var(--panel-2);
+  --ds-text-primary: var(--label);
+  --ds-text-secondary: var(--label-2);
+  --ds-border: var(--border-subtle);
+  --ds-hover: var(--btn-hover);
+  --ds-active: var(--btn-active);
+  --ds-selected: var(--selected-bg);
+  --ds-selected-ink: var(--selected-ink);
+  --ds-disabled: var(--disabled-bg, var(--panel-2));
+  --ds-disabled-ink: var(--disabled-ink, var(--label-3));
+  --ds-success: var(--up);
+  --ds-warning: var(--warn);
+  --ds-error: var(--down);
+}
+
+/* 브라우저 기본 파란색(#007aff) 노출 원천 차단 -> 현재 테마 강조색(Primary) 자동 적용 */
+input[type="checkbox"],
+input[type="radio"],
+input[type="range"],
+progress {
+  accent-color: var(--accent);
+}
+input[type="checkbox"]:not(.switch):not(.sw-sw),
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+  vertical-align: middle;
+}
+input[type="checkbox"]:not(.switch):not(.sw-sw):focus-visible,
+input[type="radio"]:focus-visible,
+.btn:focus-visible,
+.tbtn:focus-visible {
+  box-shadow: 0 0 0 2.5px var(--focus-ring) !important;
+}
+a {
+  color: var(--accent);
+}
+.tag.accent {
+  background: var(--selected-bg) !important;
+  color: var(--selected-ink) !important;
+  border-color: var(--win-border) !important;
+}
+.tag.blue {
+  background: var(--soft-flat) !important;
+  color: var(--soft-ink) !important;
+  border-color: var(--soft-border) !important;
+}
+.tag.green {
+  background: rgba(66, 158, 116, 0.13) !important;
+  color: var(--ds-success) !important;
+  border-color: rgba(66, 158, 116, 0.30) !important;
 }
 
 /* ==================== 1. 다크 모드 전용 테마별 팔레트 설계 (§8) ==================== */
@@ -433,7 +497,6 @@ html[data-color-mode="dark"] .hidden-comment-box {
 }
 .mascot-card,
 .sub-card,
-.crack-poster-card,
 .home-persona-card,
 .st-persona-pick-bar,
 .st-playguide-box,
@@ -682,12 +745,16 @@ html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after
   --cs-fg2: var(--label-2) !important;
   --cs-muted: var(--label-3) !important;
   --cs-accent: var(--accent) !important;
+  --cs-danger: var(--down) !important;
   --sw-side: var(--sidebar) !important;
   --sw-elev: var(--panel) !important;
   --sw-elev2: var(--panel-2) !important;
   --sw-sel: var(--selected-bg) !important;
   --sw-hover: var(--livebar-bg) !important;
   --sw-fill: var(--cta-bg) !important;
+  --sw-swon: var(--accent) !important;
+  --sw-swoff: var(--sep-strong) !important;
+  --sw-okd: var(--accent) !important;
   --sw-seg: var(--panel-2) !important;
   --sw-segon: var(--panel) !important;
   --sw-segtext: var(--label) !important;
@@ -701,6 +768,9 @@ html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after
   box-shadow: var(--ds-shadow-modal) !important;
   background: var(--panel) !important;
   color: var(--label) !important;
+}
+.rph-sw-shell .rph-sw-tab.on {
+  color: var(--selected-ink) !important;
 }
 .rph-sw-shell .sw-btn.pri {
   background: var(--cta-bg) !important;
@@ -733,6 +803,10 @@ html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #popoverRoot {
   outline: none !important;
   box-shadow: var(--ds-shadow-pop) !important;
   padding: 9px 16px !important;
+}
+.toast .dot.ok {
+  background: var(--accent) !important;
+  border-color: var(--win-frame) !important;
 }
 
 /* ==================== 4. 대화방 테마 조화 및 장시간 가독성 (§4, §8) ==================== */
@@ -787,8 +861,19 @@ html[data-color-mode="dark"] #viewChatRoom .cr-drawer-divider {
   background: var(--border-subtle) !important;
 }
 html[data-color-mode="dark"] .poster-fallback-letter {
-  color: #1f1c29;
-  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+  background: rgba(24, 22, 32, 0.84) !important;
+  color: var(--label) !important;
+  border-color: var(--win-border) !important;
+  text-shadow: none !important;
+}
+html[data-color-mode="dark"] .poster-mini-btn {
+  background: rgba(28, 27, 35, 0.84) !important;
+  border-color: rgba(255, 255, 255, 0.16) !important;
+  color: var(--label) !important;
+}
+html[data-color-mode="dark"] .poster-mini-btn:hover {
+  background: var(--cta-bg) !important;
+  color: var(--cta-ink) !important;
 }
 #viewChatRoom .chat-header {
   background: var(--toolbar) !important;
@@ -1050,9 +1135,12 @@ html[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
   position: relative;
 }
 .crack-poster-card.is-selected {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 2px var(--accent);
-  background: var(--selected-bg);
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+.crack-poster-card.is-selected .poster-thumb {
+  box-shadow: 0 0 0 2.5px var(--accent);
 }
 .poster-select-check {
   width: 24px;
@@ -1369,5 +1457,586 @@ html[data-color-mode="dark"] .poster-select-check {
   .room-item .room-more-btn,
   .poster-quick-btns {
     opacity: 1 !important;
+  }
+}
+
+/* ==================== 9. 크랙 RP 도우미 v3.1.12 원본 레이아웃 & RP 상담(vTalk) & 전역 검색 ==================== */
+/* 9-A. 상단 툴바 전역 기록 검색 (Ctrl+K) */
+.rph-sw-tbr {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  position: relative;
+}
+.rph-sw-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.rph-sw-search-inp {
+  width: 176px;
+  height: 28px;
+  padding: 0 46px 0 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel-2);
+  color: var(--label);
+  font-family: var(--ds-font-ui);
+  font-size: 12px;
+  outline: none;
+  transition: width 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+.rph-sw-search-inp:focus {
+  width: 226px;
+  background: var(--panel);
+  border-color: var(--win-frame);
+  box-shadow: 0 0 0 2.5px var(--focus-ring);
+}
+.rph-sw-search-ico {
+  position: absolute;
+  left: 8px;
+  width: 13px;
+  height: 13px;
+  color: var(--label-3);
+  pointer-events: none;
+}
+.rph-sw-search-kbd {
+  position: absolute;
+  right: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--label-3);
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  padding: 1px 4px;
+  pointer-events: none;
+}
+.rph-sw-search-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(380px, 86vw);
+  max-height: 360px;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--win-border);
+  border-radius: var(--ds-r-md);
+  box-shadow: var(--ds-shadow-pop);
+  padding: 6px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rph-search-hit {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: var(--ds-r-sm);
+  background: transparent;
+  color: var(--label);
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--ds-font-ui);
+}
+.rph-search-hit:hover {
+  background: var(--selected-bg);
+  color: var(--selected-ink);
+}
+.rph-search-hit-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.rph-search-hit-cat {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--accent);
+  border: 1px solid var(--border-subtle);
+  flex: none;
+}
+.rph-search-hit-snip {
+  font-size: 11.5px;
+  color: var(--label-2);
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 9-B. RP 상담 (원본 v3.1.12 vTalk 전체 높이 Flex 레이아웃 1:1 재현) */
+.rph-sw-body.is-talk-pane {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  background: var(--panel) !important;
+}
+.rph-sw-shell .wt {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+}
+.rph-sw-shell .sk-me {
+  flex: none;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--panel-2);
+  padding: 7px 16px;
+}
+.rph-sw-shell .sk-me-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 26px;
+}
+.rph-sw-shell .sk-me-sum {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rph-sw-shell .sk-me-sum span {
+  color: var(--label-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rph-sw-shell .sk-me-body {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.rph-sw-shell .sk-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--panel);
+}
+.rph-sw-shell .sk-empty {
+  margin: auto 0;
+  padding: 12px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+}
+.rph-sw-shell .sk-empty-title {
+  font-size: 15px;
+  font-weight: 750;
+  color: var(--label);
+}
+.rph-sw-shell .sk-empty-sub {
+  font-size: 12.5px;
+  color: var(--label-2);
+  max-width: 440px;
+  line-height: 1.5;
+  margin-top: -8px;
+}
+.rph-sw-shell .sk-qgrid {
+  width: 100%;
+  max-width: 540px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.rph-sw-shell .sk-qcard {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-md);
+  background: var(--panel-2);
+  color: var(--label);
+  padding: 11px 13px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-family: var(--ds-font-ui);
+  transition: background-color var(--ds-ease), border-color var(--ds-ease);
+}
+.rph-sw-shell .sk-qcard:hover {
+  background: var(--selected-bg);
+  border-color: var(--win-frame);
+  color: var(--selected-ink);
+}
+.rph-sw-shell .sk-qcard strong {
+  font-size: 13px;
+  font-weight: 700;
+}
+.rph-sw-shell .sk-qcard span {
+  font-size: 11.5px;
+  color: var(--label-2);
+  line-height: 1.38;
+}
+.rph-sw-shell .sk-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-width: 92%;
+}
+.rph-sw-shell .sk-msg.me {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.rph-sw-shell .sk-msg.coach {
+  align-self: flex-start;
+  align-items: flex-start;
+  width: 92%;
+}
+.rph-sw-shell .sk-via {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--label-3);
+  padding: 0 2px;
+}
+.rph-sw-shell .sk-bubble-me {
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border: 1px solid var(--cta-border);
+  border-radius: 14px 14px 3px 14px;
+  padding: 8px 13px;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rph-sw-shell .sk-bubble-coach {
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--label);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px 14px 14px 14px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.rph-sw-shell .sk-p {
+  font-size: 13px;
+  line-height: 1.62;
+  color: var(--label);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rph-sw-shell .sk-blk {
+  background: var(--panel);
+  border: 1px solid var(--win-border);
+  border-radius: var(--ds-r-sm);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rph-sw-shell .sk-blk-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rph-sw-shell .sk-blk-body {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--label);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.rph-sw-shell .sk-blk-acts {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.rph-sw-shell .sk-manual {
+  background: var(--panel-2);
+  border: 1.5px solid var(--win-frame);
+  border-radius: var(--ds-r-md);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rph-sw-shell .sk-compose {
+  flex: none;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--panel-2);
+  padding: 8px 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rph-sw-shell .sk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rph-sw-shell .sk-eng-sel {
+  max-width: 240px;
+  height: 27px;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--label);
+  font-family: var(--ds-font-ui);
+}
+.rph-sw-shell .sk-chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.rph-sw-shell .sk-in-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+}
+.rph-sw-shell .sk-ta {
+  flex: 1;
+  min-height: 36px;
+  max-height: 112px;
+  resize: none;
+  padding: 7px 11px;
+  font-size: 13px;
+  line-height: 1.45;
+  border-radius: var(--ds-r-sm);
+  border: 1px solid var(--input-border);
+  background: var(--panel);
+  color: var(--label);
+  font-family: var(--ds-font-ui);
+  outline: none;
+}
+.rph-sw-shell .sk-ta:focus {
+  border-color: var(--win-frame);
+  box-shadow: 0 0 0 2.5px var(--focus-ring);
+}
+
+/* 9-C. 답변 보정 1~5단계 균등 버튼 그리드 & 인물별 모아보기 / 관계도 뷰어 */
+.rph-rw-grid5 {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.rph-rw-lvbtn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-sm);
+  background: var(--panel);
+  color: var(--label-2);
+  padding: 8px 6px;
+  font-family: var(--ds-font-ui);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  transition: background-color var(--ds-ease), border-color var(--ds-ease), color var(--ds-ease);
+}
+.rph-rw-lvbtn strong {
+  font-size: 12.5px;
+  color: var(--label);
+}
+.rph-rw-lvbtn span {
+  font-size: 10.5px;
+  line-height: 1.25;
+}
+.rph-rw-lvbtn:hover:not(.is-on) {
+  background: var(--livebar-bg);
+  border-color: var(--win-border);
+}
+.rph-rw-lvbtn.is-on {
+  background: var(--selected-bg);
+  border-color: var(--win-frame);
+  color: var(--selected-ink);
+}
+.rph-rw-lvbtn.is-on strong {
+  color: var(--selected-ink);
+}
+.rph-dossier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 10px;
+}
+.rph-dossier-card {
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.rph-rel-graph-box {
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-md);
+  padding: 12px;
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 9-D. 모바일 RP 도우미 하단 6탭 바 & 더보기 2열 드로어 (원본 v3.1.12 모바일 구조 1:1) */
+.rph-bottomnav,
+.rph-mobmore-drawer {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .rph-sw-shell {
+    grid-template-columns: 1fr !important;
+    grid-template-rows: minmax(0, 1fr) auto !important;
+    height: min(92dvh, calc(var(--vvh, 100dvh) - 12px)) !important;
+  }
+  .rph-sw-side {
+    display: none !important;
+  }
+  .rph-sw-tb {
+    padding: 0 12px !important;
+    height: 48px !important;
+  }
+  .rph-sw-search-inp {
+    width: 118px;
+    padding-right: 8px;
+  }
+  .rph-sw-search-inp:focus {
+    width: 158px;
+  }
+  .rph-sw-search-kbd {
+    display: none;
+  }
+  .rph-subtabs {
+    overflow-x: auto !important;
+    scrollbar-width: none;
+    flex-wrap: nowrap !important;
+  }
+  .rph-subtabs::-webkit-scrollbar {
+    display: none;
+  }
+  .rph-subtabs > button {
+    flex: 0 0 auto !important;
+    padding: 0 11px !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+  .rph-rw-grid5 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .rph-sw-shell .sk-qgrid {
+    grid-template-columns: 1fr;
+  }
+  .rph-bottomnav {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 2px;
+    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--sidebar);
+    border-top: 1px solid var(--border-subtle);
+    flex: none;
+    z-index: 35;
+  }
+  .rph-bnav-btn {
+    appearance: none;
+    border: 0;
+    border-radius: var(--ds-r-sm);
+    background: transparent;
+    color: var(--label-2);
+    min-height: 44px;
+    padding: 4px 2px;
+    font-family: var(--ds-font-ui);
+    font-size: 10.5px;
+    font-weight: 600;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .rph-bnav-btn svg {
+    width: 16px;
+    height: 16px;
+  }
+  .rph-bnav-btn.on {
+    background: var(--selected-bg);
+    color: var(--selected-ink);
+    font-weight: 700;
+  }
+  .rph-mobmore-drawer.is-open {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    background: var(--panel-2);
+    border-top: 1px solid var(--win-border);
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.14);
+    z-index: 34;
+  }
+  .rph-mobmore-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+  }
+  .rph-mobmore-item {
+    appearance: none;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--ds-r-sm);
+    background: var(--panel);
+    color: var(--label);
+    min-height: 42px;
+    padding: 8px 11px;
+    font-family: var(--ds-font-ui);
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .rph-mobmore-item svg {
+    width: 15px;
+    height: 15px;
+    color: var(--accent);
+    flex: none;
+  }
+  .rph-mobmore-item.on {
+    background: var(--selected-bg);
+    border-color: var(--win-frame);
+    color: var(--selected-ink);
   }
 }

@@ -252,6 +252,8 @@
     adultPacing: true,
     progressionEnding: true,
     proseHygiene: true,
+    hardcoreCrisis: false,
+    commonExtra: '',
     imageRuleMode: 'crack_native', // crack_native | auto_2 | always_2 | off
     formatRuleMode: 'auto', // auto | always_hud | dialogue_only | off
   };
@@ -361,6 +363,14 @@
       } else if (cr.authorOocConsistency !== false) {
         lines.push(R.applyMacros(DEAREST_COMPACT_SYSTEM_BLOCKS.authorOocConsistency, ctx));
       }
+      if (cr.hardcoreCrisis) {
+        lines.push(
+          `[Hardcore Adversity] Disable protagonist plot armor and convenient rescues; enforce plausible misjudgments, friction, setbacks, and real consequences for ongoing crises.`
+        );
+      }
+      if (String(cr.commonExtra || '').trim()) {
+        lines.push(R.applyMacros(String(cr.commonExtra).trim(), ctx));
+      }
       return lines.join('\n');
     }
 
@@ -409,6 +419,14 @@
           ctx
         )
       );
+    }
+    if (cr.hardcoreCrisis) {
+      parts.push(
+        `[Hardcore Adversity] Disable protagonist plot armor and convenient rescues; enforce plausible misjudgments, friction, setbacks, and real consequences for ongoing crises.`
+      );
+    }
+    if (String(cr.commonExtra || '').trim()) {
+      parts.push(R.applyMacros(String(cr.commonExtra).trim(), ctx));
     }
     return parts.join(useCompact ? '\n' : '\n\n');
   }
@@ -787,8 +805,9 @@
       out = global.DearestRpHelper.stripLeakedInternalPrompt(out);
     }
     out = out
-      .replace(/<!--\s*(?:RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)[\s\S]*?-->/gi, '')
-      .replace(/\[CB-NOTE\][\s\S]*?\[\/CB-NOTE\]/gi, '')
+      .replace(/<!--\s*(?:CRACK_RP_HELPER|CRACK_RP_SETUP|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)[\s\S]*?-->/gi, '')
+      .replace(/<rph_readonly_archive\b[\s\S]*?<\/rph_readonly_archive>/gi, '')
+      .replace(/\[(?:CB-NOTE|RPH-EXT-NOTE)\][\s\S]*?\[\/(?:CB-NOTE|RPH-EXT-NOTE)\]/gi, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
     return out;
@@ -846,7 +865,7 @@
   }
 
   function assemblePromptPayload({
-    story,
+    story: rawStory,
     room,
     persona,
     prefs,
@@ -854,8 +873,9 @@
     extraUserText = '',
     isContinue = false,
   }) {
+    const story = rawStory || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
-    const charName = story?.title || '캐릭터';
+    const charName = story?.title || room?.title || '캐릭터';
     const ctx = { userName, charName };
 
     const startSets = story?.startingSets || [];
@@ -914,11 +934,26 @@
     }
     const sliced = history.slice(sliceStart);
 
-    // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드 활성화
+    // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드(고정 anchor 제외) & 조건부 캐릭터 슬롯 활성화
     const scanText = sliced.slice(-4).map((m) => m.content).join('\n');
     const activeStoryKeywords = findTriggeredKeywords(scanText, story?.keywordBook || []).slice(0, 3);
-    const activeGlobalLore = findTriggeredKeywords(scanText, prefs?.globalLorebook || []).slice(0, 4);
-    const activeRoomLore = findTriggeredKeywords(scanText, room?.lorebook || []).slice(0, 4);
+    const activeGlobalLore = findTriggeredKeywords(
+      scanText,
+      (prefs?.globalLorebook || []).filter((c) => !c?.anchor)
+    ).slice(0, 4);
+    const activeRoomLore = findTriggeredKeywords(
+      scanText,
+      (room?.lorebook || []).filter((c) => !c?.anchor)
+    ).slice(0, 4);
+    const activeDynamicCharSlots =
+      room?.rpFlags?.useCharacterSlots === false
+        ? []
+        : findTriggeredKeywords(
+            scanText,
+            (room?.characterSlots || [])
+              .filter((cs) => cs && cs.enabled !== false && cs.alwaysOn === false && Array.isArray(cs.keywords) && cs.keywords.length && cs.content)
+              .map((cs) => ({ title: cs.title, keywords: cs.keywords, body: cs.content, enabled: true }))
+          ).slice(0, 4);
 
     // 3) 상단 정적 시스템 프롬프트 (턴 번호·최신 HUD 등 매 턴 바뀌는 요소를 100% 배제해 캐시 깨짐 원천 차단!)
     const sysBlocks = [];
@@ -1196,17 +1231,20 @@
       if (voiceGuard) dynSystemNoteLines.push(`- ${voiceGuard}`);
     }
 
-    // 히스토리 윈도우 바깥에 최신 HUD 앵커가 있을 때만 동적 꼬리에서 보충 동기화
+    // 원본 크랙 RP 도우미 v3.1.9 「미정리 최근 대화 시점 잇기」 (0원 동적 꼬리 배치 — 정적 캐시 100% 보존!)
     if (
       room?.rpMemoryEnabled !== false &&
       rpFlags.useSituation !== false &&
-      sliceStart > 0 &&
-      global.DearestRpHelper?.extractRecentAnchor
+      global.DearestRpHelper?.buildUnsummarizedRecentBridge
     ) {
-      const recentHasHud = sliced.slice(-4).some((m) => m.role === 'assistant' && /\[\/\/\]:\s*#|^p\.\s*\d+/im.test(m.content || ''));
-      if (!recentHasHud) {
-        const anchor = global.DearestRpHelper.extractRecentAnchor(room);
-        if (anchor) dynSystemNoteLines.push(anchor);
+      const bridgeText = global.DearestRpHelper.buildUnsummarizedRecentBridge(room, ctx, {
+        contextWindowTurns: Math.max(4, Math.floor(baseWindow / 2)),
+      });
+      if (bridgeText) {
+        const recentHasHud = sliced.slice(-3).some((m) => m.role === 'assistant' && /\[\/\/\]:\s*#|^p\.\s*\d+/im.test(m.content || ''));
+        if (sliceStart > 0 || !recentHasHud || bridgeText.includes('미정리 최근 대화 시점 잇기')) {
+          dynSystemNoteLines.push(bridgeText);
+        }
       }
     }
 
@@ -1226,9 +1264,9 @@
 
     cutoffTailParts.push(`<system_note>\n${dynSystemNoteLines.join('\n')}\n</system_note>`);
 
-    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집)
+    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집 + 키워드 트리거 캐릭터 슬롯)
     const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
-    const allTriggeredKb = [...activeStoryKeywords, ...mergedLore];
+    const allTriggeredKb = [...activeStoryKeywords, ...mergedLore, ...activeDynamicCharSlots];
     if (allTriggeredKb.length) {
       const kbBody = allTriggeredKb
         .map((k) => {

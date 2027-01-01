@@ -2872,63 +2872,11 @@ html:not([data-shell="crack"]) #sideEpisodesSection.is-folder-drill {
   margin-top: 0 !important;
 }
 .folder-row.is-drop-target {
-  outline: 2px dashed var(--accent, #ff4432) !important;
-  background: var(--livebar-bg, var(--cr-selected)) !important;
+  outline: 2px dashed var(--accent) !important;
+  background: var(--livebar-bg) !important;
 }
 
-/* 홈피버전 채팅방 내부(#viewChatRoom): 크랙과 동일한 알약형 토글·세그먼트·채팅형 말풍선 UI·모달 정합성 */
-html:not([data-shell="crack"]) #viewChatRoom .switch,
-html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch {
-  appearance: none;
-  width: 36px !important;
-  height: 20px !important;
-  padding: 2px !important;
-  border-radius: 9999px !important;
-  background: #d4d3ce !important;
-  border: 1px solid #c7c5bd !important;
-  position: relative;
-  cursor: pointer;
-  flex: none;
-  transition: background-color 0.18s ease, border-color 0.18s ease;
-}
-html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch,
-html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch {
-  background: #42413d !important;
-  border-color: #42413d !important;
-}
-html:not([data-shell="crack"]) #viewChatRoom .switch::after,
-html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch::after {
-  content: "";
-  position: absolute;
-  top: 1px !important;
-  left: 1px !important;
-  width: 16px !important;
-  height: 16px !important;
-  border-radius: 9999px !important;
-  background: #ffffff !important;
-  border: 0 !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
-}
-html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch:checked::after,
-html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch:checked::after {
-  background: #141413 !important;
-}
-html:not([data-shell="crack"]) #viewChatRoom .switch:checked,
-html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked {
-  background: #0d0d0c !important;
-  border-color: #0d0d0c !important;
-}
-html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch:checked,
-html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch:checked {
-  background: #fcfcfa !important;
-  border-color: #fcfcfa !important;
-}
-html:not([data-shell="crack"]) #viewChatRoom .switch:checked::after,
-html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after {
-  transform: translateX(16px) !important;
-}
-
+/* 홈피버전 채팅방 내부(#viewChatRoom): 테마 컬러 토큰을 100% 존중하는 알약형 토글·세그먼트·말풍선·팝오버 */
 html:not([data-shell="crack"]) #viewChatRoom .seg {
   background: var(--panel-2) !important;
   border: 1px solid var(--border-subtle) !important;
@@ -2951,72 +2899,6 @@ html:not([data-shell="crack"]) #viewChatRoom .seg > button.on {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
-/* 홈피버전에서도 대화 UI [채팅형] 말풍선 모드 100% 작동 */
-html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .msg-row.user {
-  align-items: flex-end !important;
-  border: 0 !important;
-  padding: 4px 0 !important;
-}
-html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-msg-line {
-  justify-content: flex-end !important;
-  align-items: flex-end !important;
-}
-html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble {
-  max-width: min(82%, 620px) !important;
-  flex: 0 1 auto !important;
-  background: #61605a !important;
-  color: #ffffff !important;
-  border: 0 !important;
-  border-radius: 20px 20px 4px 20px !important;
-  padding: 12px 18px !important;
-}
-html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble .crack-md em.nar {
-  color: rgba(255, 255, 255, 0.84) !important;
-}
-html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
-  background: var(--panel-2) !important;
-  border: 1px solid var(--border-subtle) !important;
-  border-radius: 4px 20px 20px 20px !important;
-  padding: 16px 20px !important;
-}
-
-/* 채팅방 안에서 띄우는 팝오버(대화 모델, /단축어, ⋯)가 픽셀 네모 테두리로 튀지 않고 채팅방 톤에 자연스럽게 일치 */
-html:not([data-shell="crack"]):not([data-theme="dark"]):not([data-color-mode="dark"]) body.is-in-chat #popoverRoot {
-  background: #ffffff;
-  border: 1px solid #e5e5e1;
-  outline: none;
-  border-radius: 12px;
-  box-shadow: 0 12px 32px -6px rgba(15, 15, 14, 0.16), 0 0 0 1px rgba(15, 15, 14, 0.06);
-  font-family: var(--font);
-  color: #1a1918;
-  --label: #1a1918;
-  --label-2: #61605a;
-  --label-3: #85837d;
-  --panel: #ffffff;
-  --panel-2: #f7f7f5;
-  --border-subtle: #e5e5e1;
-  --cta-bg: #0d0d0c;
-  --cta-ink: #ffffff;
-  --cta-border: #0d0d0c;
-}
-html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #popoverRoot {
-  background: #242321;
-  border: 1px solid #383733;
-  outline: none;
-  border-radius: 12px;
-  box-shadow: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
-  font-family: var(--font);
-  color: #f0efeb;
-  --label: #f0efeb;
-  --label-2: #a8a69d;
-  --label-3: #85837d;
-  --panel: #1e1e1c;
-  --panel-2: #2e2d2b;
-  --border-subtle: #383733;
-  --cta-bg: #fcfcfa;
-  --cta-ink: #0d0d0c;
-  --cta-border: #fcfcfa;
-}
 html:not([data-shell="crack"]) body.is-in-chat #popoverRoot .nav-btn,
 html:not([data-shell="crack"]) body.is-in-chat #popoverRoot .btn {
   font-family: var(--font);
@@ -3069,7 +2951,7 @@ html:not([data-shell="crack"]) body.is-in-chat #popoverRoot .btn {
 .cr-slash-cmd {
   font-weight: 700;
   white-space: nowrap;
-  color: var(--model-accent, var(--accent, #558cff));
+  color: var(--accent);
 }
 .cr-slash-desc {
   font-size: 12px;

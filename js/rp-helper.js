@@ -1,9 +1,11 @@
-/* 디어리스트 챗 — 크랙 RP 도우미 원본(v3.0.35) 복구 엔진
- * - 정적 캐시 보존형 장기기억 주입(CRS_CONTEXT_GUIDE)
- * - 저비용 보조 모델 자동 라우팅 / 구글 코랩 0원 서버 / 구독 웹 창(ChatGPT·Gemini·Claude) 0원 연동 / 직접 복붙·TXT 0원 요약
+/* 디어리스트 챗 — 크랙 RP 도우미 원본(v3.1.12) 100% 호환 엔진
+ * - 정적 캐시 보존형 장기기억 주입(CRS_CONTEXT_GUIDE, 최대 100,000자 하이브리드 리콜)
+ * - v3.1.9 미정리 최근 대화 시점 잇기(0원 동적 브릿지, 정적 캐시 불변 유지)
+ * - 저비용 보조 모델 자동 라우팅 / 구글 코랩 0원 서버 / 구독 웹 창(ChatGPT / Gemini / Claude) 연동 / 직접 복붙·TXT 0원 요약
  * - CrStudioVoice 최근 8턴 지문 상투구 반복 자동 억제 (0원)
  * - CrStudioEnPack 고유명사·대사·수치 보호(QZ..) 개조식 영문 기억 압축 (~50% 토큰 절감)
- * - stripLeakedInternalPrompt 내부 지침 에코 자동 제거 & 백업 JSON 양방향 호환
+ * - 크랙 RP 도우미 백업(_rpHelperBackup v2.6~v3.1.12 / _wishRpManagerBackup / 인라인 CRACK_RP_HELPER 캐리어) 무손실 양방향 호환
+ * - 장편(수백~수천 턴) 구간 분할 자동 재정리 & RP 상담(CrStudioTalk) 2x2 카드 / 웹 창 대화 / 대사·지시문·말투 블록 파서
  */
 (function (global) {
   'use strict';
@@ -15,6 +17,12 @@
   const DEFAULT_COLAB_NOTEBOOK_URL =
     'https://colab.research.google.com/github/dear-my-mrs/dearest-chat/blob/main/cloud/dearest-colab-bridge.ipynb';
   const DEFAULT_USERSCRIPT_PATH = './userscript/dearest-web-bridge.user.js';
+
+  const WEB_AI_URLS = {
+    chatgpt: 'https://chatgpt.com/',
+    gemini: 'https://gemini.google.com/app',
+    claude: 'https://claude.ai/new',
+  };
 
   // 기본 숨김 OOC 상용구 11종 (원본 DEFAULT_SNIPPETS 1:1)
   const DEFAULT_OOC_CHIPS = [
@@ -45,44 +53,69 @@
     {
       level: 1,
       name: '1단계 / 문장만 매끄럽게',
+      shortTitle: '1단계 / 윤문',
       desc: '사건과 대사는 그대로 두고 어색한 표현만 자연스럽게 다듬습니다.',
       rule: '초안의 모든 사건, 행동 순서, 대사의 의미와 감정을 100% 그대로 유지하되, 번역투·반복 어휘·단조로운 서술만 세련된 한국어 웹소설 문장으로 윤문하라.',
     },
     {
       level: 2,
       name: '2단계 / 캐릭터 말투 교정',
+      shortTitle: '2단계 / 말투 교정',
       desc: '줄거리는 유지하고 어색해진 말투나 과하게 착해진 태도만 원래 캐릭터답게 고칩니다.',
       rule: '초안의 사건과 장면 동선은 그대로 유지하되, 인물의 설정에서 벗어난 말투·과장된 연극조·도덕적 순화·사과봇 어조를 캐릭터 본연의 말투와 태도로 다시 연기하라.',
     },
     {
       level: 3,
       name: '3단계 / 자연스럽게 다시 쓰기 (권장)',
+      shortTitle: '3단계 / 권장 재집필',
       desc: '핵심 흐름만 살리고 어색한 전개나 대사를 모델 필력으로 생생하게 다시 씁니다.',
       rule: '초안의 핵심 사건 단서, 상태 변화, 감정 씨앗만 살리고, 개연성 없는 급발진·순화·상투적 문장 틀은 과감히 버린 뒤 인물의 동기와 심리에 맞춰 처음부터 생생하게 다시 집필하라.',
     },
     {
       level: 4,
       name: '4단계 / 장면 연출 새로 짜기',
+      shortTitle: '4단계 / 연출 재구성',
       desc: '지금 상황만 유지하고 대화의 티키타카와 장면 분위기를 새로 연출합니다.',
       rule: '직전 대화에서 이어지는 현재 시점·장소와 인물의 핵심 의도만 유지하고, 장면의 연출 구도와 대화 공방을 훨씬 긴장감 있고 입체적으로 새로 재구성하라.',
     },
     {
       level: 5,
       name: '5단계 / 완전히 새로 쓰기',
+      shortTitle: '5단계 / 완전 새 전개',
       desc: '방금 답변 내용은 버리고 직전 내 대사에서부터 완전히 새로운 전개를 씁니다.',
       rule: '초안의 줄거리와 대사 내용은 폐기하고, 오직 초안의 출력 양식(상단 페이지/날짜/장소 헤더, 숨김 주석 [//]: # 형식, 화자 표기 양식)만 참고하여 직전 유저 입력과 장기 기억에 기반해 완전히 새로운 응답을 집필하라.',
     },
   ];
 
-  // ==================== 1. 내부 프롬프트 에코 자동 제거기 (원본 stripLeakedInternalPrompt 이식) ====================
+  const THREAD_KIND_LABEL = {
+    promise: '약속',
+    schedule: '예정',
+    goal: '목표',
+    mystery: '수수께끼',
+    danger: '위험',
+    foreshadow: '복선',
+    other: '기타',
+  };
+
+  const LORE_TYPE_LABEL = {
+    lore: '세계관',
+    character: '인물',
+    place: '장소',
+    item: '사물/단서',
+    rule: '진행 규칙',
+  };
+
+  // ==================== 1. 내부 프롬프트 에코 제거 & 인라인 캐리어 기억 역추출기 ====================
   const TAIL_LEAK_PATTERNS = [
-    /(?:\n|^)[ \t]*(?:\\?(?:<|&lt;)!--\s*)?CRACK_RP_(?:HELPER|SETUP)_START[\s\S]*$/i,
+    /(?:\n|^)[ \t]*(?:\\?(?:<|&lt;)!--\s*)?(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)(?:_START)?\b[\s\S]*$/i,
+    /(?:\n|^)[ \t]*(?:<|&lt;)rph_readonly_archive\b[\s\S]*$/i,
+    /(?:\n|^)[ \t]*\[RPH-EXT-NOTE\][\s\S]*$/i,
     /(?:\n|^)[ \t]*#\s*RP\s*연속성\s*참고(?=\s|$)[\s\S]*$/,
     /(?:\n|^)[ \t]*지난\s*RP를\s*정리한\s*비노출\s*참고\s*주석이다[\s\S]*$/,
     /(?:\n|^)[ \t]*\[비노출\s*서사[·/]문체\s*지침\s*시작\][\s\S]*$/,
     /(?:\n|^)[ \t]*\[(?:턴\s*마감\s*(?:필수|절대)\s*규칙|비노출\s*마감\s*규칙|필수\s*서술\s*지침)\]\s*(?:\n|$)[\s\S]*$/,
     /[ \t]*\[비노출\s*(?:참고\s*주석|시스템\s*참고)\s*끝[^\n]*[\s\S]*$/,
-    /[ \t]*CRACK_RP_(?:HELPER|SETUP)_END--(?:>|&gt;)[\s\S]*$/i,
+    /[ \t]*(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)_END--(?:>|&gt;)[\s\S]*$/i,
     /(?:\n|^)[ \t]*<(?:long_term_memory|ooc_override|system_core_rules)>[\s\S]*$/i,
     /\n?[ \t]*<<END_RP>>[\s\S]*$/i,
   ];
@@ -90,12 +123,225 @@
   function stripLeakedInternalPrompt(rawText) {
     let out = String(rawText ?? '');
     if (!out) return '';
+    // 닫힌 인라인 캐리어 블록 먼저 제거 (중간 삽입형 보호)
+    out = out
+      .replace(/(?:<|&lt;)!--\s*(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)(?:_START)?\b[\s\S]*?(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)_END\s*--(?:>|&gt;)/gi, '')
+      .replace(/(?:<|&lt;)rph_readonly_archive\b[\s\S]*?(?:<|&lt;)\/rph_readonly_archive\s*(?:>|&gt;)/gi, '')
+      .replace(/(?:<|&lt;)rp_context_manager\b[\s\S]*?(?:<|&lt;)\/rp_context_manager\s*(?:>|&gt;)/gi, '')
+      .replace(/\[RPH-EXT-NOTE\][\s\S]*?\[\/RPH-EXT-NOTE\]/gi, '')
+      .replace(/\[CB-NOTE\][\s\S]*?\[\/CB-NOTE\]/gi, '');
     for (const re of TAIL_LEAK_PATTERNS) {
       out = out.replace(re, '');
     }
     out = out.replace(/^[ \t]*\\?\[\/\/\]:\s*#\s*\(RP_(?:DRAWER|TUNE)\|[^\n]*$/gm, '');
     out = out.replace(/^[ \t]*\\?\[\/\/\]:\s*#\s*\(\s*OOC\s*[:：\-][^\n]*$/gim, '');
     return out.replace(/\s+$/, '');
+  }
+
+  // 크랙 대화 원문 안에 RP 도우미가 심어둔 인라인 캐리어(CRACK_RP_HELPER_START / rph_readonly_archive / RP_CONTEXT_MANAGER)에서 장기기억을 무손실 복원!
+  function extractEmbeddedRpHelperCarrier(rawInputs) {
+    const list = Array.isArray(rawInputs) ? rawInputs : [rawInputs];
+    let latestPayload = '';
+    const blockPatterns = [
+      /(?:<|&lt;)!--\s*(?:CRACK_RP_HELPER|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP)(?:_START)?\b([\s\S]*?)(?:CRACK_RP_HELPER|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP)_END\s*--(?:>|&gt;)/gi,
+      /(?:<|&lt;)rph_readonly_archive\b[^>]*>([\s\S]*?)(?:<|&lt;)\/rph_readonly_archive\s*(?:>|&gt;)/gi,
+      /(?:<|&lt;)rp_context_manager\b[^>]*>([\s\S]*?)(?:<|&lt;)\/rp_context_manager\s*(?:>|&gt;)/gi,
+      /(#\s*RP\s*연속성\s*참고[\s\S]*?)\[비노출\s*(?:참고\s*주석|시스템\s*참고)\s*끝\]/gi,
+    ];
+
+    let extNotes = [];
+    for (const item of list) {
+      const src = String(item || '');
+      if (!src) continue;
+      for (const re of blockPatterns) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(src)) !== null) {
+          const candidate = String(m[1] || '').trim();
+          if (candidate.length >= 24) latestPayload = candidate;
+        }
+      }
+      const noteMatches = src.matchAll(/\[(?:RPH-EXT-NOTE|CB-NOTE)\]([\s\S]*?)\[\/(?:RPH-EXT-NOTE|CB-NOTE)\]/gi);
+      for (const nm of noteMatches) {
+        const body = String(nm[1] || '').trim();
+        if (body && !extNotes.includes(body)) extNotes.push(body);
+      }
+    }
+
+    if (!latestPayload && !extNotes.length) return { found: false };
+
+    const mem = createEmptyMemory();
+    const extraRules = [];
+    const loreCards = [];
+
+    if (latestPayload) {
+      // JSON 페이로드가 들어있는 경우 우선 파싱
+      const jsonInside = latestPayload.match(/^\s*(\{[\s\S]*\})\s*$/);
+      if (jsonInside) {
+        try {
+          const parsed = parseRpHelperFile(jsonInside[1], 'carrier.json');
+          const firstRoom = parsed?.rooms?.[0];
+          if (firstRoom?.rpMemory) {
+            return {
+              found: true,
+              rpMemory: ensureRichMemory(firstRoom.rpMemory),
+              extraRules: firstRoom.extraRules || [],
+              characterSlots: firstRoom.characterSlots || [],
+              loreCards: firstRoom.loreCards || [],
+              extNote: extNotes.join('\n\n'),
+            };
+          }
+        } catch (_) {}
+      }
+
+      const cleaned = latestPayload
+        .replace(/^#\s*RP\s*연속성\s*참고[^\n]*\n?/im, '')
+        .replace(/^지난\s*RP를\s*정리한\s*비노출[^\n]*\n?/im, '')
+        .replace(/^-\s*사용자\s*직접\s*정정[^\n]*\n?/im, '')
+        .replace(/^-\s*일부\s*배경\s*기억은[^\n]*\n?/im, '')
+        .replace(/\[비노출\s*(?:참고\s*주석|시스템\s*참고)\s*끝[^\]]*\]/gi, '')
+        .trim();
+
+      const sectionRe = /^(?:[-•]\s*|#{1,3}\s*|\[)(현재\s*상황|주요\s*사건\s*일지|사건\s*일지|지난\s*사건|복선\s*[\/·]\s*약속|미해결\s*복선|복선|연표|타임라인|인물\s*관계[^\n:\]]*|관계\s*[\/·]\s*감정선|관계|호칭\s*[\/·]\s*말투|호칭|인물별\s*인지[^\n:\]]*|인지|장기기억\s*카드[^\n:\]]*|요약\s*메모리[^\n:\]]*|참고\s*자료|자료집|추가\s*진행\s*지침|진행\s*규칙)(?:\]|\s*[:：])?[ \t]*$/gim;
+      const hits = [...cleaned.matchAll(sectionRe)];
+
+      const applySection = (rawHead, rawBody) => {
+        const h = String(rawHead || '').replace(/\s+/g, '');
+        const body = String(rawBody || '').trim();
+        if (!body) return;
+        if (/현재상황/.test(h)) {
+          mem.currentSituation = body;
+        } else if (/사건일지|지난사건/.test(h)) {
+          mem.eventLog = body;
+        } else if (/복선|약속/.test(h)) {
+          mem.foreshadowing = body;
+        } else if (/연표|타임라인/.test(h)) {
+          mem.timeline = body;
+        } else if (/호칭/.test(h)) {
+          for (const line of body.split('\n')) {
+            const s = line.replace(/^[\s•\-*]+/, '').trim();
+            const m = s.match(/^([^→:\-]+?)\s*→\s*([^:：\-]+?)\s*[:：\-]\s*(.+)$/);
+            if (m) {
+              mem.speechRows.push({
+                id: `sp_${mem.speechRows.length + 1}`,
+                from: m[1].trim(),
+                to: m[2].trim(),
+                address: m[3].trim(),
+                reg: '',
+                note: '',
+              });
+            }
+          }
+        } else if (/관계/.test(h)) {
+          for (const line of body.split('\n')) {
+            const s = line.replace(/^[\s•\-*]+/, '').trim();
+            const m = s.match(/^([^→:\-]+?)\s*→\s*([^:：]+?)\s*[:：]\s*(.+)$/);
+            if (m) {
+              const rest = m[3].trim();
+              const knM = rest.match(/\|\s*아는\s*사실:\s*([^|]+)/);
+              const secM = rest.match(/\|\s*모르는\s*비밀(?:\/오해)?:\s*([^|]+)/);
+              const spM = rest.match(/\(호칭\/말투:\s*([^)]+)\)/);
+              const coreRel = rest
+                .replace(/\(호칭\/말투:\s*[^)]+\)/g, '')
+                .replace(/\|\s*(?:아는\s*사실|모르는\s*비밀(?:\/오해)?):[\s\S]*$/, '')
+                .trim();
+              mem.relations.push({
+                from: m[1].trim(),
+                to: m[2].trim(),
+                relation: coreRel,
+                trajectory: '',
+                unresolved: '',
+                speech: spM ? spM[1].trim() : '',
+                knows: knM ? knM[1].trim() : '',
+                secrets: secM ? secM[1].trim() : '',
+              });
+            }
+          }
+        } else if (/인지/.test(h)) {
+          for (const line of body.split('\n')) {
+            const s = line.replace(/^[\s•\-*]+/, '').trim();
+            if (!s) continue;
+            mem.facts.push({
+              id: `fc_${mem.facts.length + 1}`,
+              statement: s,
+              knows: [],
+              doesNotKnow: [],
+              concealments: [],
+              enabled: true,
+            });
+          }
+        } else if (/장기기억카드|요약메모리/.test(h)) {
+          for (const line of body.split('\n')) {
+            const s = line.replace(/^[\s•\-*]+/, '').trim();
+            if (!s) continue;
+            const pinned = /^\[중요\]/.test(s);
+            const rest = s.replace(/^\[중요\]\s*/, '');
+            const tm = rest.match(/^\[([^\]]+)\]\s*(.+)$/);
+            mem.summaryCards.push({
+              id: `ltm_car_${mem.summaryCards.length + 1}`,
+              title: tm ? tm[1].trim() : `기억 ${mem.summaryCards.length + 1}`,
+              summary: tm ? tm[2].trim() : rest,
+              enabled: true,
+              pinned,
+              userEdited: false,
+            });
+          }
+        } else if (/참고자료|자료집/.test(h)) {
+          loreCards.push({
+            id: `lore_car_${loreCards.length + 1}`,
+            title: '복원된 참고 자료',
+            type: 'lore',
+            anchor: true,
+            keywords: [],
+            body,
+            enabled: true,
+          });
+        } else if (/추가진행지침|진행규칙/.test(h)) {
+          extraRules.push({
+            id: `ex_car_${extraRules.length + 1}`,
+            title: '복원된 진행 지침',
+            content: body,
+            retentionTurns: 0,
+            enabled: true,
+          });
+        }
+      };
+
+      if (hits.length) {
+        for (let i = 0; i < hits.length; i++) {
+          const start = hits[i].index + hits[i][0].length;
+          const end = i + 1 < hits.length ? hits[i + 1].index : cleaned.length;
+          applySection(hits[i][1], cleaned.slice(start, end));
+        }
+      } else if (cleaned.length >= 24) {
+        mem.currentSituation = cleaned.slice(0, 6000);
+      }
+    }
+
+    // 사건 일지가 있는데 요약 카드가 비어 있으면 사건 일지 불릿에서 카드도 함께 복구
+    if (!mem.summaryCards.length && mem.eventLog) {
+      mem.summaryCards = extractSummaryCardsFromEventLog(mem.eventLog);
+    }
+
+    const rich = ensureRichMemory(mem);
+    const hasAny =
+      Boolean(rich.currentSituation || rich.eventLog || rich.foreshadowing || rich.timeline) ||
+      rich.summaryCards.length > 0 ||
+      rich.relations.length > 0 ||
+      rich.facts.length > 0 ||
+      extraRules.length > 0 ||
+      loreCards.length > 0 ||
+      extNotes.length > 0;
+
+    if (!hasAny) return { found: false };
+    return {
+      found: true,
+      rpMemory: rich,
+      extraRules,
+      characterSlots: [],
+      loreCards,
+      extNote: extNotes.join('\n\n'),
+    };
   }
 
   // ==================== 2. CrStudioVoice — 최근 8턴 지문 반복 상투구 탐지·억제 (0원 클라이언트 연산) ====================
@@ -202,10 +448,18 @@
       if (s.length >= 2 && /[가-힣]/.test(s)) out.add(s);
     };
     add(persona?.name || room?.userName);
-    add(story?.title);
+    add(story?.title || room?.storySnapshot?.title);
     for (const r of room?.rpMemory?.relations || []) {
       add(r?.from);
       add(r?.to);
+    }
+    for (const a of room?.rpMemory?.actors || []) {
+      add(a?.name);
+      (a?.aliases || []).forEach(add);
+    }
+    for (const sp of room?.rpMemory?.speechRows || []) {
+      add(sp?.from);
+      add(sp?.to);
     }
     return [...out].sort((a, b) => b.length - a.length);
   }
@@ -304,29 +558,208 @@
     return /[A-Za-z]{3,}/.test(restoredEn);
   }
 
-  // ==================== 4. 장기기억 데이터 구조 & 정적 캐시 보존형 프롬프트 조립 (최대 100,000자 = 10만자 지원) ====================
+  // ==================== 4. 장기기억 데이터 구조 (v3.1.12 무손실 스키마) & 프롬프트 조립 ====================
   const MAX_MEMORY_BUDGET_CHARS = 100000;
   const DEFAULT_MEMORY_BUDGET_CHARS = 50000;
 
   function createEmptyMemory() {
     return {
-      summaryCards: [], // ({ id, title, summary, enSummary, enHash, enabled, pinned, userEdited, sourceTurnStart, sourceTurnEnd, updatedAt })
+      summaryCards: [], // ({ id, title, summary, enSummary, enHash, enabled, pinned, userEdited, sourceTurnStart, sourceTurnEnd, dateDisplay, updatedAt })
       currentSituation: '',
       eventLog: '',
       foreshadowing: '',
+      threadsList: [], // ({ id, kind, title, detail, who, due, status: 'open'|'closed', closedType, enabled, pinned, userEdited, openedDate, updatedTurn })
       timeline: '',
-      enPackMap: {}, // { [tinyHash]: compressedEnglishString }
-      relations: [], // ({ from, to, relation, speech, knows, secrets, pinned, userEdited })
-      userLockedFields: {}, // ({ currentSituation, foreshadowing })
+      timelineList: [], // ({ id, round, when, title, line, names, enabled, pinned, userEdited, updatedTurn })
+      actors: [], // ({ id, name, aliases, role, profile, isPlayer, pinned, userEdited })
+      facts: [], // ({ id, statement, knows, doesNotKnow, concealments, enabled, pinned, userEdited })
+      speechRows: [], // ({ id, from, to, address, reg, note, pinned, userEdited })
+      relations: [], // ({ id, from, to, relation, trajectory, unresolved, speech, knows, secrets, pinned, userEdited })
+      enPackMap: {},
+      userLockedFields: {}, // ({ currentSituation, foreshadowing, eventLog, timeline })
+      memoryCursorMessageId: '',
+      observeCursorMessageId: '',
+      committedTurnIds: [],
+      autoLogPinnedKeys: [],
+      autoLogExcludedKeys: [],
       lastSummarizedTurn: 0,
       updatedAt: 0,
     };
   }
 
+  function parseThreadsTextToList(text) {
+    const lines = String(text || '')
+      .split('\n')
+      .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+      .filter(Boolean);
+    return lines.map((line, i) => {
+      let kind = 'foreshadow';
+      let status = 'open';
+      let closedType = '';
+      let rest = line;
+      const headM = rest.match(/^\[([^\]]+)\]\s*(.+)$/);
+      if (headM) {
+        const tagParts = headM[1].split(/[\/·]/).map((x) => x.trim());
+        const foundKind = Object.entries(THREAD_KIND_LABEL).find(([, lbl]) => tagParts[0]?.includes(lbl));
+        if (foundKind) kind = foundKind[0];
+        if (tagParts.some((p) => /완료|종결|회수|해결|취소/.test(p))) {
+          status = 'closed';
+          const cm = headM[1].match(/\(([^)]+)\)/);
+          closedType = cm ? cm[1].trim() : '종결';
+        }
+        rest = headM[2].trim();
+      }
+      let who = [];
+      const whoM = rest.match(/\s*\[관련:\s*([^\]]+)\]/);
+      if (whoM) {
+        who = whoM[1].split(',').map((s) => s.trim()).filter(Boolean);
+        rest = rest.replace(whoM[0], '').trim();
+      }
+      let due = '';
+      const dueM = rest.match(/\s*\((?:기한\/시점|기한|시점):\s*([^)]+)\)/);
+      if (dueM) {
+        due = dueM[1].trim();
+        rest = rest.replace(dueM[0], '').trim();
+      }
+      const dashIdx = rest.indexOf(' — ');
+      const title = (dashIdx > 0 ? rest.slice(0, dashIdx) : rest).trim();
+      const detail = dashIdx > 0 ? rest.slice(dashIdx + 3).trim() : '';
+      return {
+        id: `th_${i + 1}_${tinyHash(line).replace(':', '')}`,
+        kind,
+        title: title || line,
+        detail,
+        who,
+        due,
+        status,
+        closedType,
+        enabled: true,
+        pinned: false,
+        userEdited: false,
+      };
+    });
+  }
+
+  function formatThreadsToText(threads, { includeClosed = false } = {}) {
+    if (!Array.isArray(threads) || !threads.length) return '';
+    return threads
+      .filter((t) => t && t.title && t.enabled !== false && (includeClosed || t.status !== 'closed'))
+      .map((t) => {
+        const kLbl = THREAD_KIND_LABEL[t.kind] || t.kind || '복선';
+        const stLbl = t.status === 'closed' ? `완료(${t.closed?.type || t.closedType || '종결'})` : '진행중';
+        const who = Array.isArray(t.who) && t.who.length ? ` [관련: ${t.who.join(', ')}]` : '';
+        const due = t.due ? ` (기한/시점: ${t.due})` : '';
+        const det = t.detail || t.summary ? ` — ${String(t.detail || t.summary).trim()}` : '';
+        return `• [${kLbl} / ${stLbl}] ${String(t.title).trim()}${who}${due}${det}`;
+      })
+      .join('\n');
+  }
+
+  function parseTimelineTextToList(text) {
+    const lines = String(text || '')
+      .split('\n')
+      .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+      .filter(Boolean);
+    return lines.map((line, i) => {
+      const m = line.match(/^\[([^\]]+)\]\s*(.+)$/);
+      const head = m ? m[1].trim() : '기록';
+      const rest = m ? m[2].trim() : line;
+      const headParts = head.split(/\s*\/\s*/);
+      const when = headParts.length > 1 ? headParts.slice(1).join(' / ') : head;
+      const round = headParts.length > 1 ? headParts[0] : '';
+      const dashIdx = rest.indexOf(' — ');
+      const title = (dashIdx > 0 ? rest.slice(0, dashIdx) : rest).trim();
+      const body = dashIdx > 0 ? rest.slice(dashIdx + 3).trim() : '';
+      return {
+        id: `tl_${i + 1}_${tinyHash(line).replace(':', '')}`,
+        round,
+        when,
+        title,
+        line: body,
+        names: [],
+        enabled: true,
+        pinned: false,
+        userEdited: false,
+      };
+    });
+  }
+
+  function formatTimelineToText(timeline) {
+    if (!Array.isArray(timeline) || !timeline.length) return '';
+    return timeline
+      .filter((c) => c && (c.title || c.line || c.summary) && c.enabled !== false)
+      .map((c) => {
+        const dateVal = typeof c.date === 'object' ? c.date?.display : c.date;
+        const head = [c.round, c.when || dateVal].filter(Boolean).join(' / ') || '시점';
+        const title = String(c.title || '').trim();
+        const line = String(c.line || c.summary || c.event || '').trim();
+        return `• [${head}] ${title}${title && line ? ' — ' : ''}${line}`;
+      })
+      .join('\n');
+  }
+
+  function ensureRichMemory(rawMem) {
+    const base = {
+      ...createEmptyMemory(),
+      ...(rawMem && typeof rawMem === 'object' ? rawMem : {}),
+    };
+    base.summaryCards = Array.isArray(base.summaryCards) ? base.summaryCards : [];
+    base.threadsList = Array.isArray(base.threadsList) ? base.threadsList : [];
+    base.timelineList = Array.isArray(base.timelineList) ? base.timelineList : [];
+    base.actors = Array.isArray(base.actors) ? base.actors : [];
+    base.facts = Array.isArray(base.facts) ? base.facts : [];
+    base.speechRows = Array.isArray(base.speechRows) ? base.speechRows : [];
+    base.relations = Array.isArray(base.relations) ? base.relations : [];
+    base.userLockedFields = base.userLockedFields && typeof base.userLockedFields === 'object' ? base.userLockedFields : {};
+    base.enPackMap = base.enPackMap && typeof base.enPackMap === 'object' ? base.enPackMap : {};
+
+    if (!base.threadsList.length && String(base.foreshadowing || '').trim()) {
+      base.threadsList = parseThreadsTextToList(base.foreshadowing);
+    } else if (base.threadsList.length && !String(base.foreshadowing || '').trim()) {
+      base.foreshadowing = formatThreadsToText(base.threadsList, { includeClosed: false });
+    }
+
+    if (!base.timelineList.length && String(base.timeline || '').trim()) {
+      base.timelineList = parseTimelineTextToList(base.timeline);
+    } else if (base.timelineList.length && !String(base.timeline || '').trim()) {
+      base.timeline = formatTimelineToText(base.timelineList);
+    }
+
+    // relations <-> speechRows 자동 동기화
+    if (!base.speechRows.length && base.relations.some((r) => r?.speech)) {
+      base.relations.forEach((r, idx) => {
+        if (r?.speech) {
+          base.speechRows.push({
+            id: `sp_sync_${idx + 1}`,
+            from: r.from || '인물',
+            to: r.to || '유저',
+            address: r.speech,
+            reg: '',
+            note: '',
+            pinned: Boolean(r.pinned),
+            userEdited: Boolean(r.userEdited),
+          });
+        }
+      });
+    }
+    return base;
+  }
+
+  function ensureRoomRpFields(room) {
+    if (!room || typeof room !== 'object') return room;
+    room.rpMemory = ensureRichMemory(room.rpMemory);
+    if (!Array.isArray(room.lorebook)) room.lorebook = [];
+    if (!Array.isArray(room.characterSlots)) room.characterSlots = [];
+    if (!Array.isArray(room.extraRules)) room.extraRules = [];
+    if (!Array.isArray(room.rpCoachMsgs)) room.rpCoachMsgs = [];
+    return room;
+  }
+
   // 채팅 수정 / 삭제 / 재생성 시 장기기억 정합성 자동 유지 (사용자 고정/수동 편집 기억은 100% 보존!)
   function reconcileMemoryAfterTurnMutation(room, mutatedTurnIdx, mutationKind = 'edit') {
     if (!room?.rpMemory || typeof room.rpMemory !== 'object') return false;
-    const mem = room.rpMemory;
+    const mem = ensureRichMemory(room.rpMemory);
+    room.rpMemory = mem;
     const safeIdx = Math.max(0, Number(mutatedTurnIdx) || 0);
     const realTurnNo = Math.max(
       0,
@@ -362,13 +795,17 @@
       useLorebook: f.useLorebook !== false,
       useUserNote: f.useUserNote !== false,
       useVoiceAntiRepeat: f.useVoiceAntiRepeat !== false,
+      useRecentBridge: f.useRecentBridge !== false,
+      useCharacterSlots: f.useCharacterSlots !== false,
+      useExtraRules: f.useExtraRules !== false,
     };
   }
 
   function extractRecentAnchor(room) {
     const mem = room?.rpMemory || createEmptyMemory();
     const turns = room?.turns || [];
-    const startIdx = Math.max(0, Number(mem.lastSummarizedTurn) || 0);
+    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
+    const startIdx = Math.max(0, (hasPrologue ? 1 : 0) + (Number(mem.lastSummarizedTurn) || 0));
     const unsummarized = turns.slice(startIdx);
     if (!unsummarized.length) return '';
 
@@ -389,7 +826,52 @@
         break;
       }
     }
-    return latestHud ? `[최신 시점·상태 동기화]\n${latestHud}` : '';
+    return latestHud ? `[최신 시점 / 상태 동기화]\n${latestHud}` : '';
+  }
+
+  // 원본 v3.1.9 「미정리 최근 대화 시점 잇기」 (API 비용 0원 · 하단 동적 꼬리에 배치해 정적 캐시 100% 보존!)
+  function buildUnsummarizedRecentBridge(room, ctx = {}, { contextWindowTurns = 8 } = {}) {
+    if (room?.rpMemoryEnabled === false) return '';
+    const flags = normalizeRpFlags(room);
+    if (!flags.useRecentBridge || !flags.useSituation) return '';
+    const turns = (room?.turns || []).filter((t) => !t?.prologue);
+    if (!turns.length) return '';
+    const mem = room?.rpMemory || createEmptyMemory();
+    const lastSum = Math.max(0, Number(mem.lastSummarizedTurn) || 0);
+    if (lastSum >= turns.length) return '';
+
+    // 컨텍스트 창 바깥으로 밀려났거나 아직 장기기억에 편입되지 않은 최근 구간의 시점·장소·상태를 0원으로 잇기
+    const unsummarized = turns.slice(lastSum);
+    const outsideWindowCount = Math.max(0, unsummarized.length - Math.max(4, contextWindowTurns));
+    const anchor = extractRecentAnchor(room);
+
+    if (outsideWindowCount === 0 && !anchor) return '';
+
+    const bridgeLines = [];
+    if (outsideWindowCount > 0) {
+      const gapTurns = unsummarized.slice(0, outsideWindowCount).slice(-6);
+      const snippets = gapTurns
+        .map((t, idx) => {
+          const turnNo = lastSum + Math.max(0, outsideWindowCount - gapTurns.length) + idx + 1;
+          const u = t.user?.content ? R.splitVisibleAndComments(t.user.content).visible.replace(/\s+/g, ' ').trim().slice(0, 90) : '';
+          const rep = (t.replies || [])[t.activeIdx || 0];
+          const aVis = rep?.content ? R.splitVisibleAndComments(rep.content).visible : '';
+          const firstPara = aVis
+            .split('\n')
+            .map((l) => l.trim())
+            .filter((l) => l && !/^p\.\s*\d+/i.test(l))
+            .slice(0, 2)
+            .join(' / ')
+            .slice(0, 140);
+          return `  - ${turnNo}턴: ${u ? `[${ctx.userName || '유저'}] ${u} → ` : ''}${firstPara}`;
+        })
+        .filter(Boolean);
+      if (snippets.length) {
+        bridgeLines.push(`[미정리 최근 대화 시점 잇기 (${lastSum + 1}~${turns.length}턴 중 창 외 구간)]\n${snippets.join('\n')}`);
+      }
+    }
+    if (anchor) bridgeLines.push(anchor);
+    return bridgeLines.length ? R.applyMacros(bridgeLines.join('\n'), ctx) : '';
   }
 
   function resolveEnPackedText(mem, rawText, useEnPack) {
@@ -401,59 +883,170 @@
     return { text: clean, packed: false };
   }
 
-  // 중요: includeDynamicAnchor 기본값을 false로 두어 systemStatic이 턴마다 바뀌지 않고 캐시 적중을 유지하게 함!
-  // 원본 크랙 RP 도우미 최대 분량(메인 5만 + 서브 5만 = 총 100,000자) 완벽 지원 + 예산 초과 시 중요 기억 우선 선별
-  function buildMemoryPromptBlock(room, ctx = {}, { includeDynamicAnchor = false, useEnPack = false, maxChars = DEFAULT_MEMORY_BUDGET_CHARS } = {}) {
+  function computeRelevanceScore(text, queryTerms) {
+    if (!queryTerms.length || !text) return 0;
+    const lower = String(text).toLowerCase();
+    let score = 0;
+    for (const term of queryTerms) {
+      if (lower.includes(term)) score += term.length >= 3 ? 3 : 2;
+    }
+    return score;
+  }
+
+  // 정적 캐시 보존형 장기기억 블록 조립 (최대 100,000자 · 고정/수동 편집 + 현재 대화 관련도 하이브리드 선별)
+  function buildMemoryPromptBlock(
+    room,
+    ctx = {},
+    { includeDynamicAnchor = false, useEnPack = false, maxChars = DEFAULT_MEMORY_BUDGET_CHARS, recallHintText = '' } = {}
+  ) {
     if (room?.rpMemoryEnabled === false) return '';
-    const mem = room?.rpMemory;
+    const mem = room?.rpMemory ? ensureRichMemory(room.rpMemory) : null;
     const flags = normalizeRpFlags(room);
     const budgetCap = Math.max(3000, Math.min(MAX_MEMORY_BUDGET_CHARS, Number(maxChars) || DEFAULT_MEMORY_BUDGET_CHARS));
     let usedAnyEnPack = false;
+
+    const queryTerms = String(recallHintText || '')
+      .toLowerCase()
+      .split(/[^가-힣a-z0-9]+/)
+      .filter((w) => w.length >= 2 && !VOICE_STOPWORDS.has(w))
+      .slice(-24);
 
     const coreBlocks = [];
     const cardBlocks = [];
     const logBlocks = [];
 
     if (mem) {
-      // 1순위 코어 상태: 현재 상황 & 미회수 복선 & 인물 관계/인지 경계
+      // 1순위 코어 상태: 현재 상황 & 열린 복선/약속 & 등장인물/관계/호칭/인지 경계
       if (flags.useSituation) {
         if (mem.currentSituation?.trim()) {
           const obj = resolveEnPackedText(mem, mem.currentSituation, useEnPack);
           if (obj.packed) usedAnyEnPack = true;
           coreBlocks.push(`- 현재 상황:\n${obj.text}`);
         }
-        if (mem.foreshadowing?.trim()) {
-          const obj = resolveEnPackedText(mem, mem.foreshadowing, useEnPack);
+        const openForeshadow =
+          Array.isArray(mem.threadsList) && mem.threadsList.length
+            ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+            : String(mem.foreshadowing || '').trim();
+        if (openForeshadow) {
+          const obj = resolveEnPackedText(mem, openForeshadow, useEnPack);
           if (obj.packed) usedAnyEnPack = true;
           coreBlocks.push(`- 복선 / 약속:\n${obj.text}`);
         }
       }
-      if (flags.useRelations && Array.isArray(mem.relations) && mem.relations.length) {
-        const sortedRels = [...mem.relations]
-          .filter((r) => r && (r.from || r.relation || r.knows))
-          .sort((a, b) => Number(Boolean(b.pinned || b.userEdited)) - Number(Boolean(a.pinned || a.userEdited)));
-        const relLines = sortedRels.map((r) => {
-          const relObj = resolveEnPackedText(mem, r.relation || '', useEnPack);
-          const knObj = resolveEnPackedText(mem, r.knows || '', useEnPack);
-          const secObj = resolveEnPackedText(mem, r.secrets || '', useEnPack);
-          if (relObj.packed || knObj.packed || secObj.packed) usedAnyEnPack = true;
-          return `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${relObj.text}${
-            r.speech ? ` (호칭/말투: ${r.speech})` : ''
-          }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`;
-        });
-        if (relLines.length) coreBlocks.push(`- 인물 관계 및 인지 경계 (독심 금지):\n${relLines.join('\n')}`);
+
+      if (flags.useRelations) {
+        if (Array.isArray(mem.actors) && mem.actors.length) {
+          const actorLines = mem.actors
+            .filter((a) => a && a.name && !a.isPlayer && (a.role || a.profile))
+            .map((a) => {
+              const aliasTxt = Array.isArray(a.aliases) && a.aliases.length ? ` (별칭: ${a.aliases.join(', ')})` : '';
+              return `  - ${a.name}${aliasTxt}: ${[a.role, a.profile].filter(Boolean).join(' — ')}`;
+            });
+          if (actorLines.length) coreBlocks.push(`- 등장인물 프로필:\n${actorLines.join('\n')}`);
+        }
+
+        if (Array.isArray(mem.relations) && mem.relations.length) {
+          const sortedRels = [...mem.relations]
+            .filter((r) => r && (r.from || r.relation || r.knows || r.trajectory || r.unresolved))
+            .sort((a, b) => Number(Boolean(b.pinned || b.userEdited)) - Number(Boolean(a.pinned || a.userEdited)));
+          const relLines = sortedRels.map((r) => {
+            const fullRelRaw = [
+              r.relation,
+              r.trajectory ? `전환: ${r.trajectory}` : '',
+              r.unresolved ? `쟁점: ${r.unresolved}` : '',
+            ]
+              .filter(Boolean)
+              .join(' / ');
+            const relObj = resolveEnPackedText(mem, fullRelRaw, useEnPack);
+            const knObj = resolveEnPackedText(mem, r.knows || '', useEnPack);
+            const secObj = resolveEnPackedText(mem, r.secrets || '', useEnPack);
+            if (relObj.packed || knObj.packed || secObj.packed) usedAnyEnPack = true;
+            return `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${relObj.text}${
+              r.speech ? ` (호칭/말투: ${r.speech})` : ''
+            }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`;
+          });
+          if (relLines.length) coreBlocks.push(`- 인물 관계 및 인지 경계 (독심 금지):\n${relLines.join('\n')}`);
+        }
+
+        // relations에 병합되지 않은 독립 speechRows 보충
+        if (Array.isArray(mem.speechRows) && mem.speechRows.length) {
+          const coveredPairs = new Set(
+            (mem.relations || [])
+              .filter((r) => r?.speech)
+              .map((r) => `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`)
+          );
+          const extraSpeech = mem.speechRows
+            .filter((sp) => sp?.from && (sp.address || sp.reg || sp.note))
+            .filter((sp) => !coveredPairs.has(`${String(sp.from || '').toLowerCase()}->${String(sp.to || '').toLowerCase()}`))
+            .map((sp) => `  - ${sp.from} → ${sp.to || ctx.userName || '상대'}: ${[sp.address, sp.reg, sp.note].filter(Boolean).join(' / ')}`);
+          if (extraSpeech.length) coreBlocks.push(`- 호칭 / 말투 규칙:\n${extraSpeech.join('\n')}`);
+        }
+
+        // 독립 인지/은폐 팩트 보충
+        if (Array.isArray(mem.facts) && mem.facts.length) {
+          const standaloneFacts = mem.facts
+            .filter((f) => f && f.enabled !== false && f.statement)
+            .filter((f) => (Array.isArray(f.concealments) && f.concealments.length) || (!f.knows?.length && !f.doesNotKnow?.length))
+            .slice(-24)
+            .map((f) => {
+              const conc = Array.isArray(f.concealments) && f.concealments.length
+                ? ` [은폐: ${f.concealments.map((c) => `${c.hider || '?'}→${c.target || '상대'}(${c.strategy || '숨김'})`).join(', ')}]`
+                : '';
+              return `  - ${f.statement}${conc}`;
+            });
+          if (standaloneFacts.length) coreBlocks.push(`- 인지 및 은폐 사실:\n${standaloneFacts.join('\n')}`);
+        }
       }
 
-      // 2순위 장기기억 카드: 고정(pinned) -> 사용자 편집(userEdited) -> 최신 카드 우선 선별
+      // 방 캐릭터 슬롯 (항상 활성인 슬롯은 정적 코어에 포함)
+      if (flags.useCharacterSlots && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
+        const fixedCharSlots = room.characterSlots.filter(
+          (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
+        );
+        if (fixedCharSlots.length) {
+          coreBlocks.push(
+            `- 방 캐릭터 설정:\n${fixedCharSlots.map((cs) => `[${cs.title || '캐릭터'}]\n${cs.content.trim()}`).join('\n\n')}`
+          );
+        }
+      }
+
+      // 방 기타 / OOC 상시 규칙 카드
+      if (flags.useExtraRules && Array.isArray(room?.extraRules) && room.extraRules.length) {
+        const activeExtra = room.extraRules.filter((er) => er && er.enabled !== false && er.content?.trim());
+        if (activeExtra.length) {
+          coreBlocks.push(
+            `- 방 고정 진행 지침:\n${activeExtra.map((er) => `• ${er.title ? `[${er.title}] ` : ''}${er.content.trim()}`).join('\n')}`
+          );
+        }
+      }
+
+      // 고정 참고(anchor) 자료집 카드
+      if (flags.useLorebook && Array.isArray(room?.lorebook) && room.lorebook.length) {
+        const anchoredLore = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
+        if (anchoredLore.length) {
+          coreBlocks.push(
+            `- 상시 참고 자료집:\n${anchoredLore.map((c) => `[${c.title || '자료'}]\n${c.body.trim()}`).join('\n\n')}`
+          );
+        }
+      }
+
+      // 2순위 장기기억 카드: 고정(pinned) -> 사용자 편집(userEdited) -> 관련도 + 최신순 선별
       if (flags.useSummaryCards && Array.isArray(mem.summaryCards)) {
-        const activeCards = mem.summaryCards.filter((c) => c && c.enabled !== false && (c.title || c.summary));
+        const activeCards = mem.summaryCards.filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary));
         if (activeCards.length) {
-          const prioritized = activeCards.map((c, idx) => ({ c, idx })).sort((a, b) => {
-            const pa = a.c.pinned ? 2 : a.c.userEdited ? 1 : 0;
-            const pb = b.c.pinned ? 2 : b.c.userEdited ? 1 : 0;
-            if (pb !== pa) return pb - pa;
-            return b.idx - a.idx;
-          });
+          const prioritized = activeCards
+            .map((c, idx) => ({
+              c,
+              idx,
+              relScore: queryTerms.length ? computeRelevanceScore(`${c.title || ''} ${c.summary || ''}`, queryTerms) : 0,
+            }))
+            .sort((a, b) => {
+              const pa = a.c.pinned ? 2 : a.c.userEdited ? 1 : 0;
+              const pb = b.c.pinned ? 2 : b.c.userEdited ? 1 : 0;
+              if (pb !== pa) return pb - pa;
+              if (b.relScore !== a.relScore) return b.relScore - a.relScore;
+              return b.idx - a.idx;
+            });
           for (const item of prioritized) {
             const sumObj = resolveEnPackedText(mem, item.c.summary || '', useEnPack);
             if (sumObj.packed) usedAnyEnPack = true;
@@ -467,10 +1060,14 @@
         }
       }
 
-      // 3순위 연표 및 누적 사건 일지 (분량 초과 시 최근 사건부터 우선 보존)
+      // 3순위 연표 및 누적 사건 일지
       if (flags.useSituation) {
-        if (mem.timeline?.trim()) {
-          const obj = resolveEnPackedText(mem, mem.timeline, useEnPack);
+        const tlineText =
+          Array.isArray(mem.timelineList) && mem.timelineList.length
+            ? formatTimelineToText(mem.timelineList)
+            : String(mem.timeline || '').trim();
+        if (tlineText) {
+          const obj = resolveEnPackedText(mem, tlineText, useEnPack);
           if (obj.packed) usedAnyEnPack = true;
           logBlocks.push({ label: '연표', text: obj.text });
         }
@@ -515,11 +1112,9 @@
       const accepted = [];
       let cardBudget = remaining - 40;
       for (const cb of cardBlocks) {
-        if (cb.line.length + 1 <= cardBudget || cb.pinned) {
-          if (cb.line.length + 1 <= cardBudget) {
-            accepted.push(cb);
-            cardBudget -= cb.line.length + 1;
-          }
+        if (cb.line.length + 1 <= cardBudget) {
+          accepted.push(cb);
+          cardBudget -= cb.line.length + 1;
         }
       }
       accepted.sort((a, b) => a.idx - b.idx);
@@ -537,7 +1132,6 @@
         finalParts.push(fullEntry);
         remaining -= fullEntry.length + 2;
       } else {
-        // 오래된 앞줄 대신 최근 사건 줄을 우선 보존
         const lines = lb.text.split('\n').filter(Boolean);
         const kept = [];
         let acc = 0;
@@ -571,12 +1165,13 @@
   }
 
   function getMemoryInjectionStats(room, story, persona, prefs) {
+    const effStory = story || room?.storySnapshot || null;
     const masterOn = room?.rpMemoryEnabled !== false;
     const flags = normalizeRpFlags(room);
-    const mem = room?.rpMemory || createEmptyMemory();
+    const mem = ensureRichMemory(room?.rpMemory);
     const useEnPack = Boolean(prefs?.rpEnPackEnabled);
     const cards = Array.isArray(mem.summaryCards) ? mem.summaryCards : [];
-    const activeCards = cards.filter((c) => c && c.enabled !== false && (c.title || c.summary));
+    const activeCards = cards.filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary));
 
     const cardsRawChars = activeCards.reduce(
       (acc, c) => acc + String(c.title || '').length + String(c.summary || '').length + 6,
@@ -588,20 +1183,28 @@
       0
     );
 
-    const sitFields = [mem.currentSituation, mem.eventLog, mem.foreshadowing, mem.timeline];
+    const openThreadsText = mem.threadsList.length
+      ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+      : mem.foreshadowing;
+    const tlineText = mem.timelineList.length ? formatTimelineToText(mem.timelineList) : mem.timeline;
+    const sitFields = [mem.currentSituation, mem.eventLog, openThreadsText, tlineText];
     const sitRawChars = sitFields.reduce((acc, s) => acc + String(s || '').trim().length, 0);
     const sitChars = sitFields.reduce(
       (acc, s) => acc + resolveEnPackedText(mem, s || '', useEnPack).text.length,
       0
     );
 
-    const rels = Array.isArray(mem.relations) ? mem.relations.filter((r) => r && (r.from || r.relation || r.knows)) : [];
+    const rels = Array.isArray(mem.relations)
+      ? mem.relations.filter((r) => r && (r.from || r.relation || r.knows || r.trajectory || r.unresolved))
+      : [];
     const relRawChars = rels.reduce(
       (acc, r) =>
         acc +
         String(r.from || '').length +
         String(r.to || '').length +
         String(r.relation || '').length +
+        String(r.trajectory || '').length +
+        String(r.unresolved || '').length +
         String(r.speech || '').length +
         String(r.knows || '').length +
         String(r.secrets || '').length +
@@ -613,7 +1216,7 @@
         acc +
         String(r.from || '').length +
         String(r.to || '').length +
-        resolveEnPackedText(mem, r.relation || '', useEnPack).text.length +
+        resolveEnPackedText(mem, [r.relation, r.trajectory, r.unresolved].filter(Boolean).join(' / '), useEnPack).text.length +
         String(r.speech || '').length +
         resolveEnPackedText(mem, r.knows || '', useEnPack).text.length +
         resolveEnPackedText(mem, r.secrets || '', useEnPack).text.length +
@@ -621,12 +1224,19 @@
       0
     );
 
+    const charSlotChars = (room?.characterSlots || [])
+      .filter((c) => c && c.enabled !== false && c.content)
+      .reduce((acc, c) => acc + String(c.title || '').length + String(c.content || '').length + 6, 0);
+    const extraRuleChars = (room?.extraRules || [])
+      .filter((e) => e && e.enabled !== false && e.content)
+      .reduce((acc, e) => acc + String(e.title || '').length + String(e.content || '').length + 4, 0);
+
     const enPackSavedChars = Math.max(0, cardsRawChars + sitRawChars + relRawChars - (cardsChars + sitChars + relChars));
     const enPackCount = Object.keys(mem.enPackMap || {}).length;
 
     const loreList = [...(prefs?.globalLorebook || []), ...(room?.lorebook || [])].filter((c) => c && c.enabled !== false && c.body);
     const loreChars = loreList.reduce((acc, c) => acc + String(c.title || '').length + String(c.body || '').length, 0);
-    const noteText = String(room?.userNote || (story?.id && prefs?.storyDefaultNotes?.[story.id]) || '').trim();
+    const noteText = String(room?.userNote || (effStory?.id && prefs?.storyDefaultNotes?.[effStory.id]) || '').trim();
     const noteChars = noteText.length;
     const personaText = persona
       ? [persona.name ? `이름: ${persona.name}` : '', persona.gender ? `성별: ${persona.gender}` : '', persona.profile || '']
@@ -635,21 +1245,21 @@
       : '';
     const personaChars = personaText.length;
 
-    const voiceGuardText = buildRepeatedPhraseGuard(room, story, persona);
+    const voiceGuardText = buildRepeatedPhraseGuard(room, effStory, persona);
+    const ctx = { userName: persona?.name || room?.userName || '유저', charName: effStory?.title || '캐릭터' };
+    const recentBridgeText = buildUnsummarizedRecentBridge(room, ctx);
 
-    // 실제 주입되는 스마트 압축 기준 공통 서사 지침 글자 수 산출!
     const cr = { ...(L.DEFAULT_COMMON_RULES_CFG || {}), ...(prefs?.commonRules || {}) };
     const commonOn = cr.enabled !== false && room?.preventUserImpersonation !== false;
     const autoSafetyStory = Boolean(
-      story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
+      effStory?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(effStory?.mainPrompt || '')
     );
     const useCrackSafety = room?.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
-    const ctx = { userName: persona?.name || room?.userName || '유저', charName: story?.title || '캐릭터' };
     const staticRulesBuilt = L.buildStaticCommonRulesText
-      ? L.buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety })
+      ? L.buildStaticCommonRulesText({ story: effStory, room, prefs, ctx, useCrackSafety })
       : '';
     const commonRuleChars = staticRulesBuilt.length;
-    const isSmartNative = (cr.ruleDensity || 'smart') === 'smart' && L.isDearestNativePrompt?.(story?.mainPrompt);
+    const isSmartNative = (cr.ruleDensity || 'smart') === 'smart' && L.isDearestNativePrompt?.(effStory?.mainPrompt);
 
     const commonActiveNames = [];
     if (commonOn) {
@@ -662,6 +1272,7 @@
         if (cr.progressionEnding !== false) commonActiveNames.push('능동 전개 / 끝맺음');
         if (cr.proseHygiene !== false) commonActiveNames.push('서정 문체 / 금칙어');
       }
+      if (cr.hardcoreCrisis) commonActiveNames.push('사건/역경 난이도 강화');
     }
 
     const tuningMode = prefs?.tuningMode || 'auto';
@@ -677,18 +1288,20 @@
       tuningLabel = prof?.shortLabel || fam;
     }
 
-    const storyChars = String(story?.mainPrompt || '').trim().length;
-    const startSet = (story?.startingSets || [])[room?.startSetIndex || 0] || (story?.startingSets || [])[0];
+    const storyChars = String(effStory?.mainPrompt || '').trim().length;
+    const startSet = (effStory?.startingSets || [])[room?.startSetIndex || 0] || (effStory?.startingSets || [])[0];
     const startSitChars = String(startSet?.situation || '').trim().length;
 
     const memoryOnlyChars =
       (masterOn && flags.useSummaryCards ? cardsChars : 0) +
       (masterOn && flags.useSituation ? sitChars : 0) +
       (masterOn && flags.useRelations ? relChars : 0) +
+      (masterOn && flags.useCharacterSlots ? charSlotChars : 0) +
+      (masterOn && flags.useExtraRules ? extraRuleChars : 0) +
       (flags.useUserNote ? noteChars : 0);
 
     const totalSystemInjectedChars =
-      memoryOnlyChars + commonRuleChars + tuningChars + personaChars + storyChars + startSitChars;
+      memoryOnlyChars + commonRuleChars + tuningChars + personaChars + storyChars + startSitChars + recentBridgeText.length;
 
     return {
       masterOn,
@@ -697,8 +1310,20 @@
       cardsActive: activeCards.length,
       cardsChars,
       sitChars,
-      anchorChars: 0,
-      anchorText: '',
+      threadsTotal: mem.threadsList.length,
+      threadsOpen: mem.threadsList.filter((t) => t.status !== 'closed' && t.enabled !== false).length,
+      timelineCount: mem.timelineList.length,
+      actorsCount: mem.actors.length,
+      factsCount: mem.facts.length,
+      speechCount: mem.speechRows.length,
+      charSlotCount: (room?.characterSlots || []).length,
+      charSlotChars,
+      extraRuleCount: (room?.extraRules || []).length,
+      extraRuleChars,
+      recentBridgeChars: recentBridgeText.length,
+      recentBridgeText,
+      anchorChars: recentBridgeText.length,
+      anchorText: recentBridgeText,
       voiceGuardText,
       enPackEnabled: useEnPack,
       enPackCount,
@@ -726,7 +1351,72 @@
     };
   }
 
-  // ==================== 5. 보조 AI 라우터 (저비용 서브모델 자동 선택 / 코랩 0원 / 구독 웹 창 0원 / 직접 복붙 0원) ====================
+  // ==================== 5. 전역 기록 검색 (검색 Ctrl+K / 12개 영역 통합 탐색) ====================
+  function searchRoomRpRecords(room, story, prefs, rawQuery) {
+    const q = String(rawQuery || '').trim().toLowerCase();
+    if (!q) return [];
+    const mem = ensureRichMemory(room?.rpMemory);
+    const hits = [];
+    const pushHit = (tab, subtab, category, title, body, itemId = '') => {
+      const hay = `${title || ''}\n${body || ''}`;
+      const idx = hay.toLowerCase().indexOf(q);
+      if (idx < 0) return;
+      const start = Math.max(0, idx - 28);
+      const snippet = (start > 0 ? '…' : '') + hay.slice(start, idx + q.length + 56).replace(/\s+/g, ' ').trim();
+      hits.push({ tab, subtab, category, title: title || category, snippet, itemId });
+    };
+
+    if (mem.currentSituation) pushHit('memory', 'situation', '현재 상황', '현재 상황', mem.currentSituation);
+    if (mem.eventLog) {
+      for (const line of mem.eventLog.split('\n')) {
+        if (line.toLowerCase().includes(q)) pushHit('memory', 'log', '사건 일지', '사건 일지', line);
+      }
+    }
+    for (const c of mem.summaryCards) {
+      if (!c) continue;
+      pushHit('memory', 'cards', '장기기억 카드', c.title || '기억 카드', c.summary || '', c.id);
+    }
+    for (const th of mem.threadsList) {
+      if (!th) continue;
+      pushHit('memory', 'threads', '복선 / 약속', th.title || '복선', [th.detail, (th.who || []).join(', '), th.due].filter(Boolean).join(' / '), th.id);
+    }
+    for (const tl of mem.timelineList) {
+      if (!tl) continue;
+      pushHit('memory', 'timeline', '연표', `[${tl.when || '시점'}] ${tl.title || ''}`, tl.line || '', tl.id);
+    }
+    for (const er of room?.extraRules || []) {
+      if (!er) continue;
+      pushHit('memory', 'extra', '기타 / OOC', er.title || '고정 지침', er.content || '', er.id);
+    }
+    for (const a of mem.actors) {
+      if (!a) continue;
+      pushHit('relations', 'cog', '등장인물 프로필', a.name, [a.role, a.profile, (a.aliases || []).join(', ')].filter(Boolean).join(' / '), a.id);
+    }
+    for (const f of mem.facts) {
+      if (!f) continue;
+      pushHit('relations', 'cog', '인지 / 비밀', '인지 사실', `${f.statement || ''} ${(f.knows || []).join(', ')} ${(f.doesNotKnow || []).join(', ')}`, f.id);
+    }
+    for (const sp of mem.speechRows) {
+      if (!sp) continue;
+      pushHit('relations', 'speech', '호칭 / 말투', `${sp.from} → ${sp.to}`, [sp.address, sp.reg, sp.note].filter(Boolean).join(' / '), sp.id);
+    }
+    for (const r of mem.relations) {
+      if (!r) continue;
+      pushHit('relations', 'feeling', '관계 / 감정선', `${r.from} → ${r.to}`, [r.relation, r.trajectory, r.unresolved, r.knows, r.secrets].filter(Boolean).join(' / '), r.id || '');
+    }
+    for (const cs of room?.characterSlots || []) {
+      if (!cs) continue;
+      pushHit('relations', 'chars', '캐릭터 슬롯', cs.title || '캐릭터', cs.content || '', cs.id);
+    }
+    const allLore = [...(room?.lorebook || []), ...(prefs?.globalLorebook || [])];
+    for (const lc of allLore) {
+      if (!lc) continue;
+      pushHit('lore', '', '자료집', lc.title || '자료 카드', `${(lc.keywords || []).join(', ')} ${lc.body || ''}`, lc.id);
+    }
+    return hits.slice(0, 48);
+  }
+
+  // ==================== 6. 보조 AI 라우터 ====================
   function isWebBridgeAvailable() {
     return Boolean(
       document.documentElement?.getAttribute('data-dearest-web-bridge') === 'ready' ||
@@ -737,7 +1427,7 @@
   function callWebWindowBridge(providerKind, promptText, timeoutMs = 180000) {
     if (!isWebBridgeAvailable()) {
       throw new Error(
-        '구독형 웹 창 브릿지(Tampermonkey 유저스크립트 dearest-web-bridge.user.js)가 설치되어 있지 않습니다. 유저스크립트를 설치하거나 [직접 복사 / TXT 붙여넣기 (0원)] 또는 [저비용 보조 모델 자동 선택]을 이용해 주세요.'
+        '구독형 웹 창 브릿지(Tampermonkey 유저스크립트 dearest-web-bridge.user.js)가 설치되어 있지 않습니다. [직접 복붙] 또는 [API (보조 모델)]을 이용해 주세요.'
       );
     }
     return new Promise((resolve, reject) => {
@@ -754,7 +1444,7 @@
         clearTimeout(timer);
         window.removeEventListener('message', onMsg);
         if (d.ok && d.text) resolve(String(d.text).trim());
-        else reject(new Error(d.error || '구독 웹 창 요약 호출에 실패했습니다.'));
+        else reject(new Error(d.error || '구독 웹 창 호출에 실패했습니다.'));
       }
 
       window.addEventListener('message', onMsg);
@@ -803,7 +1493,6 @@
     return content;
   }
 
-  // 연결된 API 키 중에서 Opus 대신 ~0.5~2원으로 처리할 초저가 경량 보조 모델을 자동 탐색!
   const CHEAP_AUX_CANDIDATES = [
     ['openrouter', 'deepseek/deepseek-v4.1-flash'],
     ['openrouter', 'anthropic/claude-haiku-5.5'],
@@ -811,15 +1500,10 @@
     ['openrouter', 'deepseek/deepseek-v3.2'],
     ['openrouter', 'google/gemini-3.8-flash'],
     ['gemini', 'gemini-3.5-flash-lite'],
-    ['gemini', 'gemini-3.6-flash'],
     ['gemini', 'gemini-3.8-flash'],
     ['deepseek', 'deepseek-flash'],
-    ['deepseek', 'deepseek-chat'],
     ['claude', 'claude-haiku-5-5'],
-    ['openai', 'gpt-6-luna'],
     ['openai', 'gpt-5-mini'],
-    ['groq', 'qwen/qwen3-32b'],
-    ['qwen', 'qwen-plus'],
   ];
 
   function pickAutoCheapModelSpec(prefs, secrets, roomId = '') {
@@ -856,9 +1540,9 @@
       { value: 'auto_cheap', label: '저비용 보조 모델 자동 선택 (권장 / ~1원)' },
       { value: 'manual_copy', label: '직접 복사 / TXT 붙여넣기 (웹 AI 0원)' },
       { value: 'colab_zero', label: `구글 코랩 0원 서버${colabOn ? ' (연결됨)' : ' (코랩 실행 시 0원)'}` },
-      { value: 'chatgpt_web', label: `ChatGPT 웹 창 로그인 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 유저스크립트 필요'})` },
-      { value: 'gemini_web', label: `Gemini 웹 창 로그인 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 유저스크립트 필요'})` },
-      { value: 'claude_web', label: `Claude 웹 창 로그인 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 유저스크립트 필요'})` },
+      { value: 'chatgpt_web', label: `ChatGPT 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
+      { value: 'gemini_web', label: `Gemini 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
+      { value: 'claude_web', label: `Claude 웹 창 연동 (0원${webOn ? ' / 브릿지 준비됨' : ' / 새 창 복붙'})` },
       { value: 'same', label: '현재 대화 AI 모델과 동일 (고비용 주의)' },
       ...models.map((m) => ({
         value: m.value,
@@ -883,6 +1567,7 @@
     signal = null,
   }) {
     const picked = String(channelPref || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+    const effStory = story || room?.storySnapshot || null;
 
     if (picked === 'colab_zero') {
       const colabUrl = L.getColabPipelineUrl?.(prefs, room?.id) || '';
@@ -891,7 +1576,7 @@
       onChunk?.(text);
       S?.recordUsageEntry?.({
         ts: Date.now(),
-        storyTitle: story?.title || '',
+        storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
         taskKind,
         modelKey: 'colab:colab-flash',
@@ -918,7 +1603,7 @@
       onChunk?.(text);
       S?.recordUsageEntry?.({
         ts: Date.now(),
-        storyTitle: story?.title || '',
+        storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
         taskKind,
         modelKey: picked,
@@ -966,7 +1651,7 @@
         ...L.streamLlmCall.lastUsage,
         taskKind,
         ts: Date.now(),
-        storyTitle: story?.title || '',
+        storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
       }).catch(() => {});
     }
@@ -974,7 +1659,7 @@
     return { text, channelLabel: spec.providerName };
   }
 
-  // ==================== 6. 증분 자동 요약 & 고정/수동 기억 보존 병합 엔진 (§10-1, §10-2) ====================
+  // ==================== 7. 증분 자동 요약 & 장편 구간 분할 재정리 엔진 ====================
   function normalizeCardKey(str) {
     return String(str || '')
       .toLowerCase()
@@ -983,7 +1668,7 @@
       .slice(0, 28);
   }
 
-  function dedupeBulletLines(existingText, incomingText, maxBullets = 240) {
+  function dedupeBulletLines(existingText, incomingText, maxBullets = 260) {
     const out = [];
     const seen = new Set();
     const pushLines = (raw) => {
@@ -1001,28 +1686,15 @@
     return out.slice(-maxBullets).join('\n');
   }
 
-  function buildSummaryPromptForRoom({ story, room, persona }) {
-    const turns = room?.turns || [];
-    const realTurns = turns.filter((t) => !t?.prologue);
-    if (turns.length < 2 && realTurns.length < 1) {
-      throw new Error('요약할 대화가 아직 충분하지 않습니다. 한두 마디 이상 대화를 나눈 뒤 정리해 주세요.');
-    }
-    const prevMem = room.rpMemory || createEmptyMemory();
+  function buildSummaryPromptForSlice({ story, room, persona, prevMem, targetTurns, sliceFromIdx, hasPrologue, totalRealTurns, fromRealTurn }) {
+    const effStory = story || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
-    const charName = story?.title || '캐릭터';
+    const charName = effStory?.title || room?.title || '캐릭터';
     const ctx = { userName, charName };
-
-    // 이미 정리된 대화는 재요약하지 않고 마지막 요약 지점(직전 1턴 맥락 포함) 이후 신규 턴만 추출!
-    const prevSumTurn = Math.max(0, Number(prevMem.lastSummarizedTurn) || 0);
-    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
-    const turnOffset = hasPrologue ? 1 : 0;
-    const rawStartIdx = prevSumTurn > 0 ? Math.max(0, turnOffset + prevSumTurn - 1) : 0;
-    const sliceFrom = Math.min(rawStartIdx, Math.max(0, turns.length - 2));
-    const targetTurns = turns.slice(sliceFrom);
 
     const transcript = targetTurns
       .map((t, idx) => {
-        const absIdx = sliceFrom + idx;
+        const absIdx = sliceFromIdx + idx;
         const isProl = Boolean(t.prologue || (absIdx === 0 && !t.user));
         const turnNo = isProl ? 0 : hasPrologue ? absIdx : absIdx + 1;
         const u = t.user?.content ? `[${userName}]: ${R.splitVisibleAndComments(t.user.content).visible}` : '';
@@ -1047,7 +1719,7 @@
 1. 이미 기존 카드에 정리된 사실을 표현만 바꿔 중복 생성하지 마세요.
 2. 신규 대화에서 기존 설정·관계·상황이 변경되었거나 오해가 풀렸다면, 최신 확정 상태를 우선 반영하고 바뀐 기존 카드의 제목을 supersedesTitle에 적어 갱신하세요. 단, pinned가 true인 사용자 고정 기억은 절대 임의로 삭제하거나 왜곡하지 마세요.
 3. summaryCards에는 이번 구간에서 새로 발생했거나 상태가 바뀐 핵심 사건·약속·관계 전환·중요 설정만 카드(title 20자 이내 명사구, summary 300자 이내 한국어 평서문, 이야기 속 날짜가 있으면 맨 앞에 "YYYY.MM.DD / " 표기)로 작성하세요.
-4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)'을 엄격히 분리하고, 시간의 흐름과 사건 순서를 유지하세요.
+4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 그리고 관계의 핵심 전환(trajectory)과 남은 쟁점(unresolved)을 구분하고 시간 순서를 유지하세요.
 
 [기존 장기기억 요약본]
 ${JSON.stringify(
@@ -1084,7 +1756,9 @@ ${R.applyMacros(transcript, ctx)}
     {
       "from": "인물 이름",
       "to": "${userName}",
-      "relation": "현재 관계 및 감정 변화",
+      "relation": "현재 관계 및 태도",
+      "trajectory": "핵심 감정 전환 흐름 (선택)",
+      "unresolved": "남아 있는 갈등 / 쟁점 (선택)",
       "speech": "현재 호칭 및 말투 특징",
       "knows": "이 인물이 직접 확인해 알고 있는 사실",
       "secrets": "이 인물이 아직 모르거나 오해하고 있는 사실"
@@ -1096,13 +1770,43 @@ ${R.applyMacros(transcript, ctx)}
     return {
       prompt,
       prevMem,
-      totalTurns: realTurns.length,
-      fromTurn: prevSumTurn,
+      totalTurns: totalRealTurns,
+      fromTurn: fromRealTurn,
       summarizedRangeCount: targetTurns.length,
     };
   }
 
-  function parseSummaryReplyToMemory(rawReply, prevMem = createEmptyMemory(), totalTurns = 0, fromTurn = 0) {
+  function buildSummaryPromptForRoom({ story, room, persona }) {
+    const turns = room?.turns || [];
+    const realTurns = turns.filter((t) => !t?.prologue);
+    if (turns.length < 2 && realTurns.length < 1) {
+      throw new Error('요약할 대화가 아직 충분하지 않습니다. 한두 마디 이상 대화를 나눈 뒤 정리해 주세요.');
+    }
+    const prevMem = ensureRichMemory(room.rpMemory);
+    const prevSumTurn = Math.max(0, Number(prevMem.lastSummarizedTurn) || 0);
+    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
+    const turnOffset = hasPrologue ? 1 : 0;
+    const rawStartIdx = prevSumTurn > 0 ? Math.max(0, turnOffset + prevSumTurn - 1) : 0;
+    const sliceFrom = Math.min(rawStartIdx, Math.max(0, turns.length - 2));
+    // 한 번에 너무 긴 미요약 구간이 들어오면 최근 26턴까지만 단일 요약 (전체 재정리는 구간 분할 엔진 사용)
+    const targetTurns = turns.slice(sliceFrom).slice(-28);
+    const actualSliceFrom = turns.length - targetTurns.length;
+
+    return buildSummaryPromptForSlice({
+      story,
+      room,
+      persona,
+      prevMem,
+      targetTurns,
+      sliceFromIdx: actualSliceFrom,
+      hasPrologue,
+      totalRealTurns: realTurns.length,
+      fromRealTurn: prevSumTurn,
+    });
+  }
+
+  function parseSummaryReplyToMemory(rawReply, rawPrevMem = createEmptyMemory(), totalTurns = 0, fromTurn = 0) {
+    const prevMem = ensureRichMemory(rawPrevMem);
     const cleaned = String(rawReply || '').trim();
     const jsonMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i) || cleaned.match(/(\{[\s\S]*\})/);
     if (!jsonMatch) {
@@ -1120,7 +1824,8 @@ ${R.applyMacros(transcript, ctx)}
       : Array.isArray(parsed.summaryCards)
       ? parsed.summaryCards
       : [];
-    const isFullReplacementLegacy = !Array.isArray(parsed.newOrUpdatedCards) && Array.isArray(parsed.summaryCards) && prevMem.lastSummarizedTurn === 0;
+    const isFullReplacementLegacy =
+      !Array.isArray(parsed.newOrUpdatedCards) && Array.isArray(parsed.summaryCards) && prevMem.lastSummarizedTurn === 0;
 
     if (isFullReplacementLegacy && !mergedCards.some((c) => c.pinned || c.userEdited)) {
       mergedCards.length = 0;
@@ -1135,7 +1840,6 @@ ${R.applyMacros(transcript, ctx)}
       const titleKey = normalizeCardKey(cleanTitle);
       const sumSig = cleanSum.toLowerCase().replace(/[^가-힣a-z0-9]/g, '').slice(0, 42);
 
-      // 이미 똑같은 내용의 카드가 있으면 중복 추가 건너뜀
       const exactDup = mergedCards.find(
         (c) =>
           c.summary &&
@@ -1143,7 +1847,6 @@ ${R.applyMacros(transcript, ctx)}
       );
       if (exactDup) continue;
 
-      // 대체 대상 또는 동일 주제 미고정 카드가 있으면 최신 정보로 갱신 (고정/수동 편집 카드는 절대 덮어쓰지 않음!)
       const targetIdx = mergedCards.findIndex((c) => {
         if (c.pinned || c.userEdited) return false;
         const ck = normalizeCardKey(c.title);
@@ -1173,43 +1876,70 @@ ${R.applyMacros(transcript, ctx)}
       }
     }
 
-    // 최대 160장 유지 (고정/수동 편집 카드는 항상 보존)
-    while (mergedCards.length > 160) {
+    while (mergedCards.length > 220) {
       const dropIdx = mergedCards.findIndex((c) => !c.pinned && !c.userEdited);
       if (dropIdx < 0) break;
       mergedCards.splice(dropIdx, 1);
     }
 
-    // 2) 인물 관계 병합: 사용자가 고정(pinned)하거나 직접 수정(userEdited)한 관계 행은 보호하고 나머지는 최신 관계/인지로 병합
+    // 2) 인물 관계 및 호칭 병합 (사용자 고정/편집 보호)
     const prevRels = Array.isArray(prevMem.relations) ? prevMem.relations : [];
     const incomingRels = Array.isArray(parsed.relations) ? parsed.relations : [];
-    let mergedRelations = prevRels.map((r) => ({ ...r }));
-    if (incomingRels.length) {
-      for (const ir of incomingRels) {
-        if (!ir || (!ir.from && !ir.relation && !ir.knows)) continue;
-        const pairKey = `${String(ir.from || '').trim().toLowerCase()}->${String(ir.to || '').trim().toLowerCase()}`;
-        const hitIdx = mergedRelations.findIndex(
-          (pr) => `${String(pr.from || '').trim().toLowerCase()}->${String(pr.to || '').trim().toLowerCase()}` === pairKey
-        );
-        if (hitIdx >= 0) {
-          if (mergedRelations[hitIdx].pinned || mergedRelations[hitIdx].userEdited) continue;
+    const mergedRelations = prevRels.map((r) => ({ ...r }));
+    const mergedSpeechRows = (prevMem.speechRows || []).map((s) => ({ ...s }));
+
+    for (const ir of incomingRels) {
+      if (!ir || (!ir.from && !ir.relation && !ir.knows)) continue;
+      const pairKey = `${String(ir.from || '').trim().toLowerCase()}->${String(ir.to || '').trim().toLowerCase()}`;
+      const hitIdx = mergedRelations.findIndex(
+        (pr) => `${String(pr.from || '').trim().toLowerCase()}->${String(pr.to || '').trim().toLowerCase()}` === pairKey
+      );
+      if (hitIdx >= 0) {
+        if (!mergedRelations[hitIdx].pinned && !mergedRelations[hitIdx].userEdited) {
           mergedRelations[hitIdx] = {
             ...mergedRelations[hitIdx],
             from: String(ir.from || mergedRelations[hitIdx].from || '').trim(),
             to: String(ir.to || mergedRelations[hitIdx].to || '').trim(),
             relation: String(ir.relation || mergedRelations[hitIdx].relation || '').trim(),
+            trajectory: String(ir.trajectory || mergedRelations[hitIdx].trajectory || '').trim(),
+            unresolved: String(ir.unresolved || mergedRelations[hitIdx].unresolved || '').trim(),
             speech: String(ir.speech || mergedRelations[hitIdx].speech || '').trim(),
             knows: String(ir.knows || mergedRelations[hitIdx].knows || '').trim(),
             secrets: String(ir.secrets || mergedRelations[hitIdx].secrets || '').trim(),
           };
+        }
+      } else {
+        mergedRelations.push({
+          id: `rel_${Date.now().toString(36)}_${mergedRelations.length + 1}`,
+          from: String(ir.from || '').trim(),
+          to: String(ir.to || '').trim(),
+          relation: String(ir.relation || '').trim(),
+          trajectory: String(ir.trajectory || '').trim(),
+          unresolved: String(ir.unresolved || '').trim(),
+          speech: String(ir.speech || '').trim(),
+          knows: String(ir.knows || '').trim(),
+          secrets: String(ir.secrets || '').trim(),
+          pinned: false,
+          userEdited: false,
+        });
+      }
+
+      if (ir.speech && ir.from) {
+        const spIdx = mergedSpeechRows.findIndex(
+          (sp) => `${String(sp.from || '').trim().toLowerCase()}->${String(sp.to || '').trim().toLowerCase()}` === pairKey
+        );
+        if (spIdx >= 0) {
+          if (!mergedSpeechRows[spIdx].pinned && !mergedSpeechRows[spIdx].userEdited) {
+            mergedSpeechRows[spIdx].address = String(ir.speech).trim();
+          }
         } else {
-          mergedRelations.push({
-            from: String(ir.from || '').trim(),
-            to: String(ir.to || '').trim(),
-            relation: String(ir.relation || '').trim(),
-            speech: String(ir.speech || '').trim(),
-            knows: String(ir.knows || '').trim(),
-            secrets: String(ir.secrets || '').trim(),
+          mergedSpeechRows.push({
+            id: `sp_${Date.now().toString(36)}_${mergedSpeechRows.length + 1}`,
+            from: String(ir.from).trim(),
+            to: String(ir.to || '유저').trim(),
+            address: String(ir.speech).trim(),
+            reg: '',
+            note: '',
             pinned: false,
             userEdited: false,
           });
@@ -1221,37 +1951,78 @@ ${R.applyMacros(transcript, ctx)}
     const nextSituation = locked.currentSituation
       ? prevMem.currentSituation
       : String(parsed.currentSituation || prevMem.currentSituation || '').trim();
-    const nextEventLog = parsed.newEventLog
-      ? dedupeBulletLines(prevMem.eventLog, parsed.newEventLog, 260)
+    const nextEventLog = locked.eventLog
+      ? prevMem.eventLog
+      : parsed.newEventLog
+      ? dedupeBulletLines(prevMem.eventLog, parsed.newEventLog, 280)
       : parsed.eventLog
-      ? dedupeBulletLines(prevMem.eventLog, parsed.eventLog, 260)
+      ? dedupeBulletLines(prevMem.eventLog, parsed.eventLog, 280)
       : String(prevMem.eventLog || '').trim();
-    const nextTimeline = parsed.newTimeline
-      ? dedupeBulletLines(prevMem.timeline, parsed.newTimeline, 160)
+    const nextTimeline = locked.timeline
+      ? prevMem.timeline
+      : parsed.newTimeline
+      ? dedupeBulletLines(prevMem.timeline, parsed.newTimeline, 180)
       : parsed.timeline
-      ? dedupeBulletLines(prevMem.timeline, parsed.timeline, 160)
+      ? dedupeBulletLines(prevMem.timeline, parsed.timeline, 180)
       : String(prevMem.timeline || '').trim();
-    const nextForeshadowing = locked.foreshadowing
-      ? prevMem.foreshadowing
-      : String(parsed.foreshadowing !== undefined ? parsed.foreshadowing : prevMem.foreshadowing || '').trim();
 
-    return {
+    let nextThreadsList = (prevMem.threadsList || []).map((t) => ({ ...t }));
+    let nextForeshadowing = prevMem.foreshadowing;
+    if (!locked.foreshadowing && parsed.foreshadowing !== undefined) {
+      nextForeshadowing = String(parsed.foreshadowing || '').trim();
+      const closedOrPinned = nextThreadsList.filter((t) => t.status === 'closed' || t.pinned || t.userEdited);
+      const freshOpen = parseThreadsTextToList(nextForeshadowing);
+      const seenTitles = new Set(closedOrPinned.map((t) => normalizeCardKey(t.title)));
+      nextThreadsList = [
+        ...closedOrPinned,
+        ...freshOpen.filter((t) => !seenTitles.has(normalizeCardKey(t.title))),
+      ];
+      nextForeshadowing = formatThreadsToText(nextThreadsList, { includeClosed: false });
+    }
+
+    const nextTimelineList = parseTimelineTextToList(nextTimeline);
+
+    return ensureRichMemory({
+      ...prevMem,
       summaryCards: mergedCards,
       currentSituation: nextSituation,
       eventLog: nextEventLog,
       foreshadowing: nextForeshadowing,
+      threadsList: nextThreadsList,
       timeline: nextTimeline,
-      enPackMap: prevMem.enPackMap || {},
+      timelineList: nextTimelineList,
       relations: mergedRelations,
+      speechRows: mergedSpeechRows,
       userLockedFields: locked,
-      lastSummarizedTurn: Number(totalTurns) || prevMem.lastSummarizedTurn || 0,
+      lastSummarizedTurn: Math.max(Number(prevMem.lastSummarizedTurn) || 0, Number(totalTurns) || 0),
       updatedAt: Date.now(),
-    };
+    });
   }
 
-  async function organizeRoomMemory({ story, room, persona, prefs, secrets, channelOverride = '', onStatus }) {
-    const { prompt: summaryPrompt, prevMem, totalTurns, fromTurn } = buildSummaryPromptForRoom({ story, room, persona });
+  async function organizeRoomMemory({ story, room, persona, prefs, secrets, channelOverride = '', onStatus, signal = null }) {
+    const turns = room?.turns || [];
+    const realTurns = turns.filter((t) => !t?.prologue);
+    const prevMem = ensureRichMemory(room?.rpMemory);
+    const prevSumTurn = Math.max(0, Number(prevMem.lastSummarizedTurn) || 0);
     const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+
+    // 미요약 구간이 30턴을 넘어가고 자동 API 채널인 경우 자동으로 구간 분할 요약하여 누락 0% 보장!
+    if (chosenChannel !== 'manual_copy' && realTurns.length - prevSumTurn > 30) {
+      return rebuildRoomMemoryFromScratch({
+        story,
+        room,
+        persona,
+        prefs,
+        secrets,
+        channelOverride: chosenChannel,
+        startFromRealTurn: prevSumTurn,
+        preserveExisting: true,
+        onStatus,
+        signal,
+      });
+    }
+
+    const { prompt: summaryPrompt, totalTurns, fromTurn } = buildSummaryPromptForRoom({ story, room, persona });
     if (chosenChannel === 'manual_copy') {
       const manualErr = new Error('직접 복사 / TXT 붙여넣기(0원) 창을 엽니다.');
       manualErr.isManualZeroMode = true;
@@ -1273,9 +2044,17 @@ ${R.applyMacros(transcript, ctx)}
       maxTokens: 4096,
       temperature: 0.2,
       onStatus,
+      signal,
     });
 
     const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn);
+    // 마지막 메시지의 원본 messageId도 커서로 기록
+    const lastTurn = turns[turns.length - 1];
+    const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
+    if (lastRep?.messageId || lastTurn?.messageId) {
+      nextMemory.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
+    }
+
     if (prefs?.rpEnPackEnabled) {
       try {
         await compressMemoryObjectToEnglish({
@@ -1296,7 +2075,172 @@ ${R.applyMacros(transcript, ctx)}
     };
   }
 
-  // CrStudioEnPack 실행기: 브라우저 내장 Translator(0원) 우선 시도 후 보조 AI로 폴백하여 기억을 개조식 영문으로 압축
+  // 장편(수백~수천 턴) 처음부터 또는 지정 지점부터 구간 분할 자동 재정리 (v3.1.12 자료 관리 > 지난 대화 처음부터 다시 정리)
+  async function rebuildRoomMemoryFromScratch({
+    story,
+    room,
+    persona,
+    prefs,
+    secrets,
+    channelOverride = '',
+    chunkSizeTurns = 20,
+    startFromRealTurn = 0,
+    preserveExisting = false,
+    preservePinned = true,
+    onStatus = null,
+    signal = null,
+  }) {
+    const turns = room?.turns || [];
+    const realTurns = turns.filter((t) => !t?.prologue);
+    if (!realTurns.length) throw new Error('정리할 대화가 없습니다.');
+
+    const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+    if (chosenChannel === 'manual_copy') {
+      const kit = buildManualFullRebuildKit({ story, room, persona });
+      const manualErr = new Error('직접 붙여넣기로 처음부터 정리 창을 엽니다.');
+      manualErr.isManualZeroMode = true;
+      manualErr.summaryPrompt = kit.instructionPrompt;
+      manualErr.transcriptTxt = kit.transcriptTxt;
+      manualErr.prevMem = preserveExisting ? ensureRichMemory(room.rpMemory) : createEmptyMemory();
+      manualErr.totalTurns = realTurns.length;
+      throw manualErr;
+    }
+
+    const oldMem = ensureRichMemory(room?.rpMemory);
+    let workingMem;
+    if (preserveExisting) {
+      workingMem = oldMem;
+    } else {
+      workingMem = createEmptyMemory();
+      if (preservePinned) {
+        workingMem.summaryCards = (oldMem.summaryCards || []).filter((c) => c && (c.pinned || c.userEdited));
+        workingMem.relations = (oldMem.relations || []).filter((r) => r && (r.pinned || r.userEdited));
+        workingMem.speechRows = (oldMem.speechRows || []).filter((s) => s && (s.pinned || s.userEdited));
+        workingMem.threadsList = (oldMem.threadsList || []).filter((t) => t && (t.pinned || t.userEdited));
+        workingMem.actors = (oldMem.actors || []).filter((a) => a && (a.pinned || a.userEdited));
+        workingMem.facts = (oldMem.facts || []).filter((f) => f && (f.pinned || f.userEdited));
+        workingMem.userLockedFields = { ...(oldMem.userLockedFields || {}) };
+        if (workingMem.userLockedFields.currentSituation) workingMem.currentSituation = oldMem.currentSituation;
+        if (workingMem.userLockedFields.foreshadowing) workingMem.foreshadowing = oldMem.foreshadowing;
+      }
+    }
+
+    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
+    const turnOffset = hasPrologue ? 1 : 0;
+    const step = Math.max(8, Math.min(30, Number(chunkSizeTurns) || 20));
+    const segments = [];
+    for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length; rIdx += step) {
+      const sliceStart = rIdx === 0 ? 0 : turnOffset + rIdx;
+      const sliceEnd = Math.min(turns.length, turnOffset + rIdx + step);
+      const endRealTurn = Math.min(realTurns.length, rIdx + step);
+      segments.push({
+        sliceStart,
+        targetTurns: turns.slice(sliceStart, sliceEnd),
+        fromRealTurn: rIdx,
+        endRealTurn,
+      });
+    }
+
+    let usedChannel = '';
+    for (let i = 0; i < segments.length; i++) {
+      if (signal?.aborted) throw new Error('기억 재정리가 취소되었습니다.');
+      const seg = segments[i];
+      const label = `구간 ${i + 1}/${segments.length} 정리 중 (${seg.fromRealTurn + 1}~${seg.endRealTurn}턴)…`;
+      onStatus?.(label);
+      const { prompt } = buildSummaryPromptForSlice({
+        story,
+        room,
+        persona,
+        prevMem: workingMem,
+        targetTurns: seg.targetTurns,
+        sliceFromIdx: seg.sliceStart,
+        hasPrologue,
+        totalRealTurns: seg.endRealTurn,
+        fromRealTurn: seg.fromRealTurn,
+      });
+      const res = await runAuxiliaryLlmTask({
+        taskKind: 'summary',
+        channelPref: chosenChannel,
+        systemPrompt: 'JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다.',
+        userPrompt: prompt,
+        room,
+        story,
+        prefs,
+        secrets,
+        maxTokens: 4096,
+        temperature: 0.2,
+        onStatus: (s) => onStatus?.(`${label} ${s}`),
+        signal,
+      });
+      usedChannel = res.channelLabel;
+      workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn);
+    }
+
+    const lastTurn = turns[turns.length - 1];
+    const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
+    if (lastRep?.messageId || lastTurn?.messageId) {
+      workingMem.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
+    }
+
+    return {
+      memory: workingMem,
+      usedChannel: usedChannel || '보조 모델',
+      segmentsCount: segments.length,
+    };
+  }
+
+  function buildManualFullRebuildKit({ story, room, persona }) {
+    const effStory = story || room?.storySnapshot || null;
+    const userName = persona?.name || room?.userName || '유저';
+    const charName = effStory?.title || room?.title || '캐릭터';
+    const ctx = { userName, charName };
+    const turns = room?.turns || [];
+    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
+    const transcriptTxt = turns
+      .map((t, idx) => {
+        const isProl = Boolean(t.prologue || (idx === 0 && !t.user));
+        const turnNo = isProl ? 0 : hasPrologue ? idx : idx + 1;
+        const u = t.user?.content ? `[${userName}]: ${R.splitVisibleAndComments(t.user.content).visible}` : '';
+        const rep = (t.replies || [])[t.activeIdx || 0];
+        const a = rep?.content ? `[서사/${charName}]: ${R.splitVisibleAndComments(rep.content).visible}` : '';
+        return `===== ${isProl ? '프롤로그' : `TURN ${turnNo}`} =====\n${[u, a].filter(Boolean).join('\n\n')}`;
+      })
+      .join('\n\n');
+
+    const instructionPrompt = `첨부한 롤플레잉 대화 로그 전체를 처음부터 끝까지 읽고, RP 도우미가 바로 불러올 수 있도록 아래 JSON 코드블록 하나만 정확히 출력해 주세요.
+
+\`\`\`json
+{
+  "newOrUpdatedCards": [
+    { "title": "20자 이내 사건/설정 제목", "summary": "300자 이내 핵심 사실 평서문" }
+  ],
+  "currentSituation": "가장 마지막 턴 기준 날짜·시각·장소와 현재 진행 상황 2~4줄",
+  "newEventLog": "• 주요 사건을 시간순 불릿으로 정리",
+  "foreshadowing": "• 아직 회수되지 않은 열린 약속·복선·기한 불릿 목록",
+  "newTimeline": "• '[시점] 사건 — 요약' 형식의 연표 불릿",
+  "relations": [
+    {
+      "from": "인물 이름",
+      "to": "${R.applyMacros(userName, ctx)}",
+      "relation": "현재 관계 및 태도",
+      "trajectory": "핵심 감정 변화 흐름",
+      "unresolved": "남아 있는 갈등 / 쟁점",
+      "speech": "호칭 및 말투 특징",
+      "knows": "직접 확인해 아는 사실",
+      "secrets": "아직 모르거나 오해 중인 비밀"
+    }
+  ]
+}
+\`\`\``;
+
+    return {
+      instructionPrompt,
+      transcriptTxt: R.applyMacros(transcriptTxt, ctx),
+      realTurnCount: turns.filter((t) => !t?.prologue).length,
+    };
+  }
+
+  // CrStudioEnPack 실행기
   async function compressMemoryObjectToEnglish({ mem, room, story, persona, prefs, secrets, onStatus }) {
     if (!mem) return { compressedCount: 0, savedChars: 0 };
     mem.enPackMap = mem.enPackMap || {};
@@ -1312,7 +2256,7 @@ ${R.applyMacros(transcript, ctx)}
       if (String(fld || '').trim().length >= 80) rawTargets.push(String(fld).trim());
     }
     for (const r of mem.relations || []) {
-      for (const rf of [r?.relation, r?.knows, r?.secrets]) {
+      for (const rf of [r?.relation, r?.trajectory, r?.unresolved, r?.knows, r?.secrets]) {
         if (String(rf || '').trim().length >= 80) rawTargets.push(String(rf).trim());
       }
     }
@@ -1383,23 +2327,37 @@ ${R.applyMacros(transcript, ctx)}
     return { compressedCount: okCnt, savedChars };
   }
 
-  // ==================== 7. 크랙 RP 도우미 「RP 상담」 코치 엔진 (보조 AI 라우터 연동) ====================
+  // ==================== 8. 크랙 RP 도우미 v3.1.12 「RP 상담」(CrStudioTalk) 원본 1:1 엔진 ====================
   const RP_COACH_QUICK_PROMPTS = {
     next: {
-      label: '다음 대사 추천',
-      prompt: '지금 장면에서 내 캐릭터가 할 만한 말을 2~3가지 추천해 줘. 분위기가 서로 다르게.',
+      key: 'next',
+      label: '대사 추천',
+      sub: '분위기 다른 선택지 2~3개',
+      prompt: '지금 장면에서 내 캐릭터가 할 만한 말을 2~3가지 추천해 줘. 분위기가 서로 다르게 [대사] 블록으로 만들어 줘.',
+    },
+    polish: {
+      key: 'polish',
+      label: '쓰던 글 다듬기',
+      sub: '채팅 입력창 초안을 내 말투로',
+      prompt: '채팅 입력창에 쓰던 내 초안을 지금 장면과 내 캐릭터 말투에 맞게 더 자연스럽고 밀도 있게 2가지 버전의 [대사] 블록으로 다듬어 줘. 초안이 비어 있으면 지금 바로 넣기 좋은 첫마디를 제안해 줘.',
     },
     psych: {
-      label: '상대 심리 분석',
-      prompt: '지금 장면에서 상대 캐릭터가 속으로 무슨 생각을 하고 있을지, 우리 관계 흐름과 숨긴 사실·복선까지 짚어서 분석해 줘.',
-    },
-    voice: {
-      label: '내 말투 잡기',
-      prompt: '내 캐릭터 말투를 잡아 줘. 설정과 최근 대화를 보고 [말투] 메모로 정리하고, 지금 장면에 쓸 예시 대사도 하나 줘.',
+      key: 'psych',
+      label: '상대 심리',
+      sub: '속마음 / 관계 / 숨긴 의도 분석',
+      prompt: '지금 장면에서 상대 캐릭터가 속으로 무슨 생각을 하고 있을지, 우리 관계 흐름과 인지 경계·숨긴 사실·복선까지 짚어서 분석해 줘.',
     },
     steer: {
-      label: '전개 방향 + 지시문',
-      prompt: '이야기를 어디로 끌고 가면 재밌을지 2~3가지 방향을 제안해 줘. 방향마다 RP AI에게 줄 [지시문]도 붙여 줘.',
+      key: 'steer',
+      label: '전개 / 지시문',
+      sub: '재밌는 방향 + OOC 지시문',
+      prompt: '이야기를 어디로 끌고 가면 재밌을지 2~3가지 방향을 제안해 줘. 방향마다 RP AI에게 줄 [지시문] 블록도 함께 붙여 줘.',
+    },
+    voice: {
+      key: 'voice',
+      label: '내 말투 잡기',
+      sub: '내 캐릭터 말투 메모 + 예문',
+      prompt: '내 캐릭터 말투를 잡아 줘. 설정과 최근 대화를 보고 [말투] 블록으로 정리하고, 지금 장면에 쓸 예시 [대사]도 하나 줘.',
     },
   };
 
@@ -1414,25 +2372,27 @@ ${R.applyMacros(transcript, ctx)}
   ].join('\n');
 
   function parseCoachBlocks(rawText) {
-    const tagMap = { 대사: 'line', 지시문: 'ooc', 지시: 'ooc', 말투: 'voice' };
+    const tagMap = { 대사: 'line', 지시문: 'ooc', 지시: 'ooc', 말투: 'voice', '말투 메모': 'voice' };
     const src = String(rawText ?? '')
       .replace(/\r\n?/g, '\n')
-      .replace(/\*\*\s*(\[\/?\s*(?:대사|지시문|지시|말투)(?:\s*\d+)?\s*\])\s*\*\*/g, '$1');
-    const openRe = /\[\s*(대사|지시문|지시|말투)(?:\s*\d+)?\s*\]/g;
+      .replace(/\*\*\s*(\[\/?\s*(?:대사|지시문|지시|말투(?:\s*메모)?)(?:\s*\d+)?\s*\])\s*\*\*/g, '$1');
+    const openRe = /\[\s*(대사|지시문|지시|말투(?:\s*메모)?)(?:\s*\d+)?\s*\]/g;
     const out = [];
     let at = 0;
     let m;
     const pushText = (t) => {
       const cleaned = t
         .replace(/^[ \t]*```[\w-]*[ \t]*$/gm, '')
-        .replace(/\[\s*\/\s*(?:대사|지시문|지시|말투)(?:\s*\d+)?\s*\]/g, '')
+        .replace(/\[\s*\/\s*(?:대사|지시문|지시|말투(?:\s*메모)?)(?:\s*\d+)?\s*\]/g, '')
         .trim();
       if (cleaned) out.push({ kind: 'text', text: cleaned });
     };
     while ((m = openRe.exec(src)) !== null) {
-      const kind = tagMap[m[1]];
+      const rawTag = m[1].replace(/\s+/g, ' ');
+      const kind = tagMap[rawTag] || tagMap[m[1].trim()] || 'line';
       const start = m.index + m[0].length;
-      const closeRe = new RegExp(`\\[\\s*\\/\\s*${m[1]}(?:\\s*\\d+)?\\s*\\]`, 'g');
+      const baseWord = m[1].trim().split(/\s+/)[0];
+      const closeRe = new RegExp(`\\[\\s*\\/\\s*${baseWord}(?:\\s*메모)?(?:\\s*\\d+)?\\s*\\]`, 'g');
       closeRe.lastIndex = start;
       const c = closeRe.exec(src);
       const nextRe = new RegExp(`(^|\\n)[ \\t>*•\\-–—·\\d.)]*${openRe.source}`, 'g');
@@ -1465,19 +2425,11 @@ ${R.applyMacros(transcript, ctx)}
     return out;
   }
 
-  async function askRpCoach({
-    story,
-    room,
-    persona,
-    prefs,
-    secrets,
-    question,
-    composerDraft = '',
-    onChunk = null,
-    signal = null,
-  }) {
+  // 원본 CrStudioTalk.scene (웹 AI 붙여넣기 안전 한도 20,500자 준수)
+  function buildCoachScenePacket({ story, room, persona, composerDraft = '', maxChars = 20500 }) {
+    const effStory = story || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
-    const charName = story?.title || '작품';
+    const charName = effStory?.title || room?.title || '작품';
     const ctx = { userName, charName };
 
     const sceneParts = [];
@@ -1491,13 +2443,13 @@ ${R.applyMacros(transcript, ctx)}
     if (room?.coachCharacterMemo?.trim()) {
       sceneParts.push(`### 내 캐릭터 말투 / 상담 메모\n${room.coachCharacterMemo.trim()}`);
     }
-    if (story?.mainPrompt?.trim()) {
-      sceneParts.push(`### 작품 / 등장인물 설정\n${R.applyMacros(story.mainPrompt.slice(0, 5600), ctx)}`);
+    if (effStory?.mainPrompt?.trim()) {
+      sceneParts.push(`### 작품 / 등장인물 설정\n${R.applyMacros(effStory.mainPrompt.slice(0, 4800), ctx)}`);
     }
     if (room?.userNote?.trim()) {
       sceneParts.push(`### 이 방 유저 노트\n${R.applyMacros(room.userNote.trim(), ctx)}`);
     }
-    const memBlk = buildMemoryPromptBlock(room, ctx, { includeDynamicAnchor: true, useEnPack: false });
+    const memBlk = buildMemoryPromptBlock(room, ctx, { includeDynamicAnchor: true, useEnPack: false, maxChars: 6500 });
     if (memBlk) {
       sceneParts.push(`### 장기 기억 / 인물 관계 / 복선\n${memBlk}`);
     }
@@ -1511,7 +2463,7 @@ ${R.applyMacros(transcript, ctx)}
           const rep = (t.replies || [])[t.activeIdx || 0];
           if (rep?.content) {
             const vis = R.splitVisibleAndComments(R.applyMacros(rep.content, ctx)).visible;
-            rows.push(`[AI] ${vis.length > 1200 ? '…' + vis.slice(-1200) : vis}`);
+            rows.push(`[AI] ${vis.length > 1050 ? '…' + vis.slice(-1050) : vis}`);
           }
           return rows.join('\n');
         })
@@ -1524,24 +2476,118 @@ ${R.applyMacros(transcript, ctx)}
       sceneParts.push(`### 채팅 입력창에 쓰던 초안 (아직 안 보냄)\n${composerDraft.trim()}`);
     }
 
+    let packet = sceneParts.join('\n\n') || '(아직 대화가 시작되지 않았습니다.)';
+    if (packet.length > maxChars) {
+      packet = packet.slice(0, maxChars - 32).trimEnd() + '\n…(분량 제한으로 생략)';
+    }
+    return packet;
+  }
+
+  function buildManualCoachWebPackage({ story, room, persona, question = '', composerDraft = '' }) {
+    const scene = buildCoachScenePacket({ story, room, persona, composerDraft, maxChars: 17500 });
+    const talkHist = Array.isArray(room?.rpCoachMsgs) ? room.rpCoachMsgs.slice(-5) : [];
+    const histTxt = talkHist
+      .map((m) => `${m.role === 'me' ? '나' : '코치'}: ${String(m.text || '').slice(0, 650)}`)
+      .join('\n\n');
+    const qText = String(question || '').trim() || '위 장면 자료를 바탕으로 지금 내 캐릭터의 다음 대사 선택지나 전개 방향을 함께 상담해 줘.';
+    const fullText =
+      `[RP 상담 코치 규칙]\n${RP_COACH_SYSTEM}\n\n` +
+      `[장면 자료]\n${scene}\n\n` +
+      (histTxt ? `[지금까지 상담]\n${histTxt}\n\n` : '') +
+      `[이번 질문]\n${qText}`;
+    return {
+      fullText,
+      webUrls: WEB_AI_URLS,
+    };
+  }
+
+  async function summarizeMyCharacterVoice({ story, room, persona, prefs, secrets, currentMemo = '', onStatus = null }) {
+    const effStory = story || room?.storySnapshot || null;
+    const userName = persona?.name || room?.userName || '유저';
+    const ctx = { userName, charName: effStory?.title || '작품' };
+    const mySamples = (room?.turns || [])
+      .map((t) => (t?.user?.content ? R.splitVisibleAndComments(R.applyMacros(t.user.content, ctx)).visible.trim() : ''))
+      .filter(Boolean)
+      .slice(-14);
+
+    const prompt = [
+      `아래는 RP 플레이어가 연기하는 내 캐릭터(${userName})의 프로필과 실제 대화 입력 샘플이다.`,
+      `앞으로 「RP 상담」 코치가 대사를 추천할 때 바로 참고할 수 있도록 내 캐릭터의 성격 결, 상대에 대한 호칭/높임말, 자주 쓰는 문장 호흡·표기 방식(지문 *...*, 따옴표 등), 피해야 할 말투, 짧은 예시 대사 1~2줄을 400자 이내 한국어 메모로 깔끔하게 요약해라. 불필요한 인사말 없이 메모 본문만 출력해라.`,
+      persona?.profile ? `\n[프로필]\n${R.applyMacros(persona.profile, ctx)}` : '',
+      currentMemo?.trim() ? `\n[기존 메모]\n${currentMemo.trim()}` : '',
+      mySamples.length ? `\n[실제 내 입력 샘플]\n${mySamples.map((s, i) => `${i + 1}. ${s}`).join('\n')}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const ch = prefs?.rpCoachEngine || (prefs?.rpSummarizerModel === 'manual_copy' ? 'auto_cheap' : prefs?.rpSummarizerModel);
+    const res = await runAuxiliaryLlmTask({
+      taskKind: 'coach',
+      channelPref: ch,
+      systemPrompt: 'RP 플레이어의 캐릭터 말투와 연기 결을 간결하게 요약하는 어시스턴트입니다.',
+      userPrompt: prompt,
+      room,
+      story: effStory,
+      prefs,
+      secrets,
+      maxTokens: 1024,
+      temperature: 0.35,
+      onStatus,
+    });
+    return String(res.text || '').trim();
+  }
+
+  async function askRpCoach({
+    story,
+    room,
+    persona,
+    prefs,
+    secrets,
+    question,
+    composerDraft = '',
+    engineOverride = '',
+    onChunk = null,
+    signal = null,
+  }) {
+    const chosenEngine = String(engineOverride || prefs?.rpCoachEngine || prefs?.rpSummarizerModel || 'auto_cheap').trim();
+
+    if (
+      chosenEngine === 'manual_copy' ||
+      ((chosenEngine === 'chatgpt_web' || chosenEngine === 'gemini_web' || chosenEngine === 'claude_web') && !isWebBridgeAvailable())
+    ) {
+      const pkg = buildManualCoachWebPackage({ story, room, persona, question, composerDraft });
+      const manualErr = new Error('웹 창 / 직접 복붙 모드로 전환합니다.');
+      manualErr.isManualCoachMode = true;
+      manualErr.promptPackage = pkg.fullText;
+      manualErr.targetWeb =
+        chosenEngine === 'chatgpt_web'
+          ? WEB_AI_URLS.chatgpt
+          : chosenEngine === 'gemini_web'
+          ? WEB_AI_URLS.gemini
+          : chosenEngine === 'claude_web'
+          ? WEB_AI_URLS.claude
+          : '';
+      throw manualErr;
+    }
+
+    const scene = buildCoachScenePacket({ story, room, persona, composerDraft, maxChars: 20500 });
     const talkHist = Array.isArray(room?.rpCoachMsgs) ? room.rpCoachMsgs.slice(-6) : [];
     const histTxt = talkHist
       .map((m) => `${m.role === 'me' ? '나' : '코치'}: ${String(m.text || '').slice(0, 800)}`)
       .join('\n\n');
 
     const userContent =
-      `[장면 자료]\n${sceneParts.join('\n\n') || '(아직 대화가 시작되지 않았습니다.)'}\n\n` +
+      `[장면 자료]\n${scene}\n\n` +
       (histTxt ? `[지금까지 상담]\n${histTxt}\n\n` : '') +
       `[이번 질문]\n${String(question || '').trim()}`;
 
-    const coachPref = prefs?.rpSummarizerModel === 'manual_copy' ? 'auto_cheap' : prefs?.rpSummarizerModel;
     const res = await runAuxiliaryLlmTask({
       taskKind: 'coach',
-      channelPref: coachPref,
+      channelPref: chosenEngine,
       systemPrompt: RP_COACH_SYSTEM,
       userPrompt: userContent,
       room,
-      story,
+      story: story || room?.storySnapshot || null,
       prefs,
       secrets,
       maxTokens: 3072,
@@ -1557,7 +2603,33 @@ ${R.applyMacros(transcript, ctx)}
     };
   }
 
-  // ==================== 8. 1~5단계 정밀 답변 다시 쓰기 ====================
+  // ==================== 9. 1~5단계 정밀 답변 다시 쓰기 & 웹 복붙 다시 쓰기 키트 ====================
+  function buildManualRewriteKit({ story, room, persona, turnIndex, level = 3, direction = '' }) {
+    const turns = room?.turns || [];
+    const targetTurn = turns[turnIndex];
+    if (!targetTurn) throw new Error('다시 쓸 턴을 찾을 수 없습니다.');
+    const curRep = (targetTurn.replies || [])[targetTurn.activeIdx || 0];
+    const draftContent = curRep?.content || '';
+    const lvObj = REWRITE_LEVELS.find((x) => x.level === Number(level)) || REWRITE_LEVELS[2];
+    const scene = buildCoachScenePacket({ story, room: { ...room, turns: turns.slice(0, turnIndex) }, persona, maxChars: 16000 });
+    const userMsg = targetTurn.user?.content || '(직전 장면 이어쓰기)';
+
+    return `[답변 다시 쓰기 요청 — ${lvObj.name}]
+- ${lvObj.rule}
+- 초안에 포함된 상단 페이지/날짜/장소 헤더(예: p. N ...), 숨김 상태 주석([//]: # "..."), 상황 이미지 태그({{img::...}})가 있다면 양식과 태그를 그대로 보존하세요.
+- 해설이나 인사말 없이 다시 쓴 본문만 출력하세요.
+${direction ? `- [최우선 사용자 재집필 지시]: ${direction.trim()}` : ''}
+
+[장면 및 설정 맥락]
+${scene}
+
+[이번 턴 내 입력]
+${userMsg}
+
+[다시 쓸 초안]
+${draftContent}`;
+  }
+
   async function rewriteTurnReply({
     story,
     room,
@@ -1578,12 +2650,13 @@ ${R.applyMacros(transcript, ctx)}
     const curRep = (targetTurn.replies || [])[targetTurn.activeIdx || 0];
     const draftContent = curRep?.content || '';
     const lvObj = REWRITE_LEVELS.find((x) => x.level === Number(level)) || REWRITE_LEVELS[2];
+    const effStory = story || room?.storySnapshot || null;
 
     const spec = L.resolveModelSpec(engineOverride || prefs?.activeModel, prefs, secrets, room?.id);
     const truncatedRoom = { ...room, turns: turns.slice(0, turnIndex) };
     const userMsg = targetTurn.user?.content || '';
     const basePayload = L.assemblePromptPayload({
-      story,
+      story: effStory,
       room: truncatedRoom,
       persona,
       prefs,
@@ -1610,7 +2683,7 @@ ${draftContent}
         ...L.streamLlmCall.lastUsage,
         taskKind: 'rewrite',
         ts: Date.now(),
-        storyTitle: story?.title || '',
+        storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
       }).catch(() => {});
     }
@@ -1622,161 +2695,385 @@ ${draftContent}
     };
   }
 
-  // ==================== 9. 크랙 RP 도우미 (v3.0.x) 백업 · 재정리 · 자료집 JSON 양방향 호환 ====================
-  const THREAD_KIND_LABEL = {
-    promise: '약속',
-    schedule: '예정',
-    goal: '목표',
-    mystery: '수수께끼',
-    danger: '위험',
-    foreshadow: '복선',
-    other: '기타',
-  };
+  // ==================== 10. 크랙 RP 도우미 (v2.6 ~ v3.1.12) 백업 · 재정리 · 자료집 무손실 양방향 호환 ====================
+  function decodeRphStateSlotContent(rawContent) {
+    const src = String(rawContent || '').trim();
+    if (!src) return '';
+    if (src.startsWith('{') || src.startsWith('[')) {
+      try {
+        const obj = JSON.parse(src);
+        if (Array.isArray(obj)) {
+          return obj
+            .map((s) => (typeof s === 'string' ? s : `[${s.title || s.label || '현황'}] ${s.content || s.summary || s.value || ''}`))
+            .filter(Boolean)
+            .join('\n');
+        }
+        if (obj && typeof obj === 'object') {
+          if (Array.isArray(obj.sections)) {
+            return obj.sections
+              .map((s) => (s.title ? `[${s.title}] ${s.content || s.body || ''}` : s.content || s.body || ''))
+              .filter(Boolean)
+              .join('\n');
+          }
+          return Object.entries(obj)
+            .filter(([, v]) => typeof v === 'string' && v.trim())
+            .map(([k, v]) => `[${k}] ${v.trim()}`)
+            .join('\n');
+        }
+      } catch (_) {}
+    }
+    return src;
+  }
+
+  // 원본 CrChronicle 사건 일지 텍스트에서 장기기억 요약 카드를 무손실 복원 (고정 키·제외 키 100% 반영)
+  function extractSummaryCardsFromEventLog(logText, pinnedKeys = [], excludedKeys = []) {
+    const src = String(logText || '').trim();
+    if (!src) return [];
+    const pinSet = new Set((pinnedKeys || []).map((k) => String(k).trim()));
+    const exSet = new Set((excludedKeys || []).map((k) => String(k).trim()));
+    const cards = [];
+
+    // 1) ### [시점] 제목\n본문 형태 (CrChronicle 멀티블록)
+    if (/^#{2,4}\s+/m.test(src)) {
+      const blocks = src.split(/\n(?=#{2,4}\s+)/);
+      blocks.forEach((blk, idx) => {
+        const lines = blk.trim().split('\n');
+        const head = lines[0].replace(/^#{2,4}\s+/, '').trim();
+        const body = lines
+          .slice(1)
+          .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+          .filter(Boolean)
+          .join(' ');
+        if (!head && !body) return;
+        const keyCand = head.match(/\[id:([^\]]+)\]/i)?.[1] || head;
+        const cleanTitle = head.replace(/\s*\[id:[^\]]+\]/gi, '').trim().slice(0, 32);
+        const isEx = exSet.has(keyCand) || exSet.has(cleanTitle);
+        const isPin = pinSet.has(keyCand) || pinSet.has(cleanTitle);
+        cards.push({
+          id: `ltm_chr_${idx + 1}_${tinyHash(head + body).replace(':', '')}`,
+          title: cleanTitle || `사건 ${idx + 1}`,
+          summary: (body || cleanTitle).slice(0, 420),
+          enabled: !isEx,
+          excluded: isEx,
+          pinned: isPin,
+          userEdited: false,
+          updatedAt: Date.now(),
+        });
+      });
+      if (cards.length) return cards;
+    }
+
+    // 2) 불릿 목록 형태 (• [2026.05.10] 제목: 요약)
+    const lines = src
+      .split('\n')
+      .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
+      .filter((l) => l.length >= 6);
+    lines.forEach((line, idx) => {
+      let title = '';
+      let summary = line;
+      const bracketColon = line.match(/^\[([^\]]+)\]\s*([^:：—\-]{2,26})\s*[:：—\-]\s*(.+)$/);
+      const plainColon = line.match(/^([^:：]{2,24})\s*[:：]\s*(.+)$/);
+      const bracketOnly = line.match(/^\[([^\]]+)\]\s*(.+)$/);
+      if (bracketColon) {
+        title = `${bracketColon[1].trim()} / ${bracketColon[2].trim()}`.slice(0, 32);
+        summary = `${bracketColon[1].trim()} / ${bracketColon[3].trim()}`;
+      } else if (plainColon) {
+        title = plainColon[1].trim().slice(0, 28);
+        summary = plainColon[2].trim();
+      } else if (bracketOnly) {
+        title = bracketOnly[1].trim().slice(0, 28);
+        summary = `${bracketOnly[1].trim()} / ${bracketOnly[2].trim()}`;
+      } else {
+        title = line.slice(0, 22);
+      }
+      const isEx = exSet.has(title) || exSet.has(line);
+      const isPin = pinSet.has(title) || pinSet.has(line);
+      cards.push({
+        id: `ltm_ev_${idx + 1}_${tinyHash(line).replace(':', '')}`,
+        title,
+        summary: summary.slice(0, 420),
+        enabled: !isEx,
+        excluded: isEx,
+        pinned: isPin,
+        userEdited: false,
+        updatedAt: Date.now(),
+      });
+    });
+    return cards.slice(-180);
+  }
 
   function extractLoreCardsFromLibrary(libObj) {
     if (!libObj || typeof libObj !== 'object') return [];
-    const rawItems = [
-      ...(Array.isArray(libObj.entries) ? libObj.entries : []),
-      ...(Array.isArray(libObj.lore) ? libObj.lore : []),
-      ...(Array.isArray(libObj.characters) ? libObj.characters : []),
-      ...(Array.isArray(libObj.extras) ? libObj.extras : []),
+    const buckets = [
+      ['lore', Array.isArray(libObj.entries) ? libObj.entries : []],
+      ['lore', Array.isArray(libObj.lore) ? libObj.lore : []],
+      ['character', Array.isArray(libObj.characters) ? libObj.characters : []],
+      ['rule', Array.isArray(libObj.extras) ? libObj.extras : []],
     ];
     const cards = [];
-    rawItems.forEach((item, idx) => {
-      if (!item || typeof item !== 'object') return;
-      const title = String(item.name || item.title || `자료 ${idx + 1}`).trim();
-      const body = String(
-        item.summary?.full ||
-          item.inject?.full ||
-          item.full ||
-          item.content ||
-          item.text ||
-          item.body ||
-          (item.speechRule ? JSON.stringify(item.speechRule) : '') ||
-          ''
-      ).trim();
-      if (!body) return;
-      const kws = new Set();
-      [item.keywords, item.triggers, item.recallTerms, item.aliases, item.tags].forEach((arr) => {
-        if (Array.isArray(arr)) arr.forEach((k) => k && String(k).trim() && kws.add(String(k).trim()));
-        else if (typeof arr === 'string') {
-          arr.split(',').forEach((k) => k && k.trim() && kws.add(k.trim()));
-        }
+    const seenIds = new Set();
+    for (const [defaultType, list] of buckets) {
+      list.forEach((item, idx) => {
+        if (!item || typeof item !== 'object') return;
+        const id = String(item.id || `lore_${Date.now().toString(36)}_${cards.length + idx}`);
+        if (seenIds.has(id)) return;
+        seenIds.add(id);
+        const title = String(item.name || item.title || `자료 ${cards.length + 1}`).trim();
+        const body = String(
+          item.summary?.full ||
+            item.inject?.full ||
+            item.full ||
+            item.content ||
+            item.text ||
+            item.body ||
+            (item.speechRule ? JSON.stringify(item.speechRule) : '') ||
+            ''
+        ).trim();
+        if (!body) return;
+        const kws = new Set();
+        [item.keywords, item.triggers, item.recallTerms, item.aliases, item.tags].forEach((arr) => {
+          if (Array.isArray(arr)) arr.forEach((k) => k && String(k).trim() && kws.add(String(k).trim()));
+          else if (typeof arr === 'string') {
+            arr.split(',').forEach((k) => k && k.trim() && kws.add(k.trim()));
+          }
+        });
+        const isAnchor = Boolean(item.anchor || item.alwaysOn || item.constant || item.pinned || item.mode === 'always');
+        if (!isAnchor && title.length >= 2) kws.add(title);
+        const rawType = String(item.type || item.category || defaultType).toLowerCase();
+        const normType = LORE_TYPE_LABEL[rawType] ? rawType : /char|인물/.test(rawType) ? 'character' : /place|장소/.test(rawType) ? 'place' : /rule|규칙/.test(rawType) ? 'rule' : 'lore';
+        cards.push({
+          id,
+          title,
+          type: normType,
+          anchor: isAnchor,
+          prot: Boolean(item.prot || item.locked || item.userEdited),
+          keywords: [...kws].slice(0, 16),
+          body,
+          enabled: item.enabled !== false,
+        });
       });
-      if (title.length >= 2) kws.add(title);
-      cards.push({
-        id: String(item.id || `lore_${Date.now().toString(36)}_${idx}`),
-        title,
-        keywords: [...kws].slice(0, 12),
-        body,
-        enabled: item.enabled !== false,
-      });
-    });
+    }
     return cards;
   }
 
-  function formatThreadsToText(threads) {
-    if (!Array.isArray(threads) || !threads.length) return '';
-    return threads
-      .filter((t) => t && t.title && t.enabled !== false)
-      .map((t) => {
-        const kLbl = THREAD_KIND_LABEL[t.kind] || t.kind || '복선';
-        const stLbl = t.status === 'closed' ? `완료(${t.closed?.type || '종결'})` : '진행중';
-        const who = Array.isArray(t.who) && t.who.length ? ` [관련: ${t.who.join(', ')}]` : '';
-        const due = t.due ? ` (기한/시점: ${t.due})` : '';
-        const det = t.detail || t.summary ? ` — ${String(t.detail || t.summary).trim()}` : '';
-        return `• [${kLbl} / ${stLbl}] ${String(t.title).trim()}${who}${due}${det}`;
-      })
-      .join('\n');
-  }
-
-  function formatTimelineToText(timeline) {
-    if (!Array.isArray(timeline) || !timeline.length) return '';
-    return timeline
-      .filter((c) => c && (c.title || c.line || c.summary) && c.enabled !== false)
-      .map((c) => {
-        const head = [c.round, c.when || c.date?.display || c.date].filter(Boolean).join(' / ') || '시점';
-        const title = String(c.title || '').trim();
-        const line = String(c.line || c.summary || c.event || '').trim();
-        return `• [${head}] ${title}${title && line ? ' — ' : ''}${line}`;
-      })
-      .join('\n');
-  }
-
-  function extractRelationsFromRph(roomObj, cogObj) {
-    const relMap = new Map();
+  function extractCognitionAndRelationsFromRph(roomObj, cogObj) {
     const actorById = new Map();
-    for (const a of cogObj?.actors || []) {
-      if (a?.id && a?.name) actorById.set(String(a.id), String(a.name).trim());
+    const actors = [];
+    for (const a of cogObj?.actors || roomObj?.actors || roomObj?.people || []) {
+      if (!a || typeof a !== 'object') continue;
+      const id = String(a.id || `act_${actors.length + 1}`);
+      const name = String(a.name || a.displayName || '').trim();
+      if (!name) continue;
+      actorById.set(id, name);
+      actors.push({
+        id,
+        name,
+        aliases: Array.isArray(a.aliases) ? a.aliases.map((x) => String(x).trim()).filter(Boolean) : [],
+        role: String(a.role || a.title || a.group || '').trim(),
+        profile: String(a.profile || a.summary || a.note || a.description || '').trim(),
+        isPlayer: Boolean(a.isPlayer || a.role === 'player' || a.kind === 'pc'),
+        pinned: Boolean(a.pinned || a.locked),
+        userEdited: Boolean(a.origin === 'manual' || a.userEdited),
+      });
     }
+
     const resolveName = (val, idFallback) => {
-      if (val && typeof val === 'string' && !/^cg_[0-9a-f]/i.test(val)) return val.trim();
+      if (val && typeof val === 'string' && !/^cg_[0-9a-f]/i.test(val) && !actorById.has(val)) return val.trim();
       if (idFallback && actorById.has(String(idFallback))) return actorById.get(String(idFallback));
       if (val && actorById.has(String(val))) return actorById.get(String(val));
       return String(val || '').trim();
     };
+
+    const relMap = new Map();
     const ensurePair = (from, to) => {
       const f = String(from || '').trim() || '인물';
       const t = String(to || '').trim() || '유저';
       const key = `${f.toLowerCase()}->${t.toLowerCase()}`;
       if (!relMap.has(key)) {
-        relMap.set(key, { from: f, to: t, relation: '', speech: '', knowsList: [], secretsList: [] });
+        relMap.set(key, {
+          id: `rel_${relMap.size + 1}`,
+          from: f,
+          to: t,
+          relation: '',
+          trajectory: '',
+          unresolved: '',
+          speech: '',
+          knowsList: [],
+          secretsList: [],
+          pinned: false,
+          userEdited: false,
+        });
       }
       return relMap.get(key);
     };
 
     for (const r of roomObj?.relationships || []) {
       if (!r || typeof r !== 'object') continue;
-      const from = resolveName(r.speaker || r.from, r.speakerActorId);
-      const to = resolveName(r.target || r.to, r.targetActorId);
+      const from = resolveName(r.speaker || r.from || r.source, r.speakerActorId || r.fromActorId);
+      const to = resolveName(r.target || r.to, r.targetActorId || r.toActorId);
       if (!from && !to) continue;
       const rec = ensurePair(from, to);
-      const desc = [r.summary || r.relation || r.status || r.feeling, r.trajectory].filter(Boolean).join(' / ');
-      if (desc) rec.relation = desc;
+      const curVal = String(r.current || r.summary || r.relation || r.status || r.feeling || '').trim();
+      if (curVal) rec.relation = curVal;
+      if (r.trajectory) rec.trajectory = String(r.trajectory).trim();
+      if (r.unresolved || r.conflict || r.issue) rec.unresolved = String(r.unresolved || r.conflict || r.issue).trim();
       if (r.speech || r.address) rec.speech = String(r.speech || r.address).trim();
+      if (r.pinned || r.locked) rec.pinned = true;
+      if (r.origin === 'manual' || r.userEdited) rec.userEdited = true;
     }
 
+    const speechRows = [];
     for (const sp of roomObj?.speechRelations || roomObj?.speech || []) {
       if (!sp || typeof sp !== 'object') continue;
       const from = resolveName(sp.speaker || sp.from, sp.speakerActorId);
-      const to = resolveName(sp.target || sp.to, sp.targetActorId);
+      const to = resolveName(sp.target || sp.to, sp.targetActorId) || '유저';
       if (!from) continue;
+      const address = String(sp.address || sp.call || '').trim();
+      const reg = String(sp.reg || sp.register || sp.honorific || sp.tone || '').trim();
+      const note = String(sp.note || sp.style || sp.rule || sp.summary || '').trim();
+      speechRows.push({
+        id: String(sp.id || `sp_${speechRows.length + 1}`),
+        from,
+        to,
+        address,
+        reg,
+        note,
+        pinned: Boolean(sp.pinned || sp.locked),
+        userEdited: Boolean(sp.origin === 'manual' || sp.userEdited),
+      });
       const rec = ensurePair(from, to);
-      const rule = [sp.address || sp.call, sp.tone || sp.style || sp.rule || sp.summary].filter(Boolean).join(' / ');
+      const rule = [address, reg, note].filter(Boolean).join(' / ');
       if (rule) rec.speech = rec.speech ? `${rec.speech} / ${rule}` : rule;
     }
 
-    const facts = cogObj?.facts || roomObj?.facts || [];
-    const playerActor = (cogObj?.actors || []).find((a) => a?.isPlayer)?.name || '유저';
-    for (const f of facts) {
-      if (!f || typeof f !== 'object') continue;
-      const stmt = String(f.statement || f.fact || f.summary || f.content || '').trim();
-      if (!stmt) continue;
-      const whoOf = (x) => (typeof x === 'string' ? x : x?.who || '');
-      for (const kn of f.knows || []) {
-        const nm = resolveName(whoOf(kn));
-        if (nm && nm !== playerActor) {
-          const rec = ensurePair(nm, playerActor);
-          if (rec.knowsList.length < 12) rec.knowsList.push(stmt);
-        }
-      }
-      for (const dk of f.doesNotKnow || []) {
-        const nm = resolveName(whoOf(dk));
-        if (nm && nm !== playerActor) {
-          const rec = ensurePair(nm, playerActor);
-          if (rec.secretsList.length < 12) rec.secretsList.push(stmt);
-        }
-      }
-    }
+    const rawFacts = [
+      ...(Array.isArray(cogObj?.facts) ? cogObj.facts : []),
+      ...(Array.isArray(cogObj?.state?.knowledge) ? cogObj.state.knowledge : []),
+      ...(Array.isArray(roomObj?.facts) ? roomObj.facts : []),
+    ];
+    const rawConcealments = Array.isArray(cogObj?.state?.concealments) ? cogObj.state.concealments : [];
+    const playerActor = actors.find((a) => a.isPlayer)?.name || '유저';
+    const facts = [];
 
-    return [...relMap.values()].map((r) => ({
+    rawFacts.forEach((f, idx) => {
+      if (!f || typeof f !== 'object') return;
+      const stmt = String(f.statement || f.fact || f.summary || f.content || '').trim();
+      if (!stmt) return;
+      const whoOf = (x) => resolveName(typeof x === 'string' ? x : x?.who || x?.actorId || '');
+      const knowsNames = (f.knows || f.holders || []).map(whoOf).filter(Boolean);
+      const dkNames = (f.doesNotKnow || f.unaware || []).map(whoOf).filter(Boolean);
+      const concs = (f.concealments || [])
+        .map((c) => ({
+          hider: resolveName(c?.hider || c?.from, c?.hiderActorId),
+          target: resolveName(c?.target || c?.to, c?.targetActorId),
+          strategy: String(c?.strategy || c?.note || c?.reason || '은폐').trim(),
+        }))
+        .filter((c) => c.hider || c.target);
+
+      facts.push({
+        id: String(f.id || `fc_${idx + 1}`),
+        statement: stmt,
+        knows: knowsNames,
+        doesNotKnow: dkNames,
+        concealments: concs,
+        enabled: f.enabled !== false,
+        pinned: Boolean(f.pinned || f.locked),
+        userEdited: Boolean(f.origin === 'manual' || f.userEdited),
+      });
+
+      for (const nm of knowsNames) {
+        if (nm && nm !== playerActor) {
+          const rec = ensurePair(nm, playerActor);
+          if (rec.knowsList.length < 16) rec.knowsList.push(stmt);
+        }
+      }
+      for (const nm of dkNames) {
+        if (nm && nm !== playerActor) {
+          const rec = ensurePair(nm, playerActor);
+          if (rec.secretsList.length < 16) rec.secretsList.push(stmt);
+        }
+      }
+    });
+
+    rawConcealments.forEach((c, idx) => {
+      if (!c || typeof c !== 'object') return;
+      const stmt = String(c.topic || c.secret || c.statement || c.summary || '').trim();
+      const hider = resolveName(c.hider || c.actor || c.from, c.hiderActorId || c.actorId);
+      const target = resolveName(c.target || c.to, c.targetActorId) || playerActor;
+      if (!stmt) return;
+      facts.push({
+        id: String(c.id || `conc_${idx + 1}`),
+        statement: stmt,
+        knows: hider ? [hider] : [],
+        doesNotKnow: target ? [target] : [],
+        concealments: [{ hider, target, strategy: String(c.strategy || c.method || '은폐').trim() }],
+        enabled: c.enabled !== false,
+        pinned: Boolean(c.pinned),
+        userEdited: Boolean(c.origin === 'manual'),
+      });
+      if (target && target !== playerActor) {
+        const rec = ensurePair(target, hider || playerActor);
+        if (rec.secretsList.length < 16) rec.secretsList.push(stmt);
+      } else if (hider && hider !== playerActor) {
+        const rec = ensurePair(hider, playerActor);
+        if (rec.knowsList.length < 16) rec.knowsList.push(`[은폐 중] ${stmt}`);
+      }
+    });
+
+    const relations = [...relMap.values()].map((r) => ({
+      id: r.id,
       from: r.from,
       to: r.to,
       relation: r.relation,
+      trajectory: r.trajectory,
+      unresolved: r.unresolved,
       speech: r.speech,
       knows: [...new Set(r.knowsList)].join('; '),
       secrets: [...new Set(r.secretsList)].join('; '),
+      pinned: r.pinned,
+      userEdited: r.userEdited,
     }));
+
+    return { actors, facts, speechRows, relations };
+  }
+
+  function normalizeRphThreads(rawThreads) {
+    if (!Array.isArray(rawThreads)) return parseThreadsTextToList(String(rawThreads || ''));
+    return rawThreads
+      .filter((t) => t && (t.title || t.summary || t.detail))
+      .map((t, idx) => ({
+        id: String(t.id || `th_rph_${idx + 1}`),
+        kind: String(t.kind || 'foreshadow'),
+        title: String(t.title || t.summary || `복선 ${idx + 1}`).trim(),
+        detail: String(t.detail || (t.title && t.summary && t.title !== t.summary ? t.summary : '') || '').trim(),
+        who: Array.isArray(t.who) ? t.who.map((w) => String(w).trim()).filter(Boolean) : [],
+        due: String(t.due || '').trim(),
+        status: t.status === 'closed' ? 'closed' : 'open',
+        closedType: String(t.closed?.type || t.closedType || ''),
+        enabled: t.enabled !== false,
+        pinned: Boolean(t.pinned || t.locked),
+        userEdited: Boolean(t.origin === 'manual' || t.userEdited),
+        openedDate: String(t.opened?.date?.display || t.openedDate || ''),
+        updatedTurn: Number(t.updatedTurn) || 0,
+      }));
+  }
+
+  function normalizeRphTimeline(rawTimeline) {
+    if (!Array.isArray(rawTimeline)) return parseTimelineTextToList(String(rawTimeline || ''));
+    return rawTimeline
+      .filter((c) => c && (c.title || c.line || c.summary || c.event))
+      .map((c, idx) => ({
+        id: String(c.id || `tl_rph_${idx + 1}`),
+        round: String(c.round || '').trim(),
+        when: String(c.when || c.date?.display || (typeof c.date === 'string' ? c.date : '') || '시점').trim(),
+        title: String(c.title || '').trim(),
+        line: String(c.line || c.summary || c.event || '').trim(),
+        names: Array.isArray(c.names) ? c.names : [],
+        enabled: c.enabled !== false,
+        pinned: Boolean(c.pinned || c.locked),
+        userEdited: Boolean(c.origin === 'manual' || c.userEdited),
+        updatedTurn: Number(c.updatedTurn) || 0,
+      }));
   }
 
   function parseRpHelperFile(rawText, fileName = '') {
@@ -1794,6 +3091,7 @@ ${draftContent}
     if (Array.isArray(data) && data.length === 1 && typeof data[0] === 'object') data = data[0];
     if (!data || typeof data !== 'object') throw new Error('RP 도우미 파일 구조를 읽을 수 없습니다.');
 
+    // 1) 디어리스트 스냅샷
     if (data._dearestSnapshot && typeof data._dearestSnapshot === 'object') {
       const snap = data._dearestSnapshot;
       return {
@@ -1801,76 +3099,182 @@ ${draftContent}
         rooms: [
           {
             chatId: String(snap.roomId || 'room_1'),
+            apiChatId: String(snap.apiChatId || snap.roomId || ''),
+            storyId: String(snap.storyId || ''),
             title: String(snap.title || fileName || '디어리스트 RP 기억'),
-            rpMemory: {
-              ...createEmptyMemory(),
+            rpMemory: ensureRichMemory({
               ...(snap.rpMemory || {}),
               updatedAt: Date.now(),
-            },
+            }),
             roomSheet: String(snap.roomSheet || ''),
+            roomMemo: String(snap.roomMemo || ''),
+            userNote: String(snap.userNote || ''),
+            characterSlots: Array.isArray(snap.characterSlots) ? snap.characterSlots : [],
+            extraRules: Array.isArray(snap.extraRules) ? snap.extraRules : [],
             loreCards: Array.isArray(snap.lorebook) ? snap.lorebook : [],
+            coachCharacterMemo: String(snap.coachCharacterMemo || ''),
+            rpCoachMsgs: Array.isArray(snap.rpCoachMsgs) ? snap.rpCoachMsgs : [],
           },
         ],
         allLoreCards: Array.isArray(snap.lorebook) ? snap.lorebook : [],
       };
     }
 
-    if (data._rpHelperBackup === true && Array.isArray(data.rooms)) {
-      const cogs = Array.isArray(data.cognitionRooms) ? data.cognitionRooms : [];
-      const libs = Array.isArray(data.characterLibraries) ? data.characterLibraries : [];
+    // 2) 크랙 RP 도우미 전체/개별 백업 (_rpHelperBackup v2.6~v3.1.12 / 구형 _wishRpManagerBackup / _rpCloudSnapshot)
+    const rawRoomsArr = Array.isArray(data.rooms)
+      ? data.rooms
+      : data.payload && Array.isArray(data.payload.rooms)
+      ? data.payload.rooms
+      : null;
+    const isManagerBackup =
+      Boolean(data._rpHelperBackup || data._wishRpManagerBackup || data._rpCloudSnapshot) ||
+      Boolean(rawRoomsArr && (data.backupSchema || data.cognitionRooms || data.characterLibraries || rawRoomsArr.some((r) => Array.isArray(r?.slots))));
+
+    if (isManagerBackup && rawRoomsArr) {
+      const rootObj = Array.isArray(data.rooms) ? data : data.payload;
+      const cogs = Array.isArray(rootObj.cognitionRooms) ? rootObj.cognitionRooms : [];
+      const libs = Array.isArray(rootObj.characterLibraries) ? rootObj.characterLibraries : [];
       const allLoreCards = libs.flatMap((lb) => extractLoreCardsFromLibrary(lb));
 
-      const parsedRooms = data.rooms.map((r, idx) => {
+      const parsedRooms = rawRoomsArr.map((r, idx) => {
         const slots = Array.isArray(r.slots) ? r.slots : [];
         const getSlot = (id) => String(slots.find((s) => s?.id === id)?.content || '').trim();
-        const extraSlots = slots
-          .filter((s) => s && s.id !== 'currentState' && s.id !== 'logSummary' && s.enabled !== false && String(s.content || '').trim())
-          .map((s) => `[${s.title || s.id}]\n${String(s.content).trim()}`);
 
-        const cog = cogs.find((c) => String(c?.id) === String(r.apiChatId || r.chatId));
+        const characterSlots = [];
+        const extraRules = [];
+        for (const s of slots) {
+          if (!s || s.id === 'currentState' || s.id === 'logSummary') continue;
+          const body = String(s.content || '').trim();
+          if (!body) continue;
+          if (s.group === 'character' || /^char[-_]/i.test(String(s.id || ''))) {
+            characterSlots.push({
+              id: String(s.id || `cs_${characterSlots.length + 1}`),
+              title: String(s.title || s.name || '캐릭터').trim(),
+              keywords: Array.isArray(s.keywords) ? s.keywords : [],
+              content: body,
+              alwaysOn: s.alwaysOn !== false,
+              enabled: s.enabled !== false,
+            });
+          } else {
+            extraRules.push({
+              id: String(s.id || `ex_${extraRules.length + 1}`),
+              title: String(s.title || s.id || '진행 지침').trim(),
+              content: body,
+              retentionTurns: Number(s.retentionTurns) || 0,
+              enabled: s.enabled !== false,
+            });
+          }
+        }
+
+        const cog = cogs.find(
+          (c) =>
+            (c?.id && (String(c.id) === String(r.apiChatId) || String(c.id) === String(r.chatId))) ||
+            (c?.chatId && String(c.chatId) === String(r.chatId))
+        );
         const activePackSet = new Set((r.activeLorePackIds || []).map(String));
         const roomLibs = libs.filter(
-          (lb) => String(lb?.ownerChatId || '') === String(r.chatId) || activePackSet.has(String(lb?.scopeId || ''))
+          (lb) =>
+            String(lb?.ownerChatId || '') === String(r.chatId) ||
+            (r.apiChatId && String(lb?.ownerChatId || '') === String(r.apiChatId)) ||
+            activePackSet.has(String(lb?.scopeId || ''))
         );
         const loreCards = roomLibs.flatMap((lb) => extractLoreCardsFromLibrary(lb));
-        const relations = extractRelationsFromRph(r, cog);
-        const summaryCards = Array.isArray(r.summaryCards)
+        const { actors, facts, speechRows, relations } = extractCognitionAndRelationsFromRph(r, cog);
+
+        const currentSituation = decodeRphStateSlotContent(getSlot('currentState') || r.currentSituation || '');
+        const eventLog = getSlot('logSummary') || String(r.eventLog || '').trim();
+        const pinnedKeys = Array.isArray(r.autoLogPinnedKeys) ? r.autoLogPinnedKeys : [];
+        const excludedKeys = Array.isArray(r.autoLogExcludedKeys) ? r.autoLogExcludedKeys : [];
+
+        let summaryCards = Array.isArray(r.summaryCards)
           ? r.summaryCards
           : Array.isArray(r.ltmCards)
           ? r.ltmCards
           : [];
+        if (!summaryCards.length && eventLog) {
+          summaryCards = extractSummaryCardsFromEventLog(eventLog, pinnedKeys, excludedKeys);
+        }
+
+        const threadsList = normalizeRphThreads(r.threads);
+        const timelineList = normalizeRphTimeline(r.timeline);
+        const committedTurns = Array.isArray(r.autoMemory?.committedTurns) ? r.autoMemory.committedTurns.map(String) : [];
+        const memoryCursorMessageId = String(
+          r.unified?.memoryCursor || r.autoMemory?.lastProcessedMessageId || r.autoScanLastMessageId || ''
+        ).trim();
+        const observeCursorMessageId = String(r.unified?.observeCursor || '').trim();
+        const explicitLastTurn =
+          Number(r.lastSummarizedTurn || r.unified?.lastSummarizedTurn || r.autoMemory?.lastSummarizedTurn) ||
+          committedTurns.length ||
+          0;
+
+        const locked = {};
+        const curStateSlot = slots.find((s) => s?.id === 'currentState');
+        if (curStateSlot?.locked || r.lockedFields?.currentState || r.userLockedFields?.currentSituation) {
+          locked.currentSituation = true;
+        }
+        if (r.lockedFields?.threads || r.userLockedFields?.foreshadowing) {
+          locked.foreshadowing = true;
+        }
+
         return {
           chatId: String(r.chatId || `rph_${idx + 1}`),
-          title: String(r.title || r.roomTitle || r.characterName || r.name || `채팅방 ${idx + 1}`),
-          rpMemory: {
+          apiChatId: String(r.apiChatId || ''),
+          storyId: String(r.storyId || r.characterId || ''),
+          title: String(r.title || r.roomTitle || r.characterName || r.storyTitle || r.name || `채팅방 ${idx + 1}`).trim(),
+          rpMemory: ensureRichMemory({
             summaryCards,
-            currentSituation: getSlot('currentState'),
-            eventLog: getSlot('logSummary'),
-            foreshadowing: typeof r.threads === 'string' ? r.threads : formatThreadsToText(r.threads),
-            timeline: typeof r.timeline === 'string' ? r.timeline : formatTimelineToText(r.timeline),
-            enPackMap: {},
+            currentSituation,
+            eventLog,
+            foreshadowing: formatThreadsToText(threadsList, { includeClosed: false }),
+            threadsList,
+            timeline: formatTimelineToText(timelineList),
+            timelineList,
+            actors,
+            facts,
+            speechRows,
             relations,
-            lastSummarizedTurn: 0,
+            userLockedFields: locked,
+            memoryCursorMessageId,
+            observeCursorMessageId,
+            committedTurnIds: committedTurns,
+            autoLogPinnedKeys: pinnedKeys,
+            autoLogExcludedKeys: excludedKeys,
+            lastSummarizedTurn: explicitLastTurn,
             updatedAt: Date.now(),
-          },
-          roomSheet: extraSlots.join('\n\n'),
+          }),
+          roomSheet: '',
+          roomMemo: String(r.memo || r.roomMemo || ''),
+          userNote: String(r.userNote || r.extNote || ''),
+          characterSlots,
+          extraRules,
           loreCards,
+          coachCharacterMemo: String(r.meMemo || r.talkMeMemo || r.coachCharacterMemo || ''),
+          rpCoachMsgs: Array.isArray(r.talkHistory)
+            ? r.talkHistory.map((m) => ({
+                role: m.role === 'user' || m.role === 'me' ? 'me' : 'coach',
+                text: String(m.text || m.content || ''),
+                via: String(m.via || '불러온 상담'),
+              }))
+            : Array.isArray(r.rpCoachMsgs)
+            ? r.rpCoachMsgs
+            : [],
         };
       });
 
       return {
         kind: 'rph-backup',
-        version: String(data.version || ''),
+        version: String(data.version || '3.1.12'),
         rooms: parsedRooms,
         allLoreCards,
       };
     }
 
+    // 3) 자료집 팩 단독 JSON
     const fmt = String(data.format || '').toLowerCase();
     if (
       fmt === 'rph-lore-pack' ||
       /^rph-lore/.test(fmt) ||
-      (Array.isArray(data.entries) && !data.stateSections && !data.events) ||
+      (Array.isArray(data.entries) && !data.stateSections && !data.events && !data.newOrUpdatedCards) ||
       (Array.isArray(data.characterLibraries) && !Array.isArray(data.rooms))
     ) {
       const cards = Array.isArray(data.characterLibraries)
@@ -1883,19 +3287,23 @@ ${draftContent}
       };
     }
 
+    // 4) 재정리 JSON (한글 키 / 영문 키 모두 호환)
     if (
       /^rph-/.test(fmt) ||
       data.stateSections ||
       data.events ||
       data.threads ||
       data.relationships ||
-      data.currentSituation !== undefined
+      data.currentSituation !== undefined ||
+      data.newOrUpdatedCards ||
+      data['현재상황'] ||
+      data['사건일지']
     ) {
       const curSit = Array.isArray(data.stateSections)
         ? data.stateSections
             .map((s) => (typeof s === 'string' ? s : `[${s.title || '현황'}] ${s.content || s.summary || ''}`))
             .join('\n')
-        : String(data.currentSituation || '');
+        : String(data.currentSituation || data['현재상황'] || '');
       const evLog = Array.isArray(data.events)
         ? data.events
             .map((e) =>
@@ -1904,13 +3312,21 @@ ${draftContent}
                 : `• [${e.date?.display || e.date || '사건'}] ${e.title || ''}${e.title ? ': ' : ''}${e.summary || e.content || ''}`
             )
             .join('\n')
-        : String(data.eventLog || '');
-      const fore = Array.isArray(data.threads) ? formatThreadsToText(data.threads) : String(data.foreshadowing || '');
-      const tline = Array.isArray(data.timeline) ? formatTimelineToText(data.timeline) : String(data.timeline || '');
-      const relations = Array.isArray(data.relations)
-        ? data.relations
-        : extractRelationsFromRph(data, { actors: data.people || [], facts: data.facts || [] });
+        : String(data.newEventLog || data.eventLog || data['사건일지'] || '');
+      const threadsList = normalizeRphThreads(data.threads || data.foreshadowing || data['복선'] || []);
+      const timelineList = normalizeRphTimeline(data.timeline || data.newTimeline || data['연표'] || []);
+      const { actors, facts, speechRows, relations } = Array.isArray(data.relations)
+        ? { actors: [], facts: [], speechRows: [], relations: data.relations }
+        : extractCognitionAndRelationsFromRph(data, { actors: data.people || data.actors || [], facts: data.facts || [] });
       const loreCards = extractLoreCardsFromLibrary({ entries: data.references || data.entries || data.lorebook || [] });
+      let summaryCards = Array.isArray(data.newOrUpdatedCards)
+        ? data.newOrUpdatedCards
+        : Array.isArray(data.summaryCards)
+        ? data.summaryCards
+        : [];
+      if (!summaryCards.length && evLog) {
+        summaryCards = extractSummaryCardsFromEventLog(evLog);
+      }
 
       return {
         kind: 'rph-rebuild',
@@ -1918,18 +3334,24 @@ ${draftContent}
           {
             chatId: 'rebuild_1',
             title: String(data.title || fileName || '재정리 기억'),
-            rpMemory: {
-              summaryCards: Array.isArray(data.summaryCards) ? data.summaryCards : [],
+            rpMemory: ensureRichMemory({
+              summaryCards,
               currentSituation: curSit.trim(),
               eventLog: evLog.trim(),
-              foreshadowing: fore.trim(),
-              timeline: tline.trim(),
-              enPackMap: {},
+              foreshadowing: formatThreadsToText(threadsList, { includeClosed: false }),
+              threadsList,
+              timeline: formatTimelineToText(timelineList),
+              timelineList,
+              actors,
+              facts,
+              speechRows,
               relations,
               lastSummarizedTurn: Number(data.lastSummarizedTurn) || 0,
               updatedAt: Date.now(),
-            },
+            }),
             roomSheet: '',
+            characterSlots: [],
+            extraRules: [],
             loreCards,
           },
         ],
@@ -1940,72 +3362,324 @@ ${draftContent}
     throw new Error('인식할 수 없는 RP 도우미 파일 형식입니다. (RP도우미_백업.json / 자료집 팩 / 재정리 JSON 지원)');
   }
 
+  // 가져온 RP 도우미 방 데이터를 실제 대화방에 무손실 병합 & memoryCursor 기반 lastSummarizedTurn 정확 해석 (중복 재요약 0%!)
+  function mergeRpHelperRoomDataIntoRoom(targetRoom, rphRoom, { overwriteTextFields = true } = {}) {
+    if (!targetRoom || !rphRoom) return targetRoom;
+    ensureRoomRpFields(targetRoom);
+    const curMem = ensureRichMemory(targetRoom.rpMemory);
+    const incMem = ensureRichMemory(rphRoom.rpMemory);
+
+    // 1) 요약 카드 중복 없는 병합 (고정/수동 편집 보존)
+    const cardMap = new Map();
+    const sigOfCard = (c) =>
+      `${normalizeCardKey(c?.title)}|${String(c?.summary || '').toLowerCase().replace(/[^가-힣a-z0-9]/g, '').slice(0, 40)}`;
+    for (const c of [...curMem.summaryCards, ...incMem.summaryCards]) {
+      if (!c || (!c.title && !c.summary)) continue;
+      const sig = sigOfCard(c);
+      const prev = cardMap.get(sig);
+      if (!prev) cardMap.set(sig, { ...c });
+      else {
+        cardMap.set(sig, {
+          ...prev,
+          ...c,
+          pinned: Boolean(prev.pinned || c.pinned),
+          userEdited: Boolean(prev.userEdited || c.userEdited),
+          enabled: prev.enabled !== false && c.enabled !== false,
+        });
+      }
+    }
+
+    // 2) 복선 스레드 병합 (열린/닫힌 모두 보존)
+    const threadMap = new Map();
+    for (const th of [...curMem.threadsList, ...incMem.threadsList]) {
+      if (!th?.title) continue;
+      const key = normalizeCardKey(th.title) || th.id;
+      const prev = threadMap.get(key);
+      if (!prev) threadMap.set(key, { ...th });
+      else {
+        threadMap.set(key, {
+          ...prev,
+          ...th,
+          status: th.status === 'closed' || prev.status === 'closed' ? 'closed' : 'open',
+          pinned: Boolean(prev.pinned || th.pinned),
+          userEdited: Boolean(prev.userEdited || th.userEdited),
+        });
+      }
+    }
+    const mergedThreads = [...threadMap.values()];
+
+    // 3) 연표 병합
+    const tlMap = new Map();
+    for (const tl of [...curMem.timelineList, ...incMem.timelineList]) {
+      if (!tl || (!tl.title && !tl.line)) continue;
+      const key = `${tl.when || ''}|${normalizeCardKey(tl.title || tl.line)}`;
+      if (!tlMap.has(key)) tlMap.set(key, { ...tl });
+    }
+    const mergedTimeline = [...tlMap.values()];
+
+    // 4) 인물 / 팩트 / 호칭 / 관계 병합
+    const actorMap = new Map();
+    for (const a of [...curMem.actors, ...incMem.actors]) {
+      if (!a?.name) continue;
+      const k = a.name.trim().toLowerCase();
+      actorMap.set(k, { ...(actorMap.get(k) || {}), ...a });
+    }
+    const factMap = new Map();
+    for (const f of [...curMem.facts, ...incMem.facts]) {
+      if (!f?.statement) continue;
+      const k = f.statement.toLowerCase().replace(/[^가-힣a-z0-9]/g, '').slice(0, 48);
+      if (!factMap.has(k)) factMap.set(k, { ...f });
+    }
+    const spMap = new Map();
+    for (const sp of [...curMem.speechRows, ...incMem.speechRows]) {
+      if (!sp?.from) continue;
+      const k = `${sp.from.toLowerCase()}->${String(sp.to || '').toLowerCase()}`;
+      spMap.set(k, { ...(spMap.get(k) || {}), ...sp });
+    }
+    const relMap = new Map();
+    for (const r of [...curMem.relations, ...incMem.relations]) {
+      if (!r || (!r.from && !r.relation)) continue;
+      const k = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
+      const prev = relMap.get(k);
+      if (!prev || (!prev.pinned && !prev.userEdited)) {
+        relMap.set(k, { ...(prev || {}), ...r, pinned: Boolean(prev?.pinned || r.pinned), userEdited: Boolean(prev?.userEdited || r.userEdited) });
+      }
+    }
+
+    // 5) 텍스트 슬롯 병합
+    const nextCurrentSituation =
+      overwriteTextFields && incMem.currentSituation?.trim()
+        ? incMem.currentSituation.trim()
+        : curMem.currentSituation?.trim() || incMem.currentSituation?.trim() || '';
+    const nextEventLog =
+      curMem.eventLog && incMem.eventLog
+        ? dedupeBulletLines(curMem.eventLog, incMem.eventLog, 320)
+        : incMem.eventLog || curMem.eventLog || '';
+
+    // 6) memoryCursorMessageId -> 실제 대화방 턴 번호 역매칭! (이전 직후 이미 요약된 수백 턴을 절대 재요약하지 않도록 보장)
+    const turns = Array.isArray(targetRoom.turns) ? targetRoom.turns : [];
+    const realTurns = turns.filter((t) => !t?.prologue);
+    const cursorId = incMem.memoryCursorMessageId || curMem.memoryCursorMessageId || '';
+    let resolvedCursorTurn = 0;
+    if (cursorId && realTurns.length) {
+      for (let i = 0; i < realTurns.length; i++) {
+        const rt = realTurns[i];
+        const hitUser = rt.user?.messageId && String(rt.user.messageId) === cursorId;
+        const hitTurn = rt.messageId && String(rt.messageId) === cursorId;
+        const hitRep = (rt.replies || []).some((rep) => rep?.messageId && String(rep.messageId) === cursorId);
+        if (hitUser || hitTurn || hitRep) {
+          resolvedCursorTurn = i + 1;
+        }
+      }
+    }
+
+    const hasSubstantialImportedMemory = Boolean(
+      nextCurrentSituation ||
+        nextEventLog ||
+        cardMap.size > 0 ||
+        mergedThreads.length > 0 ||
+        relMap.size > 0
+    );
+
+    const baseCurLast = curMem._tentativeLastTurn ? 0 : Number(curMem.lastSummarizedTurn) || 0;
+    let nextLastSummarizedTurn =
+      resolvedCursorTurn > 0
+        ? Math.max(baseCurLast, resolvedCursorTurn)
+        : Math.max(baseCurLast, Number(incMem.lastSummarizedTurn) || 0);
+    if (realTurns.length > 0) {
+      if (nextLastSummarizedTurn > realTurns.length) {
+        nextLastSummarizedTurn = realTurns.length;
+      } else if (nextLastSummarizedTurn === 0 && hasSubstantialImportedMemory) {
+        // TXT/HTML 로그처럼 MongoDB 메시지 ID가 없는 파일과 병합할 때도 기존 기억이 있으면 현재 로그 시점까지 정리된 것으로 인식!
+        nextLastSummarizedTurn = realTurns.length;
+      }
+    }
+
+    targetRoom.rpMemory = ensureRichMemory({
+      ...curMem,
+      ...incMem,
+      summaryCards: [...cardMap.values()],
+      currentSituation: nextCurrentSituation,
+      eventLog: nextEventLog,
+      threadsList: mergedThreads,
+      foreshadowing: formatThreadsToText(mergedThreads, { includeClosed: false }),
+      timelineList: mergedTimeline,
+      timeline: formatTimelineToText(mergedTimeline),
+      actors: [...actorMap.values()],
+      facts: [...factMap.values()],
+      speechRows: [...spMap.values()],
+      relations: [...relMap.values()],
+      userLockedFields: { ...(curMem.userLockedFields || {}), ...(incMem.userLockedFields || {}) },
+      memoryCursorMessageId: cursorId,
+      lastSummarizedTurn: nextLastSummarizedTurn,
+      updatedAt: Date.now(),
+    });
+    delete targetRoom.rpMemory._tentativeLastTurn;
+
+    // 7) 방 자료집 / 캐릭터 슬롯 / 기타 OOC 지침 / 유저 노트 / 상담 이력 병합
+    if (Array.isArray(rphRoom.loreCards) && rphRoom.loreCards.length) {
+      const existingTitles = new Set((targetRoom.lorebook || []).map((x) => `${x.title}|${(x.body || '').slice(0, 30)}`));
+      for (const lc of rphRoom.loreCards) {
+        const sig = `${lc.title}|${(lc.body || '').slice(0, 30)}`;
+        if (!existingTitles.has(sig)) {
+          targetRoom.lorebook.push({ ...lc });
+          existingTitles.add(sig);
+        }
+      }
+    }
+    if (Array.isArray(rphRoom.characterSlots) && rphRoom.characterSlots.length) {
+      const seenCs = new Set((targetRoom.characterSlots || []).map((x) => x.title));
+      for (const cs of rphRoom.characterSlots) {
+        if (!seenCs.has(cs.title)) {
+          targetRoom.characterSlots.push({ ...cs });
+          seenCs.add(cs.title);
+        }
+      }
+    }
+    if (Array.isArray(rphRoom.extraRules) && rphRoom.extraRules.length) {
+      const seenEx = new Set((targetRoom.extraRules || []).map((x) => `${x.title}|${(x.content || '').slice(0, 30)}`));
+      for (const er of rphRoom.extraRules) {
+        const sig = `${er.title}|${(er.content || '').slice(0, 30)}`;
+        if (!seenEx.has(sig)) {
+          targetRoom.extraRules.push({ ...er });
+          seenEx.add(sig);
+        }
+      }
+    }
+    if (rphRoom.roomSheet?.trim() && !targetRoom.roomSheet?.trim()) targetRoom.roomSheet = rphRoom.roomSheet.trim();
+    if (rphRoom.roomMemo?.trim() && !targetRoom.roomMemo?.trim()) targetRoom.roomMemo = rphRoom.roomMemo.trim();
+    if (rphRoom.userNote?.trim() && !targetRoom.userNote?.trim()) targetRoom.userNote = rphRoom.userNote.trim();
+    if (rphRoom.coachCharacterMemo?.trim() && !targetRoom.coachCharacterMemo?.trim()) {
+      targetRoom.coachCharacterMemo = rphRoom.coachCharacterMemo.trim();
+    }
+    if (Array.isArray(rphRoom.rpCoachMsgs) && rphRoom.rpCoachMsgs.length && !(targetRoom.rpCoachMsgs || []).length) {
+      targetRoom.rpCoachMsgs = rphRoom.rpCoachMsgs.map((m) => ({ ...m }));
+    }
+    if (rphRoom.chatId && !targetRoom.sourceChatId) targetRoom.sourceChatId = rphRoom.chatId;
+    if (rphRoom.apiChatId && !targetRoom.apiChatId) targetRoom.apiChatId = rphRoom.apiChatId;
+
+    return targetRoom;
+  }
+
   function buildRpHelperBackupJson({ room, story, persona }) {
-    const mem = room?.rpMemory || createEmptyMemory();
-    const roomId = String(room?.id || 'dearest_room_1');
-    const title = String(room?.title || story?.title || '디어리스트 채팅방');
+    ensureRoomRpFields(room);
+    const mem = ensureRichMemory(room?.rpMemory);
+    const effStory = story || room?.storySnapshot || null;
+    const roomId = String(room?.sourceChatId || room?.id || 'dearest_room_1');
+    const apiChatId = String(room?.apiChatId || roomId);
+    const title = String(room?.title || effStory?.title || '디어리스트 채팅방');
     const loreList = Array.isArray(room?.lorebook) ? room.lorebook : [];
 
-    const relSummaryText = (mem.relations || [])
-      .filter((r) => r && (r.from || r.relation || r.knows))
-      .map(
-        (r) =>
-          `• ${r.from || '인물'} → ${r.to || persona?.name || '유저'}: ${r.relation || ''}${
-            r.speech ? ` (호칭/말투: ${r.speech})` : ''
-          }${r.knows ? ` | 아는 사실: ${r.knows}` : ''}${r.secrets ? ` | 모르는 비밀: ${r.secrets}` : ''}`
-      )
-      .join('\n');
-
     const slots = [
-      { id: 'currentState', title: '현재 상황', group: 'fixed', enabled: true, content: String(mem.currentSituation || ''), retentionTurns: 0 },
-      { id: 'logSummary', title: '사건 일지', group: 'fixed', enabled: true, content: String(mem.eventLog || ''), retentionTurns: 0 },
-    ];
-    if (relSummaryText) {
-      slots.push({ id: 'extra-relations', title: '인물 관계 / 인지', group: 'extra', enabled: true, content: relSummaryText, retentionTurns: 0 });
-    }
-    if (room?.roomSheet?.trim()) {
-      slots.push({ id: 'extra-sheet', title: '방 전용 시트', group: 'extra', enabled: true, content: String(room.roomSheet.trim()), retentionTurns: 0 });
-    }
-
-    const threads = String(mem.foreshadowing || '')
-      .split('\n')
-      .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
-      .filter(Boolean)
-      .map((line, i) => ({
-        id: `th_dearest_${i + 1}`,
-        kind: 'foreshadow',
-        title: line.slice(0, 78),
-        detail: line.length > 78 ? line : '',
-        who: [],
-        due: '',
-        status: 'open',
-        origin: 'manual',
+      {
+        id: 'currentState',
+        title: '현재 상황',
+        group: 'fixed',
         enabled: true,
-        opened: { date: { kind: 'unknown', display: '날짜 미상' }, evidence: '', messageId: '', turn: 0 },
-        closed: null,
-        updatedTurn: Number(mem.lastSummarizedTurn) || 0,
-      }));
+        locked: Boolean(mem.userLockedFields?.currentSituation),
+        content: String(mem.currentSituation || ''),
+        retentionTurns: 0,
+      },
+      {
+        id: 'logSummary',
+        title: '사건 일지',
+        group: 'fixed',
+        enabled: true,
+        locked: Boolean(mem.userLockedFields?.eventLog),
+        content: String(mem.eventLog || ''),
+        retentionTurns: 0,
+      },
+    ];
 
-    const timeline = String(mem.timeline || '')
-      .split('\n')
-      .map((l) => l.replace(/^[•\-*]\s*/, '').trim())
-      .filter(Boolean)
-      .map((line, i) => {
-        const m = line.match(/^\[([^\]]+)\]\s*(.+)$/);
-        const when = m ? m[1].trim() : '기록';
-        const rest = m ? m[2].trim() : line;
-        const parts = rest.split(/\s+—\s+|\s+-\s+/);
-        return {
-          id: `tl_dearest_${i + 1}`,
-          when,
-          title: (parts[0] || rest).slice(0, 40),
-          line: parts.slice(1).join(' — ').slice(0, 120),
-          names: [],
-          origin: 'manual',
-          enabled: true,
-          updatedTurn: Number(mem.lastSummarizedTurn) || 0,
-        };
+    for (const cs of room?.characterSlots || []) {
+      if (!cs?.content?.trim()) continue;
+      slots.push({
+        id: String(cs.id || `char-${slots.length}`),
+        title: String(cs.title || '캐릭터'),
+        group: 'character',
+        keywords: Array.isArray(cs.keywords) ? cs.keywords : [],
+        alwaysOn: cs.alwaysOn !== false,
+        enabled: cs.enabled !== false,
+        content: cs.content.trim(),
+        retentionTurns: 0,
       });
+    }
+
+    for (const er of room?.extraRules || []) {
+      if (!er?.content?.trim()) continue;
+      slots.push({
+        id: String(er.id || `extra-${slots.length}`),
+        title: String(er.title || '진행 지침'),
+        group: 'extra',
+        enabled: er.enabled !== false,
+        content: er.content.trim(),
+        retentionTurns: Number(er.retentionTurns) || 0,
+      });
+    }
+
+    if (room?.roomSheet?.trim()) {
+      slots.push({
+        id: 'extra-sheet',
+        title: '방 전용 시트',
+        group: 'extra',
+        enabled: true,
+        content: String(room.roomSheet.trim()),
+        retentionTurns: 0,
+      });
+    }
+
+    const threads = (mem.threadsList || []).map((t, i) => ({
+      id: String(t.id || `th_dearest_${i + 1}`),
+      kind: t.kind || 'foreshadow',
+      title: String(t.title || '').slice(0, 120),
+      detail: String(t.detail || ''),
+      who: Array.isArray(t.who) ? t.who : [],
+      due: String(t.due || ''),
+      status: t.status === 'closed' ? 'closed' : 'open',
+      origin: t.userEdited ? 'manual' : 'auto',
+      enabled: t.enabled !== false,
+      pinned: Boolean(t.pinned),
+      opened: { date: { kind: 'unknown', display: t.openedDate || '날짜 미상' }, evidence: '', messageId: '', turn: 0 },
+      closed: t.status === 'closed' ? { type: t.closedType || '종결' } : null,
+      updatedTurn: Number(t.updatedTurn || mem.lastSummarizedTurn) || 0,
+    }));
+
+    const timeline = (mem.timelineList || []).map((c, i) => ({
+      id: String(c.id || `tl_dearest_${i + 1}`),
+      round: String(c.round || ''),
+      when: String(c.when || '기록'),
+      title: String(c.title || '').slice(0, 60),
+      line: String(c.line || '').slice(0, 180),
+      names: Array.isArray(c.names) ? c.names : [],
+      origin: c.userEdited ? 'manual' : 'auto',
+      enabled: c.enabled !== false,
+      pinned: Boolean(c.pinned),
+      updatedTurn: Number(c.updatedTurn || mem.lastSummarizedTurn) || 0,
+    }));
+
+    const relationships = (mem.relations || []).map((r, i) => ({
+      id: String(r.id || `rel_${i + 1}`),
+      speaker: String(r.from || ''),
+      target: String(r.to || persona?.name || '유저'),
+      current: String(r.relation || ''),
+      summary: String(r.relation || ''),
+      trajectory: String(r.trajectory || ''),
+      unresolved: String(r.unresolved || ''),
+      speech: String(r.speech || ''),
+      pinned: Boolean(r.pinned),
+      origin: r.userEdited ? 'manual' : 'auto',
+    }));
+
+    const speechRelations = (mem.speechRows || []).map((sp, i) => ({
+      id: String(sp.id || `sp_${i + 1}`),
+      speaker: String(sp.from || ''),
+      target: String(sp.to || persona?.name || '유저'),
+      address: String(sp.address || ''),
+      reg: String(sp.reg || ''),
+      note: String(sp.note || ''),
+      pinned: Boolean(sp.pinned),
+      origin: sp.userEdited ? 'manual' : 'auto',
+    }));
 
     const packId = `pack_${roomId}`;
     const characterLibraries = loreList.length
@@ -2020,6 +3694,9 @@ ${draftContent}
               .map((c, idx) => ({
                 id: String(c.id || `card_${idx + 1}`),
                 name: String(c.title || `카드 ${idx + 1}`),
+                type: c.type || 'lore',
+                anchor: Boolean(c.anchor),
+                prot: Boolean(c.prot),
                 keywords: Array.isArray(c.keywords) ? c.keywords : [],
                 content: String(c.body || '').trim(),
                 enabled: c.enabled !== false,
@@ -2028,62 +3705,126 @@ ${draftContent}
         ]
       : [];
 
+    const cognitionRooms =
+      mem.actors.length || mem.facts.length
+        ? [
+            {
+              id: apiChatId,
+              chatId: roomId,
+              actors: mem.actors,
+              facts: mem.facts,
+            },
+          ]
+        : [];
+
     return {
       _rpHelperBackup: true,
       backupSchema: 3,
-      version: '3.0.35',
+      version: '3.1.12',
       exportedAt: new Date().toISOString(),
       rooms: [
         {
           chatId: roomId,
+          apiChatId,
+          storyId: String(effStory?.id || room?.sourceStoryId || ''),
           title,
           summaryCards: mem.summaryCards || [],
           slots,
           threads,
           timeline,
+          relationships,
+          speechRelations,
+          unified: {
+            memoryCursor: mem.memoryCursorMessageId || '',
+            observeCursor: mem.observeCursorMessageId || '',
+            lastSummarizedTurn: Number(mem.lastSummarizedTurn) || 0,
+          },
+          autoMemory: {
+            lastProcessedMessageId: mem.memoryCursorMessageId || '',
+            committedTurns: mem.committedTurnIds || [],
+            lastSummarizedTurn: Number(mem.lastSummarizedTurn) || 0,
+          },
+          autoLogPinnedKeys: mem.autoLogPinnedKeys || [],
+          autoLogExcludedKeys: mem.autoLogExcludedKeys || [],
+          meMemo: room?.coachCharacterMemo || '',
+          talkHistory: room?.rpCoachMsgs || [],
           activeLorePackIds: characterLibraries.length ? [packId] : [],
         },
       ],
+      cognitionRooms,
       characterLibraries,
       runtime: [],
       autoHistory: [],
       _dearestSnapshot: {
-        roomId,
+        roomId: room?.id || roomId,
+        apiChatId,
+        storyId: effStory?.id || '',
         title,
         rpMemory: mem,
         roomSheet: room?.roomSheet || '',
+        roomMemo: room?.roomMemo || '',
+        userNote: room?.userNote || '',
+        characterSlots: room?.characterSlots || [],
+        extraRules: room?.extraRules || [],
         lorebook: loreList,
+        coachCharacterMemo: room?.coachCharacterMemo || '',
+        rpCoachMsgs: room?.rpCoachMsgs || [],
       },
     };
   }
 
+  function buildLorePackJson({ room, story, cards }) {
+    const list = Array.isArray(cards) ? cards : room?.lorebook || [];
+    const title = String(room?.title || story?.title || '디어리스트').trim();
+    return {
+      format: 'rph-lore-pack',
+      version: '3.1.12',
+      exportedAt: new Date().toISOString(),
+      name: `${title} 자료 팩`,
+      entries: list
+        .filter((c) => c && String(c.body || '').trim())
+        .map((c, idx) => ({
+          id: String(c.id || `lore_${idx + 1}`),
+          name: String(c.title || `자료 ${idx + 1}`),
+          type: c.type || 'lore',
+          anchor: Boolean(c.anchor),
+          prot: Boolean(c.prot),
+          keywords: Array.isArray(c.keywords) ? c.keywords : [],
+          content: String(c.body || '').trim(),
+          enabled: c.enabled !== false,
+        })),
+    };
+  }
+
   function buildRpHelperReadableTxt({ room, story, persona }) {
-    const mem = room?.rpMemory || createEmptyMemory();
-    const title = room?.title || story?.title || '디어리스트 채팅방';
+    const mem = ensureRichMemory(room?.rpMemory);
+    const title = room?.title || story?.title || room?.storySnapshot?.title || '디어리스트 채팅방';
     const blocks = [
       `# RP 도우미 장기 기억 / 자료집 (${title})`,
-      `내보낸 시각: ${new Date().toLocaleString('ko-KR')}`,
+      `내보낸 시각: ${new Date().toLocaleString('ko-KR')} / 마지막 정리: ${mem.lastSummarizedTurn || 0}턴`,
       '',
-      `## 0. 요약 메모리 카드 (${(mem.summaryCards || []).length}장)\n${
+      `## 0. 장기기억 카드 (${(mem.summaryCards || []).length}장)\n${
         (mem.summaryCards || []).length
-          ? mem.summaryCards.map((c) => `- [${c.title || '기억'}] ${c.summary || ''}`).join('\n')
+          ? mem.summaryCards.map((c) => `- ${c.pinned ? '[고정] ' : ''}[${c.title || '기억'}] ${c.summary || ''}`).join('\n')
           : '(비어 있음)'
       }`,
       '',
       `## 1. 현재 상황\n${mem.currentSituation || '(비어 있음)'}`,
       '',
-      `## 2. 주요 사건 일지\n${mem.eventLog || '(비어 있음)'}`,
+      `## 2. 사건 일지\n${mem.eventLog || '(비어 있음)'}`,
       '',
-      `## 3. 복선 / 약속 / 미해결\n${mem.foreshadowing || '(비어 있음)'}`,
+      `## 3. 복선 / 약속\n${formatThreadsToText(mem.threadsList, { includeClosed: true }) || mem.foreshadowing || '(비어 있음)'}`,
       '',
-      `## 4. 연표\n${mem.timeline || '(비어 있음)'}`,
+      `## 4. 연표\n${formatTimelineToText(mem.timelineList) || mem.timeline || '(비어 있음)'}`,
       '',
-      `## 5. 인물 관계 / 아는 사실 분리\n${
+      `## 5. 인물 관계 / 감정선 / 아는 사실\n${
         (mem.relations || []).length
           ? mem.relations
               .map(
                 (r) =>
                   `- ${r.from || '?'} → ${r.to || persona?.name || '유저'}: ${r.relation || ''}${
+                    r.trajectory ? ` / 전환: ${r.trajectory}` : ''
+                  }${r.unresolved ? ` / 쟁점: ${r.unresolved}` : ''}${
                     r.speech ? ` (호칭/말투: ${r.speech})` : ''
                   }\n  - 아는 사실: ${r.knows || '-'}\n  - 모르는 비밀/오해: ${r.secrets || '-'}`
               )
@@ -2094,9 +3835,12 @@ ${draftContent}
     if ((room?.lorebook || []).length) {
       blocks.push(
         '',
-        `## 6. 방 자료집 (로어북 카드 ${room.lorebook.length}장)\n` +
+        `## 6. 방 자료집 (카드 ${room.lorebook.length}장)\n` +
           room.lorebook
-            .map((c) => `### ${c.title} [키워드: ${(c.keywords || []).join(', ')}]\n${c.body}`)
+            .map(
+              (c) =>
+                `### ${c.title} [${c.anchor ? '항상 참고' : `키워드: ${(c.keywords || []).join(', ')}`}]\n${c.body}`
+            )
             .join('\n\n')
       );
     }
@@ -2108,30 +3852,50 @@ ${draftContent}
     DEFAULT_MEMORY_BUDGET_CHARS,
     DEFAULT_COLAB_NOTEBOOK_URL,
     DEFAULT_USERSCRIPT_PATH,
+    WEB_AI_URLS,
     DEFAULT_OOC_CHIPS,
     REWRITE_HINT_CHIPS,
     REWRITE_LEVELS,
+    THREAD_KIND_LABEL,
+    LORE_TYPE_LABEL,
     RP_COACH_QUICK_PROMPTS,
     stripLeakedInternalPrompt,
+    extractEmbeddedRpHelperCarrier,
     buildRepeatedPhraseGuard,
     compressMemoryObjectToEnglish,
     createEmptyMemory,
+    ensureRichMemory,
+    ensureRoomRpFields,
+    parseThreadsTextToList,
+    formatThreadsToText,
+    parseTimelineTextToList,
+    formatTimelineToText,
     reconcileMemoryAfterTurnMutation,
     normalizeRpFlags,
     extractRecentAnchor,
+    buildUnsummarizedRecentBridge,
     buildMemoryPromptBlock,
     getMemoryInjectionStats,
+    searchRoomRpRecords,
     isWebBridgeAvailable,
     listAuxChannelOptions,
     pickAutoCheapModelSpec,
     buildSummaryPromptForRoom,
     parseSummaryReplyToMemory,
     organizeRoomMemory,
+    rebuildRoomMemoryFromScratch,
+    buildManualFullRebuildKit,
+    buildManualRewriteKit,
     rewriteTurnReply,
     parseCoachBlocks,
+    buildCoachScenePacket,
+    buildManualCoachWebPackage,
+    summarizeMyCharacterVoice,
     askRpCoach,
     parseRpHelperFile,
+    mergeRpHelperRoomDataIntoRoom,
     buildRpHelperBackupJson,
+    buildLorePackJson,
     buildRpHelperReadableTxt,
   };
 })(window);

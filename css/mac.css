@@ -414,8 +414,8 @@ button, a, select, summary, [role="button"] {
   box-shadow: none;
   transition: border-color 0.1s, box-shadow 0.1s;
 }
-[data-theme="dark"] .inp {
-  background: #19142b;
+html[data-color-mode="dark"] .inp {
+  background: var(--panel);
 }
 .inp::placeholder {
   color: var(--label-3);
@@ -498,9 +498,9 @@ textarea.inp {
 .tag.amber { background: #fff3d1; color: #785516; border-color: #e6cf95; }
 
 .dot { width: 8px; height: 8px; border: 1px solid var(--win-frame); display: inline-block; flex: none; }
-.dot.ok { background: #74e3ad; }
-.dot.no { background: #ff8fb1; }
-.dot.warn { background: #ffd678; }
+.dot.ok { background: var(--ds-success, #429e74); }
+.dot.no { background: var(--ds-error, #cc587c); }
+.dot.warn { background: var(--ds-warning, #c48835); }
 .dot.idle { background: var(--border-subtle); }
 
 .spacer { flex: 1; }
