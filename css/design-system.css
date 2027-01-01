@@ -724,6 +724,32 @@ html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after
   background: var(--panel) !important;
   padding: 16px 18px !important;
 }
+.field-head,
+.char-counter {
+  font-family: var(--ds-font-ui) !important;
+  line-height: 1.45 !important;
+}
+
+/* 앱 전역 스크롤바: 구형 11px 사각 보라색 막대와 흰색 코너 박스를 제거하고 매끄러운 6px 알약형으로 통일 */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+  border: 0;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(140, 134, 160, 0.34);
+  border: 0;
+  border-radius: 9999px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(155, 148, 180, 0.56);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
 .modal-footer {
   padding: 10px 16px 12px !important;
   background: var(--toolbar) !important;

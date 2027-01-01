@@ -6193,94 +6193,111 @@
         `<div class="rph-quick-pop" id="crsQuickPop">
           ${
             latestErr
-              ? `<div class="rph-quick-ctrl" style="background:rgba(204,88,124,0.12);color:var(--down)">
+              ? `<div class="sq-alert">
                   <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">최근 알림: ${esc(latestErr)}</span>
-                  <button type="button" class="btn sm" id="qBtnOpenErrTab" style="padding:2px 7px;font-size:11px">자세히</button>
+                  <button type="button" class="sw-cap-p" id="qBtnOpenErrTab">자세히</button>
                 </div>`
               : ''
           }
-          <div class="rph-quick-head">
-            <div style="min-width:0">
-              <strong style="font-size:13px;display:block">전달 중인 기억</strong>
-              <span class="sub small">${
+          <div class="sq-head">
+            <div class="sq-head-t">
+              <b>전달 중인 기억</b>
+              <small>${
                 stats.masterOn
-                  ? `${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${subOn ? ' · 서브 켜짐' : ''}`
+                  ? `확인됨 ${itemRows.filter((r) => r[3]).length}개 · ${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${
+                      subOn ? ' · 서브 켜짐' : ''
+                    }`
                   : `전달 꺼짐 · 상한 ${mCap.toLocaleString()}자`
-              }</span>
+              }</small>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex:none">
+            <div class="sq-head-r">
               <input type="checkbox" class="switch" id="qSwMasterArm" ${stats.masterOn ? 'checked' : ''} aria-label="기억 전달 켜고 끄기">
-              <button type="button" class="tbtn icon" id="qBtnCloseQuick" aria-label="닫기" style="width:24px;height:24px">✕</button>
+              <button type="button" class="sq-close-btn" id="qBtnCloseQuick" aria-label="닫기">✕</button>
             </div>
           </div>
 
-          <div class="rph-quick-ctrl">
-            <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:12px;font-weight:600">
+          <div class="sq-ctrl">
+            <label class="sq-subchk">
               <input type="checkbox" id="qChkSubCarrier" ${subOn ? 'checked' : ''}>
               <span>서브에도 넣기</span>
             </label>
-            <div style="display:inline-flex;align-items:center;gap:3px">
-              <span class="sub small" style="margin-right:2px">상한</span>
+            <span class="sq-capgrp" title="메인 분량 상한">
+              <small>상한</small>
               ${[10000, 20000, 30000, 50000]
                 .map(
                   (n) =>
-                    `<button type="button" class="rph-cap-chip ${mCap === n ? 'is-on' : ''}" data-q-cap="${n}" style="padding:2px 6px;font-size:11px">${n / 10000}만</button>`
+                    `<button type="button" class="sw-cap-p ${mCap === n ? 'is-on' : ''}" data-q-cap="${n}">${n / 10000}만</button>`
                 )
                 .join('')}
-            </div>
+            </span>
           </div>
 
-          <div class="rph-quick-ctrl" style="flex-direction:column;align-items:stretch;gap:6px">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-              <span style="font-size:11.5px;font-weight:650">다시 쓰기 단계</span>
-              <div class="rph-quick-lvseg" role="radiogroup" aria-label="다시 쓰기 단계">
-                ${lvList
-                  .map(
-                    ([lv, lbl]) =>
-                      `<button type="button" class="${qRwLevel === lv ? 'is-on' : ''}" data-q-rwlv="${lv}">${esc(lbl)}</button>`
-                  )
-                  .join('')}
-              </div>
-            </div>
-            <div style="display:flex;gap:5px">
-              <input type="text" class="inp" id="qInpRwHint" value="${esc(qRwHint)}" placeholder="방향 지시 (선택 · Enter 실행)" style="height:28px;font-size:12px;padding:0 8px;flex:1">
-              <button type="button" class="btn sm primary" id="qBtnRunRewrite" style="height:28px;padding:0 10px;white-space:nowrap">${
-                state.busyAbort ? '작성 중…' : '다시 쓰기'
-              }</button>
-            </div>
+          <div class="sq-ctrl">
+            <span class="sq-subchk" style="cursor:default">
+              <span>단계</span>
+              <button type="button" class="sq-lv-more" id="qBtnOpenBridgeDetail" title="1~5단계 상세 및 답변 보정">상세…</button>
+            </span>
+            <span class="sq-lv-seg" role="radiogroup" aria-label="다시 쓰기 단계">
+              ${lvList
+                .map(
+                  ([lv, lbl]) =>
+                    `<button type="button" role="radio" aria-checked="${qRwLevel === lv}" class="${qRwLevel === lv ? 'is-on' : ''}" data-q-rwlv="${lv}">${esc(lbl)}</button>`
+                )
+                .join('')}
+            </span>
           </div>
 
-          <div class="rph-quick-list">
+          <div class="sq-ctrl">
+            <div class="sq-hint-wrap">
+              <input type="text" class="sq-hint-in" id="qInpRwHint" value="${esc(qRwHint)}" placeholder="방향 지시 (선택 · Enter 실행)" aria-label="재생성 방향 지시">
+              ${qRwHint.trim() ? `<button type="button" class="sq-hint-clr" id="qBtnClearRwHint" title="지시 비우기" aria-label="지시 비우기">×</button>` : ''}
+            </div>
+            <button type="button" class="sq-redo-btn" id="qBtnRunRewrite" ${state.busyAbort ? 'disabled' : ''}>${
+              state.busyAbort ? '작성 중…' : '다시 쓰기'
+            }</button>
+          </div>
+
+          <div class="sq-list">
             ${
               !stats.masterOn
-                ? `<div class="sub small" style="padding:10px 8px;text-align:center">기억 전달이 꺼져 있습니다. 저장된 기억은 그대로 보존됩니다.</div>`
-                : itemRows
+                ? `<div class="sub small" style="padding:18px 8px;text-align:center">전달 중인 기억 항목이 없습니다. 저장된 기억은 그대로 보존됩니다.</div>`
+                : `<div class="sq-gt">저장된 전달 항목 ${itemRows.filter((r) => r[3]).length}</div>` +
+                  itemRows
                     .map(
                       ([fk, lbl, chCnt, isOn]) => `
-                  <label class="rph-quick-item ${isOn ? '' : 'is-off'}">
-                    <span style="display:inline-flex;align-items:center;gap:6px;min-width:0">
+                  <label class="sq-row ${isOn ? '' : 'is-off'}">
+                    <span class="sq-row-l">
                       <input type="checkbox" data-q-flag="${fk}" ${isOn ? 'checked' : ''}>
-                      <span style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(lbl)}</span>
+                      <span>${esc(lbl)}</span>
                     </span>
-                    <span class="sub small" style="flex:none">${isOn ? `${chCnt.toLocaleString()}자` : '제외됨'}</span>
+                    <span class="sq-row-r">${isOn ? `${chCnt.toLocaleString()}자` : '제외됨'}</span>
                   </label>`
                     )
                     .join('')
             }
           </div>
 
-          <div class="rph-quick-foot">
-            <span class="sub small">길게 누르면 전체 창</span>
-            <button type="button" class="btn sm" id="qBtnOpenFullRph">전체 열기</button>
+          <div class="sq-foot">
+            <span class="sq-foot-hint">길게 누르면 전체 창</span>
+            <button type="button" class="sq-full-btn" id="qBtnOpenFullRph">전체 열기</button>
           </div>
         </div>`,
-        { widthHint: 364 }
+        { extraClass: 'rph-quick-sheet', widthHint: 364 }
       );
 
       $('qBtnCloseQuick')?.addEventListener('click', () => closePopover());
       $('qBtnOpenFullRph')?.addEventListener('click', () => {
         closePopover();
         openRpHelperModal('check');
+      });
+      $('qBtnOpenBridgeDetail')?.addEventListener('click', () => {
+        closePopover();
+        openRpHelperModal('bridge');
+      });
+      $('qBtnClearRwHint')?.addEventListener('click', () => {
+        qRwHint = '';
+        state.prefs._rphQuickRwHint = '';
+        renderQuickPop();
       });
       $('qBtnOpenErrTab')?.addEventListener('click', () => {
         closePopover();
@@ -12745,18 +12762,28 @@
     const pop = $('popoverRoot');
     if (!anchorEl || !pop) return;
     pop.className = `popover-panel${compact ? ' compact' : ''}${extraClass ? ` ${extraClass}` : ''}`;
+    pop.style.width = '';
+    pop.style.left = '';
+    pop.style.right = '';
+    pop.style.top = '';
+    pop.style.bottom = '';
     pop.style.maxHeight = '';
     pop.style.overflowY = '';
+    pop.style.overflowX = 'hidden';
     pop.innerHTML = html;
     pop.hidden = false;
 
     const vw = window.innerWidth;
     const vh = window.visualViewport?.height || window.innerHeight;
     const r = anchorEl.getBoundingClientRect();
+    const isCustomSheetPop = extraClass.includes('cr-model-pop') || extraClass.includes('rph-quick-sheet');
+    const mobileSheetCutoff = extraClass.includes('cr-model-pop') ? 860 : 768;
     const baseW = widthHint || (compact ? 188 : 320);
     const pw = Math.min(baseW, vw - 20);
-    if (!extraClass.includes('cr-model-pop') || vw > 860) {
-      pop.style.width = compact ? `${Math.max(164, pw)}px` : '';
+    if (!isCustomSheetPop || vw > mobileSheetCutoff) {
+      if (compact || widthHint > 0) {
+        pop.style.width = `${Math.max(164, pw)}px`;
+      }
       const actualW = Math.min(pop.offsetWidth || pw, vw - 20);
       const preferRightAlign = compact ? r.right > actualW + 12 : r.left + r.width / 2 > vw * 0.52;
       const rawLeft = preferRightAlign ? r.right - actualW : r.left;
@@ -12771,16 +12798,16 @@
         pop.style.top = `${topPx}px`;
         pop.style.bottom = 'auto';
         if (actualH > vh - topPx - 10) {
-          pop.style.maxHeight = `${Math.max(140, vh - topPx - 10)}px`;
-          pop.style.overflowY = 'auto';
+          pop.style.maxHeight = `${Math.max(160, vh - topPx - 10)}px`;
+          pop.style.overflowY = isCustomSheetPop ? 'hidden' : 'auto';
         }
       } else {
-        const botPx = Math.max(10, vh - r.top + 6);
+        const botPx = Math.max(10, vh - r.top + 8);
         pop.style.bottom = `${botPx}px`;
         pop.style.top = 'auto';
-        if (actualH > r.top - 16) {
-          pop.style.maxHeight = `${Math.max(140, r.top - 16)}px`;
-          pop.style.overflowY = 'auto';
+        if (actualH > r.top - 18) {
+          pop.style.maxHeight = `${Math.max(180, r.top - 18)}px`;
+          pop.style.overflowY = isCustomSheetPop ? 'hidden' : 'auto';
         }
       }
     }
@@ -12791,8 +12818,13 @@
     pop.hidden = true;
     pop.className = 'popover-panel';
     pop.style.width = '';
+    pop.style.left = '';
+    pop.style.right = '';
+    pop.style.top = '';
+    pop.style.bottom = '';
     pop.style.maxHeight = '';
     pop.style.overflowY = '';
+    pop.style.overflowX = '';
   }
 
   function findMatchingStoryId(candidateTitle) {
