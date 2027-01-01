@@ -5581,16 +5581,20 @@ ${draftContent}
   }
 
   function parseRpHelperFile(rawText, fileName = '') {
-    const cleaned = String(rawText || '').replace(/^\uFEFF/, '').trim();
-    const jsonCandidate =
-      cleaned.startsWith('{') || cleaned.startsWith('[')
-        ? cleaned
-        : cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] || cleaned;
     let data;
-    try {
-      data = JSON.parse(jsonCandidate);
-    } catch (e) {
-      throw new Error('올바른 RP 도우미 JSON 파일이 아닙니다: ' + e.message);
+    if (rawText && typeof rawText === 'object') {
+      data = rawText;
+    } else {
+      const cleaned = String(rawText || '').replace(/^\uFEFF/, '').trim();
+      const jsonCandidate =
+        cleaned.startsWith('{') || cleaned.startsWith('[')
+          ? cleaned
+          : cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1] || cleaned;
+      try {
+        data = JSON.parse(jsonCandidate);
+      } catch (e) {
+        throw new Error('올바른 RP 도우미 JSON 파일이 아닙니다: ' + e.message);
+      }
     }
     if (Array.isArray(data) && data.length === 1 && typeof data[0] === 'object') data = data[0];
     if (!data || typeof data !== 'object') throw new Error('RP 도우미 파일 구조를 읽을 수 없습니다.');

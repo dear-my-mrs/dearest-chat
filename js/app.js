@@ -12922,6 +12922,8 @@
     );
   }
 
+  const CRACK_FULL_CONSOLE_EXTRACTOR = `(async()=>{const m=location.pathname.match(/\\/(?:stories\\/([^/]+)\\/)?(?:episodes|chats|chat|c)\\/([0-9a-f]{24})/i);if(!m){alert('크랙 채팅방 화면 안에서 실행해 주세요!');return;}const[,sidFromUrl,chatId]=m;const tok=(document.cookie.match(/(?:^|;\\s*)access_token=([^;]+)/)||[])[1]?decodeURIComponent(document.cookie.match(/(?:^|;\\s*)access_token=([^;]+)/)[1]):'';const hdr={accept:'application/json, text/plain, */*',authorization:'Bearer '+tok,platform:'web','wrtn-locale':'ko-KR'};const ask=async u=>{const r=await fetch(u,{headers:hdr,credentials:'include'});if(!r.ok)throw new Error('HTTP '+r.status);const j=await r.json();return j&&typeof j==='object'&&'data'in j?j.data:j;};const bar=document.createElement('div');bar.style.cssText='position:fixed;top:16px;right:16px;z-index:9999999;background:#1f1f24;color:#fff;padding:12px 16px;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.45);font:600 13px/1.45 Pretendard,sans-serif;border:1px solid rgba(255,255,255,.16)';bar.textContent='크랙 대화방 설정 읽는 중…';document.body.appendChild(bar);try{const GEN='https://crack-api.wrtn.ai/crack-gen',CNT='https://contents-api.wrtn.ai/character-chat',LIMS=[500,200,100,50];const rd=await ask(GEN+'/v3/chats/'+chatId).catch(()=>({}));const stObj=rd?.story||rd?.character||{};const storyId=sidFromUrl||stObj._id||stObj.id||rd?.storyId||'';let pub=storyId?await ask('https://crack-api.wrtn.ai/crack-api/stories/'+storyId).catch(()=>null):null;if(pub?.story)pub=pub.story;const msgs=[],seen=new Set(),curs=new Set();let cur='',si=0,useGen=false;for(;;){const base=useGen?GEN:CNT;let d;try{d=await ask(base+'/v3/chats/'+chatId+'/messages?limit='+LIMS[si]+(cur?'&cursor='+encodeURIComponent(cur):''));}catch(e){if(!useGen){useGen=true;continue;}if(si<LIMS.length-1){si++;continue;}throw e;}const arr=Array.isArray(d?.messages)?d.messages:[];let add=0;for(const x of arr){const id=String(x?._id||x?.id||'');if(id&&!seen.has(id)){seen.add(id);msgs.push(x);add++;}}const uTurns=msgs.filter(x=>String(x?.role||'').toLowerCase()==='user').length;bar.textContent='전체 대화 불러오는 중… '+msgs.length.toLocaleString()+'개 메시지 (약 '+uTurns.toLocaleString()+'턴)';const nx=d?.nextCursor!=null?String(d.nextCursor):'';if(!nx||d?.hasNext===false||!arr.length||!add||curs.has(nx))break;curs.add(nx);cur=nx;await new Promise(r=>setTimeout(r,30));}bar.textContent='요약 메모리 및 RP 도우미 기억 묶는 중…';const mems=[],mSeen=new Set(),mCurSet=new Set();let mc='';for(let p=0;p<600;p++){try{const d=await ask(GEN+'/v3/chats/'+chatId+'/summaries?limit=20&type=longTerm&orderBy=oldest&filter=all'+(mc?'&cursor='+encodeURIComponent(mc):''));const it=Array.isArray(d?.summaries)?d.summaries:[];for(const s of it)if(s?._id&&!mSeen.has(s._id)){mSeen.add(s._id);mems.push({_id:s._id,title:String(s.title||'').trim(),summary:String(s.summary||'').trim()});}const nx=d?.nextCursor?String(d.nextCursor):'';if(!nx||!it.length||mCurSet.has(nx))break;mCurSet.add(nx);mc=nx;}catch(_){break;}}let rph=null;try{const db=await new Promise(res=>{const t=setTimeout(()=>res(null),2200);const q=indexedDB.open('CrackRpHelperDB_v1');q.onsuccess=()=>{clearTimeout(t);res(q.result);};q.onerror=q.onblocked=()=>{clearTimeout(t);res(null);};});if(db){const get=(st,k)=>new Promise(res=>{if(!db.objectStoreNames.contains(st))return res(null);const rq=db.transaction(st,'readonly').objectStore(st).get(k);rq.onsuccess=()=>res(rq.result||null);rq.onerror=()=>res(null);});const getAll=st=>new Promise(res=>{if(!db.objectStoreNames.contains(st))return res([]);const rq=db.transaction(st,'readonly').objectStore(st).getAll();rq.onsuccess=()=>res(rq.result||[]);rq.onerror=()=>res([]);});const rm=await get('rooms',chatId),cg=await get('cognitionRooms',chatId);if(rm||cg){const sr=rm?{...rm}:{chatId,apiChatId:chatId};delete sr.logSemanticIndex;delete sr.aiSourceManifests;if(sr.unified){sr.unified={...sr.unified};delete sr.unified.memoryManifest;delete sr.unified.observeManifest;}const libs=await getAll('characterLibraries');const sc=new Set([storyId,sr.characterScopeId,sr.autoCharacterLibraryId,...(sr.characterScopeIds||[]),...(sr.activeLorePackIds||[])].filter(Boolean).map(String));rph={_rpHelperBackup:true,backupSchema:3,version:'3.1.12',exportedAt:new Date().toISOString(),rooms:[sr],cognitionRooms:cg?[cg]:[],characterLibraries:libs.filter(l=>sc.has(String(l?.scopeId||l?.id||'')))};}db.close();}}catch(_){}const sRef=pub||stObj||{};const title=String(sRef.name||rd?.title||'크랙 대화').trim();const pRaw=rd?.persona||{};const pkg={kind:'dearest-crack-migration',exportedAt:new Date().toISOString(),room:{chatId,storyId,title,chatTitle:rd?.title||'',coverImage:sRef.profileImage?.origin||sRef.profileImage?.w600||'',userNote:String(typeof rd?.userNote==='string'?rd.userNote:pRaw.userNote||'').trim(),persona:{name:String(pRaw.name||rd?.userName||'유저').trim(),gender:String(pRaw.gender||'').trim(),profile:String(pRaw.information||pRaw.description||pRaw.profile||'').trim()},memories:mems,rpHelperBackup:rph,storySnapshot:{title,summary:String(sRef.simpleDescription||sRef.summary||'').trim(),description:String(sRef.description||'').trim(),coverUrl:sRef.profileImage?.origin||sRef.profileImage?.w600||''},messages:msgs}};const byT=new Map();for(const x of msgs)if(x?.turnId&&!byT.has(x.turnId))byT.set(x.turnId,x);let c=msgs[0],actU=0;const sn=new Set();while(c&&c.turnId&&!sn.has(c.turnId)){sn.add(c.turnId);if(String(c.role||'').toLowerCase()==='user')actU++;c=c.parentTurnId?byT.get(c.parentTurnId):null;}const turnCnt=actU||msgs.filter(x=>String(x?.role||'').toLowerCase()==='user').length;const blob=new Blob([JSON.stringify(pkg)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=title.replace(/[\\\\/:*?"<>|]/g,'_')+'_전체'+turnCnt+'턴_디어리스트이주.json';a.click();bar.style.background='#18683b';bar.textContent='저장 완료! 전체 '+turnCnt.toLocaleString()+'턴'+(rph?' + RP 도우미 기억 포함':'')+' (.json)';setTimeout(()=>bar.remove(),7000);}catch(err){bar.style.background='#8b1e2b';bar.textContent='추출 오류: '+(err.message||err);setTimeout(()=>bar.remove(),9000);}})();`;
+
   function openCrackLogImportModal(preloadedCandidates = null) {
     let candidates = Array.isArray(preloadedCandidates) ? preloadedCandidates : [];
     let unmatchedRphRooms = [];
@@ -12947,6 +12949,17 @@
               <div>
                 <button type="button" class="btn primary" id="btnPickLogFiles">파일 고르기</button>
                 <input type="file" id="inpPickLogFiles" multiple accept=".json,.txt,.md,.html,.htm,.epub,.zip" hidden>
+              </div>
+            </div>
+
+            <div class="sub-card" style="padding:10px 12px;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+              <div style="flex:1;min-width:220px">
+                <div style="font-weight:700;font-size:12.8px">2,000턴 이상 초장편 크랙방이 ~1,980턴에서 잘릴 때 (1턴~끝턴 + RP도우미 한 번에 추출)</div>
+                <div class="sub small">크랙 채팅방에서 <code>F12 → Console</code>에 복사한 코드를 붙여넣고 Enter를 누르면 2,369턴+ 전체 대화·스와이프·유저노트·RP 도우미 기억까지 파일 하나로 바로 내려받습니다.</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn sm primary" id="btnCopyCrackFullExtractor">초장편 추출 코드 복사</button>
+                <a class="btn sm" href="./userscript/dearest-web-bridge.user.js?v=5.3.5" target="_blank" rel="noopener">PC 브릿지 v1.3 설치</a>
               </div>
             </div>
 
@@ -13099,6 +13112,14 @@
       };
 
       $('btnPickLogFiles').onclick = () => $('inpPickLogFiles').click();
+      $('btnCopyCrackFullExtractor')?.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(CRACK_FULL_CONSOLE_EXTRACTOR);
+          toast('추출 코드를 복사했어요! 크랙 채팅방에서 F12 → Console에 붙여넣고 Enter를 누르세요.', 'ok', 4200);
+        } catch (_) {
+          window.prompt('아래 코드를 복사해 크랙 채팅방 F12 → Console에 붙여넣고 Enter를 누르세요:', CRACK_FULL_CONSOLE_EXTRACTOR);
+        }
+      });
       $('inpPickLogFiles').onchange = (e) => handlePicked(e.target.files);
       const ldz = $('logDropZone');
       ldz.addEventListener('dragover', (e) => { e.preventDefault(); ldz.classList.add('dragover'); });

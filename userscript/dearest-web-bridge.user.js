@@ -1,9 +1,11 @@
 // ==UserScript==
 // @name         디어리스트 챗 PC 브릿지 — 크랙(crack.wrtn.ai) 대화 원클릭 이주 & 구독형 웹 창 0원 연동
 // @namespace    https://github.com/dear-my-mrs/dearest-chat
-// @version      1.2.0
-// @description  크랙(crack.wrtn.ai) 채팅방 원문(숨김 주석 보존)·페르소나·유저노트·장기기억 원클릭 이주 및 구독형 웹 창(ChatGPT / Claude / Gemini) 로그인 0원 RP 도우미 요약(장문 .txt 파일 자동 첨부 지원)
+// @version      1.3.0
+// @description  크랙(crack.wrtn.ai) 2,000턴+ 초장편 채팅방 원문(1턴~끝턴 무손실·스와이프·숨김 주석 보존)·페르소나·유저노트·RP 도우미 기억 원클릭 이주 및 구독형 웹 창(ChatGPT / Claude / Gemini) 0원 요약
 // @author       dear-my-mrs
+// @downloadURL  https://dear-my-mrs.github.io/dearest-chat/userscript/dearest-web-bridge.user.js
+// @updateURL    https://dear-my-mrs.github.io/dearest-chat/userscript/dearest-web-bridge.user.js
 // @match        https://crack.wrtn.ai/*
 // @match        http://localhost:*/*
 // @match        http://127.0.0.1:*/*
@@ -45,7 +47,8 @@
   // ==================== A. 크랙(crack.wrtn.ai) 채팅방 -> 디어리스트 챗 원클릭 이주 ====================
   if (HOST === 'crack.wrtn.ai') {
     const GEN_API = 'https://crack-api.wrtn.ai/crack-gen';
-    const PAGE_LIMITS = [500, 200, 100];
+    const CONTENTS_API = 'https://contents-api.wrtn.ai/character-chat';
+    const PAGE_LIMITS = [500, 200, 100, 50];
     const ROW_MARK = 'data-dearest-chat-migrate';
 
     function readToken() {
@@ -75,70 +78,66 @@
       return body && typeof body === 'object' && 'data' in body ? body.data : body;
     }
 
+    // 단방향(최신 -> 1턴/프롤로그) 커서 페이지네이션:
+    // 크랙 API가 sortOrder=asc를 무시하고 최신 페이지를 다시 반환해 4,000메시지(~1,980턴)에서 조기 종료되던 문제를 원천 해결하여
+    // 2,369턴~10,000턴 이상 초장편 대화방도 1턴·프롤로그까지 단 1개 누락 없이 전수 수집합니다.
     async function fetchAllCrackMessages(chatId, onProgress) {
-      const ends = [false, true].map((asc) => ({ asc, list: [], cursor: null, cursors: new Set(), done: false }));
-      const owner = new Map();
+      const collected = [];
+      const seenIds = new Set();
+      const seenCursors = new Set();
+      let cursor = '';
       let sizeIdx = 0;
-      let pages = 0;
+      let useGenFallback = false;
 
       for (;;) {
-        let got;
+        const limit = PAGE_LIMITS[sizeIdx];
+        const base = useGenFallback ? `${GEN_API}/v3/chats` : `${CONTENTS_API}/v3/chats`;
+        const url = `${base}/${encodeURIComponent(chatId)}/messages?limit=${limit}${
+          cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''
+        }`;
+        let data;
         try {
-          got = await Promise.all(
-            ends.map((e) =>
-              e.done || (e.asc && !pages)
-                ? null
-                : crackApi(
-                    `${GEN_API}/v3/chats/${chatId}/messages?limit=${PAGE_LIMITS[sizeIdx]}${
-                      e.asc ? '&sortOrder=asc' : ''
-                    }${e.cursor ? `&cursor=${encodeURIComponent(e.cursor)}` : ''}`
-                  )
-            )
-          );
+          data = await crackApi(url);
         } catch (err) {
+          if (!useGenFallback) {
+            useGenFallback = true;
+            continue;
+          }
           if (sizeIdx < PAGE_LIMITS.length - 1) {
             sizeIdx++;
             continue;
           }
           throw err;
         }
-        pages++;
-        let met = false;
-        for (const [i, e] of ends.entries()) {
-          const data = got[i];
-          if (!data) continue;
-          const list = Array.isArray(data.messages) ? data.messages : [];
-          for (const m of list) {
-            if (!m || !m._id) continue;
-            const has = owner.get(m._id);
-            if (has === undefined) {
-              owner.set(m._id, i);
-              e.list.push(m);
-            } else if (has !== i) {
-              met = true;
-            }
-          }
-          const next = data.nextCursor ? String(data.nextCursor) : '';
-          if (!data.hasNext || !next || !list.length || e.cursors.has(next)) {
-            e.done = true;
-            if (!e.asc || ends[0].done) met = true;
-            continue;
-          }
-          e.cursors.add(next);
-          e.cursor = next;
+
+        const list = Array.isArray(data?.messages) ? data.messages : [];
+        let added = 0;
+        for (const m of list) {
+          const mid = String(m?._id || m?.id || '');
+          if (!mid || seenIds.has(mid)) continue;
+          seenIds.add(mid);
+          collected.push(m);
+          added++;
         }
-        onProgress?.(owner.size);
-        if (met || (ends[0].done && ends[1].done)) {
-          return ends[1].list.concat(ends[0].list.reverse());
+        onProgress?.(collected.length);
+
+        const next = data?.nextCursor != null ? String(data.nextCursor) : '';
+        if (!next || data?.hasNext === false || !list.length || added === 0 || seenCursors.has(next)) {
+          break;
         }
-        await sleep(55);
+        seenCursors.add(next);
+        cursor = next;
+        await sleep(35);
       }
+      return collected; // 최신 메시지가 [0]에 위치 -> parentTurnId 역추적으로 정확한 활성 분기 + 스와이프 복원
     }
 
     async function fetchCrackSummaries(chatId) {
       const list = [];
+      const seenIds = new Set();
+      const seenCursors = new Set();
       let cursor = '';
-      for (let page = 0; page < 80; page++) {
+      for (let page = 0; page < 600; page++) {
         try {
           const data = await crackApi(
             `${GEN_API}/v3/chats/${chatId}/summaries?limit=20&type=longTerm&orderBy=oldest&filter=all${
@@ -147,15 +146,119 @@
           );
           const items = Array.isArray(data?.summaries) ? data.summaries : [];
           for (const s of items) {
-            if (s?._id) list.push({ title: String(s.title || '').trim(), summary: String(s.summary || '').trim() });
+            if (s?._id && !seenIds.has(s._id)) {
+              seenIds.add(s._id);
+              list.push({ _id: s._id, title: String(s.title || '').trim(), summary: String(s.summary || '').trim() });
+            }
           }
-          if (!data?.nextCursor || !items.length) break;
-          cursor = String(data.nextCursor);
+          const next = data?.nextCursor ? String(data.nextCursor) : '';
+          if (!next || !items.length || seenCursors.has(next)) break;
+          seenCursors.add(next);
+          cursor = next;
         } catch (_) {
           break;
         }
       }
       return list;
+    }
+
+    // 같은 브라우저에 설치된 크랙 RP 도우미(CrackRpHelperDB_v1)에서 현재 방의 기억·관계도·복선·연표·자료집만 경량 추출 (350MB 전체 백업 불필요!)
+    async function readLocalRpHelperRoomSnapshot(chatId, storyId) {
+      if (typeof indexedDB === 'undefined' || !chatId) return null;
+      try {
+        const db = await new Promise((resolve, reject) => {
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (!settled) { settled = true; resolve(null); }
+          }, 2500);
+          const req = indexedDB.open('CrackRpHelperDB_v1');
+          req.onsuccess = () => {
+            clearTimeout(timer);
+            if (!settled) { settled = true; resolve(req.result); }
+          };
+          req.onerror = () => {
+            clearTimeout(timer);
+            if (!settled) { settled = true; resolve(null); }
+          };
+          req.onblocked = () => {
+            clearTimeout(timer);
+            if (!settled) { settled = true; resolve(null); }
+          };
+        });
+        if (!db) return null;
+        try {
+          if (!db.objectStoreNames.contains('rooms')) return null;
+          const idbGet = (storeName, key) =>
+            new Promise((res) => {
+              if (!db.objectStoreNames.contains(storeName)) return res(null);
+              try {
+                const tx = db.transaction(storeName, 'readonly');
+                const rq = tx.objectStore(storeName).get(key);
+                rq.onsuccess = () => res(rq.result || null);
+                rq.onerror = () => res(null);
+              } catch (_) {
+                res(null);
+              }
+            });
+          const idbGetAll = (storeName) =>
+            new Promise((res) => {
+              if (!db.objectStoreNames.contains(storeName)) return res([]);
+              try {
+                const tx = db.transaction(storeName, 'readonly');
+                const rq = tx.objectStore(storeName).getAll();
+                rq.onsuccess = () => res(Array.isArray(rq.result) ? rq.result : []);
+                rq.onerror = () => res([]);
+              } catch (_) {
+                res([]);
+              }
+            });
+
+          const roomRec = await idbGet('rooms', chatId);
+          const cogRec = await idbGet('cognitionRooms', chatId);
+          if (!roomRec && !cogRec) return null;
+
+          const slimRoom = roomRec ? { ...roomRec } : { chatId, apiChatId: chatId };
+          delete slimRoom.logSemanticIndex;
+          delete slimRoom.aiSourceManifests;
+          if (slimRoom.unified && typeof slimRoom.unified === 'object') {
+            slimRoom.unified = { ...slimRoom.unified };
+            delete slimRoom.unified.memoryManifest;
+            delete slimRoom.unified.observeManifest;
+          }
+
+          const allLibs = await idbGetAll('characterLibraries');
+          const scopeSet = new Set(
+            [
+              storyId,
+              slimRoom.characterScopeId,
+              slimRoom.autoCharacterLibraryId,
+              slimRoom.lastExtraLibraryId,
+              ...(Array.isArray(slimRoom.characterScopeIds) ? slimRoom.characterScopeIds : []),
+              ...(Array.isArray(slimRoom.activeLorePackIds) ? slimRoom.activeLorePackIds : []),
+            ]
+              .filter(Boolean)
+              .map(String)
+          );
+          const matchedLibs = allLibs.filter((lb) => {
+            const lid = String(lb?.scopeId || lb?.id || '');
+            return lid && (scopeSet.has(lid) || !scopeSet.size);
+          });
+
+          return {
+            _rpHelperBackup: true,
+            backupSchema: 3,
+            version: '3.1.12',
+            exportedAt: new Date().toISOString(),
+            rooms: [slimRoom],
+            cognitionRooms: cogRec ? [cogRec] : [],
+            characterLibraries: matchedLibs,
+          };
+        } finally {
+          try { db.close(); } catch (_) {}
+        }
+      } catch (_) {
+        return null;
+      }
     }
 
     async function collectCurrentRoomMigrationPackage(onStatus) {
@@ -177,8 +280,9 @@
         onStatus?.(`대화 원문 불러오는 중… (${cnt.toLocaleString()}개 메시지)`);
       });
 
-      onStatus?.('장기기억 요약 메모리를 가져오는 중…');
+      onStatus?.('장기기억 요약 메모리 및 RP 도우미 기억을 가져오는 중…');
       const memories = await fetchCrackSummaries(route.chatId);
+      const rpHelperBackup = await readLocalRpHelperRoomSnapshot(route.chatId, storyId);
 
       const pRaw = roomDetail?.persona || {};
       const persona = {
@@ -204,6 +308,7 @@
           userNote,
           persona,
           memories,
+          rpHelperBackup,
           storySnapshot: {
             title,
             summary: String(sRef.simpleDescription || sRef.summary || '').trim(),

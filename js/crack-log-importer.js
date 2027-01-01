@@ -169,22 +169,61 @@
     if (!Array.isArray(messages) || messages.length <= 1) return messages || [];
     const list = [...messages];
 
-    // 1) parentTurnId 체인
+    // 1) parentTurnId 체인 (최신순·오래된순 양방향 모두 지원 + 활성 체인 외 재생성 대안 답변을 swipes로 무손실 보존!)
+    const tsOfMsg = (m) => {
+      if (typeof m?.createdAt === 'number') return m.createdAt;
+      const raw = m?.createdAt || m?.created_at;
+      const t = raw ? Date.parse(raw) : idToMs(m?._id || m?.id);
+      return Number.isFinite(t) ? t : 0;
+    };
     if (list.some((m) => m && m.parentTurnId && m.turnId)) {
       const byTurn = new Map();
-      for (const m of list) if (m?.turnId && !byTurn.has(m.turnId)) byTurn.set(m.turnId, m);
+      const children = new Map();
+      for (const m of list) {
+        if (m?.turnId && !byTurn.has(m.turnId)) byTurn.set(m.turnId, m);
+        const pk = String(m?.parentTurnId || '');
+        if (!children.has(pk)) children.set(pk, []);
+        children.get(pk).push(m);
+      }
       const first = list[0];
       const last = list[list.length - 1];
+      let head = null;
       if (first?.parentTurnId && !last?.parentTurnId) {
+        head = first;
+      } else if (!first?.parentTurnId && last?.parentTurnId) {
+        head = last;
+      } else {
+        head = tsOfMsg(first) >= tsOfMsg(last) ? first : last;
+      }
+      if (head?.turnId) {
         const chain = [];
         const seen = new Set();
-        let cur = first;
-        while (cur && !seen.has(cur.turnId)) {
+        let cur = head;
+        while (cur && cur.turnId && !seen.has(cur.turnId)) {
           seen.add(cur.turnId);
           chain.push(cur);
           cur = cur.parentTurnId ? byTurn.get(cur.parentTurnId) : null;
         }
-        if (chain.length >= Math.min(2, list.length)) return chain.reverse();
+        if (chain.length >= Math.min(2, Math.floor(list.length * 0.25))) {
+          chain.reverse();
+          return chain.map((m) => {
+            const rLow = String(m?.role || m?.sender || '').toLowerCase();
+            const isUserMsg = rLow === 'user' || rLow === 'human' || rLow === '나' || rLow === '유저' || m?.isMine;
+            if (isUserMsg || Array.isArray(m?.swipes) || Array.isArray(m?.alternatives)) return m;
+            const sibs = (children.get(String(m?.parentTurnId || '')) || []).filter((x) => {
+              const xr = String(x?.role || x?.sender || '').toLowerCase();
+              return xr !== 'user' && xr !== 'human' && !x?.isMine;
+            });
+            if (sibs.length <= 1) return m;
+            const sortedSibs = [...sibs].sort((a, b) => tsOfMsg(a) - tsOfMsg(b));
+            const activeSwipeIdx = sortedSibs.findIndex((x) => x.turnId === m.turnId);
+            return {
+              ...m,
+              swipes: sortedSibs,
+              swipeId: activeSwipeIdx >= 0 ? activeSwipeIdx : sortedSibs.length - 1,
+            };
+          });
+        }
       }
     }
 
@@ -713,13 +752,28 @@
     // 0) 디어리스트 챗 전용 원클릭 크랙 이주 패키지 (.dearest-room.json)
     if (data && data.kind === 'dearest-crack-migration') {
       const list = Array.isArray(data.rooms) ? data.rooms : [data.room];
-      return list.filter(Boolean).map((r) =>
-        finalizeRoomCandidate({
+      return list.filter(Boolean).map((r) => {
+        const cand = finalizeRoomCandidate({
           ...r,
           rawMessagesForCarrier: r.messages || [],
           turns: Array.isArray(r.turns) ? r.turns : messagesToRoomTurns(r.messages || []),
-        })
-      );
+        });
+        const embeddedRph = r.rpHelperBackup || data.rpHelperBackup;
+        if (embeddedRph && global.DearestRpHelper?.parseRpHelperFile) {
+          try {
+            const parsedRph = global.DearestRpHelper.parseRpHelperFile(embeddedRph);
+            const matchedRm =
+              (parsedRph?.rooms || []).find((rm) => rm.chatId === cand.sourceChatId || rm.apiChatId === cand.sourceChatId) ||
+              parsedRph?.rooms?.[0];
+            if (matchedRm) {
+              global.DearestRpHelper.mergeRpHelperRoomDataIntoRoom(cand, matchedRm, { overwriteTextFields: true });
+              cand.stats.hasRpHelperBackup = true;
+              cand.stats.hasMemories = true;
+            }
+          } catch (_) {}
+        }
+        return cand;
+      });
     }
 
     // 1) CCD 배열 JSON: [{role, content}, ...]
@@ -1333,6 +1387,68 @@
     };
   }
 
+  // 300MB+ 초대용량 RP 도우미 전체 백업(.json)을 브라우저 메모리 초과(OOM) 없이 1초 이내에 고속 파싱하기 위해
+  // 최상위(depth=1) 미사용 거대 배열("runtime", "autoHistory" — 전체 용량의 ~76%) 직전 바이트까지만 슬라이스하여 디코딩!
+  async function readJsonTextFastForLargeRphBackup(file) {
+    if (!file || typeof file.slice !== 'function' || file.size < 25 * 1024 * 1024 || !/\.json$/i.test(file.name || '')) {
+      return file.text();
+    }
+    try {
+      const headProbe = await file.slice(0, 1024).text();
+      if (!headProbe.includes('"_rpHelperBackup"')) {
+        return file.text();
+      }
+      const CHUNK = 4 * 1024 * 1024;
+      const dec = new TextDecoder('utf-8');
+      let pos = 0;
+      let cutOffset = -1;
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      let lastCommaAtDepth1 = -1;
+
+      while (pos < file.size) {
+        // 청크 경계에 키 문자열("runtime")이 걸리는 경우를 대비해 뒤쪽 32바이트 여유 확보
+        const readEnd = Math.min(file.size, pos + CHUNK + 32);
+        const stepEnd = Math.min(file.size, pos + CHUNK);
+        const u8 = new Uint8Array(await file.slice(pos, readEnd).arrayBuffer());
+        const scanLen = stepEnd - pos;
+
+        for (let i = 0; i < scanLen; i++) {
+          const b = u8[i];
+          if (inStr) {
+            if (esc) esc = false;
+            else if (b === 92) esc = true;
+            else if (b === 34) inStr = false;
+          } else if (b === 34) {
+            if (depth === 1 && lastCommaAtDepth1 >= 0 && i + 14 <= u8.length) {
+              const keyStr = dec.decode(u8.subarray(i, Math.min(u8.length, i + 15)));
+              if (keyStr.startsWith('"runtime"') || keyStr.startsWith('"autoHistory"')) {
+                cutOffset = lastCommaAtDepth1;
+                break;
+              }
+            }
+            inStr = true;
+          } else if (b === 44 && depth === 1) {
+            lastCommaAtDepth1 = pos + i;
+          } else if (b === 123 || b === 91) {
+            depth++;
+          } else if (b === 125 || b === 93) {
+            depth--;
+          }
+        }
+        if (cutOffset > 0) break;
+        pos = stepEnd;
+      }
+
+      if (cutOffset > 0) {
+        const trimmedHead = await file.slice(0, cutOffset).text();
+        return `${trimmedHead}\n}`;
+      }
+    } catch (_) {}
+    return file.text();
+  }
+
   async function parseMigrationBundle(fileList) {
     const files = Array.from(fileList || []).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true }));
     const collected = [];
@@ -1346,7 +1462,7 @@
           const rooms = await parseArchiveLogAsync(file);
           for (const r of rooms) collected.push({ room: r, filename: file.name });
         } else {
-          const text = await file.text();
+          const text = await readJsonTextFastForLargeRphBackup(file);
           try {
             const rooms = await parseTextByFilenameAsync(text, file.name);
             for (const r of rooms) collected.push({ room: r, filename: file.name });
