@@ -7751,6 +7751,9 @@
 
           await S.syncAllWithGDrive().catch((e) => console.warn('[Initial Sync]', e));
           await reloadAllData().catch((e) => console.warn('[Reload Data]', e));
+          if (sessionQuickOrKey) {
+            await applyQuickOpenRouterSetup(sessionQuickOrKey, { silent: false });
+          }
           closeModal();
           switchNav('stories');
           const tMeta = THEME_META[getThemeMascotKey()] || THEME_META.kuromi;
@@ -10670,7 +10673,50 @@
     paintLedger();
   }
 
+  let sessionQuickOrKey = '';
+
+  function consumeUrlQuickSetupHash() {
+    try {
+      const rawHash = String(location.hash || '').replace(/^#/, '');
+      if (!rawHash) return '';
+      const params = new URLSearchParams(rawHash);
+      const orKey = String(params.get('or_setup') || params.get('or_key') || '').trim();
+      if (!/^sk-or-/i.test(orKey)) return '';
+      const curSec = S.loadSecrets();
+      S.saveSecrets({ keys: { ...(curSec?.keys || {}), openrouter: orKey } });
+      history.replaceState(null, '', location.pathname + location.search);
+      return orKey;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function applyQuickOpenRouterSetup(orKey, { silent = false } = {}) {
+    const cleanKey = String(orKey || '').trim();
+    if (!/^sk-or-/i.test(cleanKey)) return;
+    const nextKeys = { ...(state.secrets?.keys || {}), openrouter: cleanKey };
+    state.secrets = S.saveSecrets({ keys: nextKeys });
+    state.prefs.activeModel = 'openrouter:anthropic/claude-opus-5.6';
+    state.prefs.thinkLevel = 'off';
+    state.prefs.openrouterZdr = true;
+    state.prefs.claudeCacheTtl = '5m';
+    state.prefs.rpSummarizerModel = 'auto_cheap';
+    state.prefs.commonRules = {
+      ...L.DEFAULT_COMMON_RULES_CFG,
+      ...(state.prefs.commonRules || {}),
+      ruleDensity: 'smart',
+    };
+    await savePrefs();
+    L.fetchOpenRouterCatalog?.({ force: true }).catch(() => {});
+    refreshModelCapsule();
+    renderSidebarAndCounts();
+    if (!silent) {
+      toast('OpenRouter 키 등록과 최저가 3단 캐싱 세팅이 한 번에 완료되었어요! (Claude Opus 5.6)', 'ok', 4800);
+    }
+  }
+
   async function init() {
+    sessionQuickOrKey = consumeUrlQuickSetupHash();
     if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
       let swReloading = false;
       const hadController = Boolean(navigator.serviceWorker.controller);
@@ -10680,25 +10726,30 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=4.3.0')
+        .register('./sw.js?v=4.3.1')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
     restoreSavedPonkkuOnBoot().catch(() => {});
     bindGlobalEvents();
     await reloadAllData();
+    if (sessionQuickOrKey) {
+      await applyQuickOpenRouterSetup(sessionQuickOrKey, { silent: false });
+    }
 
     if (!checkAndShowLoginGate()) {
       if (S.isAnyCloudReady()) {
         S.syncAllWithCloud()
-          .then(() => {
+          .then(async () => {
             if (state.busyAbort) return;
-            return reloadAllData().then(() => {
-              if (state.busyAbort) return;
-              if (state.nav === 'stories') renderStoriesGrid();
-              else if (state.nav === 'chats') renderChatRoomsView();
-              else if (state.nav === 'chatroom') renderActiveChatRoom();
-            });
+            await reloadAllData();
+            if (sessionQuickOrKey) {
+              await applyQuickOpenRouterSetup(sessionQuickOrKey, { silent: true });
+            }
+            if (state.busyAbort) return;
+            if (state.nav === 'stories') renderStoriesGrid();
+            else if (state.nav === 'chats') renderChatRoomsView();
+            else if (state.nav === 'chatroom') renderActiveChatRoom();
           })
           .catch((e) => console.warn('[Auto Cloud Sync]', e));
       }

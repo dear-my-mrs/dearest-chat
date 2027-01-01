@@ -40,19 +40,21 @@
         ['anthropic/claude-opus-5.5', 'Claude Opus 5.5 / OpenRouter'],
         ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 / OpenRouter'],
         ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 / OpenRouter'],
+        ['anthropic/claude-mythos-5.2', 'Claude Mythos 5.2 / OpenRouter'],
         ['anthropic/claude-opus-4.6', 'Claude Opus 4.6 / OpenRouter'],
         ['anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6 / OpenRouter'],
-        ['anthropic/claude-haiku-4.5', 'Claude Haiku 4.5 / 초경량 보조'],
+        ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5 / 초경량 보조'],
         ['google/gemini-4-neon', 'Gemini 4 Neon / OpenRouter'],
         ['google/gemini-4-carbon', 'Gemini 4 Carbon / OpenRouter'],
         ['google/gemini-helium', 'Gemini 4 Helium / OpenRouter'],
+        ['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen / OpenRouter'],
         ['google/gemini-3.8-flash', 'Gemini 3.8 Flash / 고속'],
         ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초저가 보조'],
         ['openai/gpt-6.3-astra', 'GPT-6.3 Astra / OpenRouter'],
         ['openai/gpt-6.2-sol', 'GPT-6.2 Sol / OpenRouter'],
         ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro / OpenRouter'],
         ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash / 초저가'],
-        ['deepseek/deepseek-chat', 'DeepSeek V3 / 초저가 대화'],
+        ['deepseek/deepseek-v3.2', 'DeepSeek V3.2 / 초저가 대화'],
         ['x-ai/grok-4.7', 'Grok 4.7 / OpenRouter'],
         ['qwen/qwen3-235b-a22b', 'Qwen3 235B / OpenRouter'],
       ],
@@ -193,8 +195,8 @@
     const nextMap = new Map();
     for (const m of data?.data || []) {
       const id = String(m?.id || '').trim();
-      if (!id || isDeprecatedModelId(id)) continue;
-      if (/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe|guard|rerank/i.test(id)) continue;
+      if (!id || isDeprecatedModelId(id) || /:batch$/i.test(id)) continue;
+      if (/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe|guard|rerank|-image\b|nano-banana/i.test(id)) continue;
       const p = m?.pricing || {};
       const inPerM = Math.max(0, (Number(p.prompt) || 0) * 1e6);
       const outPerM = Math.max(0, (Number(p.completion) || 0) * 1e6);

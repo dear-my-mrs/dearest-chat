@@ -668,16 +668,16 @@
 
   // 연결된 API 키 중에서 Opus 대신 ~0.5~2원으로 처리할 초저가 경량 보조 모델을 자동 탐색!
   const CHEAP_AUX_CANDIDATES = [
+    ['openrouter', 'deepseek/deepseek-v4.1-flash'],
+    ['openrouter', 'anthropic/claude-haiku-5.5'],
+    ['openrouter', 'google/gemini-3.5-flash-lite'],
+    ['openrouter', 'deepseek/deepseek-v3.2'],
+    ['openrouter', 'google/gemini-3.8-flash'],
     ['gemini', 'gemini-3.5-flash-lite'],
     ['gemini', 'gemini-3.6-flash'],
     ['gemini', 'gemini-3.8-flash'],
     ['deepseek', 'deepseek-flash'],
     ['deepseek', 'deepseek-chat'],
-    ['openrouter', 'google/gemini-3.5-flash-lite'],
-    ['openrouter', 'deepseek/deepseek-v4.1-flash'],
-    ['openrouter', 'deepseek/deepseek-chat'],
-    ['openrouter', 'anthropic/claude-haiku-4.5'],
-    ['openrouter', 'google/gemini-3.8-flash'],
     ['claude', 'claude-haiku-5-5'],
     ['openai', 'gpt-6-luna'],
     ['openai', 'gpt-5-mini'],
