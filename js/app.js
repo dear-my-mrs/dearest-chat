@@ -23,6 +23,8 @@
   // 크랙 실화면 & 크랙 RP 도우미 1.75px 단색 SVG 아이콘 세트 (유니코드 컬러 이모지 전면 배제)
   const UI_ICONS = {
     more: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>',
+    moreVert: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="18.5" r="1.5"/></svg>',
+    branch: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.3"/><circle cx="18" cy="8" r="2.3"/><circle cx="6" cy="18" r="2.3"/><path d="M6 8.3v7.4M18 10.3c0 4.2-4.5 4.2-12 5.4"/></svg>',
     refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>',
     rewrite: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>',
     coin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="5.5"/><path d="M14.5 9.8a5.5 5.5 0 1 1-4.7 4.7"/></svg>',
@@ -89,8 +91,8 @@
     italicNarration: false,
     fontFamily: 'sans', // sans | serif | pixel
     fontSize: 16,
-    lineHeight: 1.78,
-    dialogueHighlight: true,
+    lineHeight: 1.65,
+    dialogueHighlight: false,
     dialogueStrength: 14,
     enterToSend: true,
     sidebarCollapsed: false,
@@ -104,6 +106,7 @@
       { id: 'fld_done', name: '완결' },
     ],
     userShortcuts: [],
+    favoriteModels: [...(L.DEFAULT_FAVORITE_MODELS || [])],
 
     activeModel: 'gemini:gemini-4-neon',
     thinkLevel: 'medium', // low(빠름) | medium(보통) | high(깊게)
@@ -113,7 +116,7 @@
     replyLengthMode: 'dearest_1500', // dearest_1500(1,500~2,000자 기본!) | mid_1200(1,150~1,500자) | compact(750~1,100자) | long(2,100~2,700자) | free
     claudeCacheTtl: '5m', // 5m(기본 1.25x 쓰기) | 1h(리수식 claude1HourCaching 1시간 유지)
     contextMessages: 20, // 리수식 계단식 청크 슬라이딩(20기본 + 12단위 블록 컷)으로 6~16턴 연속 100% 히스토리 캐시 적중!
-    maxTokens: 4096,
+    maxTokens: 8192,
     temperature: 0.85,
     sendTemperature: true,
     extraModels: {},
@@ -165,6 +168,7 @@
     roomMsgSearch: '',
     showRecs: true,
     busyAbort: null,
+    liveGenStatus: null,
     openComments: new Set(),
 
     builderDraft: null,
@@ -285,7 +289,7 @@
       pixel: 'var(--font-pixel)',
     };
     root.style.setProperty('--chat-font-size', `${Number(p.fontSize) || 16}px`);
-    root.style.setProperty('--chat-line-height', String(Number(p.lineHeight) || 1.78));
+    root.style.setProperty('--chat-line-height', String(Number(p.lineHeight) || 1.65));
     root.style.setProperty('--chat-font-family', fontMap[p.fontFamily] || 'var(--font)');
     const alpha = Math.max(0, Math.min(40, Number(p.dialogueStrength) || 14)) / 100;
     const rgbMap = {
@@ -392,6 +396,41 @@
     const savedPrefs = (await S.getKv(`appPrefs:${uidNow}`, null)) || (uidNow === 'local' ? await S.getKv('appPrefs', null) : null);
     state.prefs = { ...DEFAULT_PREFS, ...(savedPrefs || {}) };
 
+    // v4.1 자동 마이그레이션: 구형 기본 줄간격(1.78 -> 1.65), 대사 형광펜 OFF, 토큰 여유(8192), 구형 모델(Gemini 2.5 등) 완전 정리, 즐겨찾기 시드
+    let prefsMigrated = false;
+    if (!state.prefs._v41Migrated) {
+      if (!savedPrefs || Number(state.prefs.lineHeight) === 1.78) state.prefs.lineHeight = 1.65;
+      if (!savedPrefs || state.prefs.dialogueHighlight === true) state.prefs.dialogueHighlight = false;
+      if (!savedPrefs || Number(state.prefs.maxTokens) <= 4096) state.prefs.maxTokens = 8192;
+      state.prefs._v41Migrated = true;
+      prefsMigrated = true;
+    }
+    if (!Array.isArray(state.prefs.favoriteModels) || !state.prefs.favoriteModels.length) {
+      state.prefs.favoriteModels = [...(L.DEFAULT_FAVORITE_MODELS || [])];
+      prefsMigrated = true;
+    } else {
+      const cleanedFavs = state.prefs.favoriteModels.filter((v) => {
+        const mid = String(v || '').split(':').slice(1).join(':');
+        return mid && !L.isDeprecatedModelId?.(mid);
+      });
+      if (cleanedFavs.length !== state.prefs.favoriteModels.length) {
+        state.prefs.favoriteModels = cleanedFavs.length ? cleanedFavs : [...(L.DEFAULT_FAVORITE_MODELS || [])];
+        prefsMigrated = true;
+      }
+    }
+    if (state.prefs.extraModels && typeof state.prefs.extraModels === 'object') {
+      for (const pk of Object.keys(state.prefs.extraModels)) {
+        const arr = state.prefs.extraModels[pk];
+        if (Array.isArray(arr)) {
+          const nextArr = arr.filter((pair) => pair?.[0] && !L.isDeprecatedModelId?.(pair[0]));
+          if (nextArr.length !== arr.length) {
+            state.prefs.extraModels[pk] = nextArr;
+            prefsMigrated = true;
+          }
+        }
+      }
+    }
+
     // 로그인 세션에 서버 귀속 캐릭터 테마가 있으면 자동 적용 (다크 모드 중이 아닐 때)
     const gdSess = S.loadGDriveSession();
     if (gdSess?.theme && THEME_META[gdSess.theme] && state.prefs.theme !== 'dark') {
@@ -402,8 +441,12 @@
     state.gdriveCfg = S.loadGDriveConfig();
     state.cloudCfg = S.loadCloudConfig();
 
-    // 이미 입력된 API 키가 있는데 기본 모델의 키가 비어 있으면 자동으로 키가 있는 첫 모델 선택
+    // 이미 입력된 API 키가 있는데 기본 모델의 키가 비어 있거나 구형 지원종료 모델이면 자동으로 최신 모델 선택
+    const prevModelBeforePick = state.prefs.activeModel;
     autoPickAvailableModelIfNeeded();
+    if (prefsMigrated || state.prefs.activeModel !== prevModelBeforePick) {
+      S.setKv(`appPrefs:${uidNow}`, state.prefs).catch(() => {});
+    }
 
     applyVisualPrefs();
 
@@ -436,26 +479,49 @@
 
   function autoPickAvailableModelIfNeeded() {
     const keys = state.secrets?.keys || {};
-    if (/^colab:/i.test(String(state.prefs.activeModel || ''))) {
-      state.prefs.activeModel = 'gemini:gemini-4-neon';
-    }
-    if (/colab|_web$/i.test(String(state.prefs.rpSummarizerModel || ''))) {
+    const curVal = String(state.prefs.activeModel || '');
+    const curParts = curVal.split(':');
+    const curProv = curParts[0] || '';
+    const curMid = curParts.slice(1).join(':');
+    const isCurDeprecated = /^colab:/i.test(curVal) || Boolean(curMid && L.isDeprecatedModelId?.(curMid));
+
+    if (
+      /colab|_web$/i.test(String(state.prefs.rpSummarizerModel || '')) ||
+      L.isDeprecatedModelId?.(String(state.prefs.rpSummarizerModel || '').split(':').slice(1).join(':'))
+    ) {
       state.prefs.rpSummarizerModel = 'same';
     }
-    const curProv = String(state.prefs.activeModel || '').split(':')[0];
+    if (L.isDeprecatedModelId?.(String(state.prefs.rpFallbackApiModel || '').split(':').slice(1).join(':'))) {
+      state.prefs.rpFallbackApiModel = 'gemini:gemini-3.8-flash';
+    }
+
     const curReady =
-      curProv === 'custom'
-        ? (state.prefs.customEndpoints || []).some((x) => `custom:${x.id}` === state.prefs.activeModel)
-        : Boolean(L.BUILTIN_PROVIDERS[curProv] && keys[curProv]);
+      !isCurDeprecated &&
+      (curProv === 'custom'
+        ? (state.prefs.customEndpoints || []).some((x) => `custom:${x.id}` === curVal)
+        : Boolean(L.BUILTIN_PROVIDERS[curProv] && keys[curProv]));
     if (curReady) return;
-    const readyProv = Object.keys(L.BUILTIN_PROVIDERS).find((k) => Boolean(keys[k]));
-    if (readyProv && L.BUILTIN_PROVIDERS[readyProv]?.presets?.[0]?.[0]) {
-      state.prefs.activeModel = `${readyProv}:${L.BUILTIN_PROVIDERS[readyProv].presets[0][0]}`;
+
+    // 1순위: 같은 제공자의 최신 대표 모델로 자동 전환 (예: 구형 Flash -> gemini-4-neon)
+    if (curProv && L.BUILTIN_PROVIDERS[curProv] && keys[curProv] && L.BUILTIN_PROVIDERS[curProv]?.presets?.[0]?.[0]) {
+      state.prefs.activeModel = `${curProv}:${L.BUILTIN_PROVIDERS[curProv].presets[0][0]}`;
       return;
     }
-    const firstCust = (state.prefs.customEndpoints || [])[0];
-    if (firstCust?.id) {
-      state.prefs.activeModel = `custom:${firstCust.id}`;
+    // 2순위: 내 즐겨찾기 중 API 키가 연결된 첫 모델
+    const allSelectable = L.listSelectableModels(state.prefs, state.secrets) || [];
+    const favReady = allSelectable.find((m) => m.isFavorite && m.hasKey);
+    if (favReady) {
+      state.prefs.activeModel = favReady.value;
+      return;
+    }
+    // 3순위: API 키가 연결된 아무 제공자의 첫 모델
+    const anyReady = allSelectable.find((m) => m.hasKey);
+    if (anyReady) {
+      state.prefs.activeModel = anyReady.value;
+      return;
+    }
+    if (isCurDeprecated || !curVal) {
+      state.prefs.activeModel = 'gemini:gemini-4-neon';
     }
   }
 
@@ -521,30 +587,34 @@
     }
 
     const inCrack = isCrackShell();
-    const crSideMode = state.crSideMode || 'all';
-    document.querySelectorAll('[data-cr-sidetab]').forEach((b) => {
-      b.classList.toggle('on', b.dataset.crSidetab === crSideMode);
-    });
-
-    // 내 서재 / 크랙 좌측 사이드바: 위쪽 [보관함] + 아래쪽 [채팅 목록]
     const folders = Array.isArray(state.prefs.roomFolders) ? state.prefs.roomFolders : [];
+    const activeFldObj = folders.find((f) => f.id === state.activeFolderId) || null;
+    if (state.activeFolderId && !activeFldObj) state.activeFolderId = '';
+
     const folderWrap = $('sideFoldersSection');
     const episodesWrap = $('sideEpisodesSection');
     const folderListEl = $('sideFolderList');
     const resetBtn = $('btnResetFolderFilter');
+    const crackFab = $('btnCrackCreateFolderFab');
+    const inCrackFolderDrill = Boolean(inCrack && activeFldObj);
 
-    if (folderWrap) folderWrap.hidden = false;
-    if (episodesWrap) episodesWrap.hidden = Boolean(inCrack && crSideMode === 'folders' && !state.activeFolderId);
-    if (resetBtn) resetBtn.hidden = !state.activeFolderId;
+    // 크랙 실화면 1:1: 보관함을 누르면 보관함 목록이 접히고 `< 보관함명  ⋯` 드릴다운 뷰로 전환!
+    if (folderWrap) folderWrap.hidden = inCrackFolderDrill;
+    if (crackFab) crackFab.hidden = inCrackFolderDrill;
+    if (episodesWrap) {
+      episodesWrap.hidden = false;
+      episodesWrap.classList.toggle('is-folder-drill', inCrackFolderDrill);
+    }
+    if (resetBtn) resetBtn.hidden = !activeFldObj || inCrack;
 
     const folderHeadSpan = document.querySelector('#sideFoldersSection .side-sec-head > span:first-child');
     if (folderHeadSpan) {
       folderHeadSpan.textContent = inCrack ? '보관함' : '♥ 보관함';
     }
 
-    if (folderListEl) {
+    if (folderListEl && !inCrackFolderDrill) {
       if (!folders.length) {
-        folderListEl.innerHTML = `<div class="sub small" style="padding:8px 6px;text-align:center"><b>[+ 보관함 만들기]</b>로 폴더를 만들어 보세요.</div>`;
+        folderListEl.innerHTML = `<div class="sub small" style="padding:8px 6px;text-align:center">보관함을 만들어 대화를 정리해 보세요.</div>`;
       } else {
         folderListEl.innerHTML = folders
           .map((fld) => {
@@ -565,38 +635,65 @@
                 : covers.length === 1
                 ? `<div class="folder-collage" style="display:block"><span style="display:block;width:100%;height:100%;background-image:url('${esc(covers[0])}');background-size:cover;background-position:center"></span></div>`
                 : `<div class="folder-collage single-ico"><img src="${pxIcon('px_folder.png')}" alt="" width="18" height="18" class="px-img"></div>`;
+            const cntHtml = inCrack
+              ? `<div class="cr-folder-cnt-pill">${UI_ICONS.chat}<span>${inFld.length}개</span></div>`
+              : `<div class="folder-cnt">대화 ${inFld.length}개</div>`;
             return `
               <div class="folder-row ${state.activeFolderId === fld.id ? 'on' : ''}" data-pick-folder="${esc(fld.id)}">
                 ${collageHtml}
                 <div class="folder-meta">
                   <div class="folder-name">${esc(fld.name)}</div>
-                  <div class="folder-cnt">${inCrack ? `${inFld.length}개` : `대화 ${inFld.length}개`}</div>
+                  ${cntHtml}
                 </div>
-                <button type="button" class="room-more-btn" style="opacity:1" data-folder-menu="${esc(fld.id)}" title="보관함 메뉴">⋯</button>
+                <button type="button" class="room-more-btn" data-folder-menu="${esc(fld.id)}" title="보관함 메뉴">${
+              inCrack ? UI_ICONS.moreVert : '⋯'
+            }</button>
               </div>`;
           })
           .join('');
       }
     }
 
-    const activeFldObj = folders.find((f) => f.id === state.activeFolderId);
-    const filteredSideRooms = state.activeFolderId
-      ? state.rooms.filter((r) => r.folderId === state.activeFolderId)
+    const filteredSideRooms = activeFldObj
+      ? state.rooms.filter((r) => r.folderId === activeFldObj.id)
       : state.rooms;
 
     const fldNotice = $('activeFolderNotice');
     if (fldNotice) {
-      fldNotice.hidden = !activeFldObj;
-      if (activeFldObj && $('lblActiveFolderName')) {
+      fldNotice.hidden = !activeFldObj || inCrack;
+      if (activeFldObj && !inCrack && $('lblActiveFolderName')) {
         $('lblActiveFolderName').textContent = `${activeFldObj.name} (${filteredSideRooms.length})`;
       }
     }
 
+    const epHeadRow = episodesWrap?.querySelector('.side-sec-head');
     const lblEl = $('sideChatListLabel');
-    if (lblEl) {
-      lblEl.innerHTML = inCrack
-        ? `채팅 목록 (<span id="cntChats">${filteredSideRooms.length}</span>)`
-        : `♥ 최근 대화 (<span id="cntChats">${filteredSideRooms.length}</span>)`;
+    let drillHdrEl = $('crFolderDrillHeader');
+    if (inCrackFolderDrill && activeFldObj) {
+      if (epHeadRow) epHeadRow.hidden = true;
+      if (!drillHdrEl && episodesWrap) {
+        drillHdrEl = document.createElement('div');
+        drillHdrEl.id = 'crFolderDrillHeader';
+        drillHdrEl.className = 'cr-folder-drill-head';
+        episodesWrap.prepend(drillHdrEl);
+      }
+      if (drillHdrEl) {
+        drillHdrEl.hidden = false;
+        drillHdrEl.innerHTML = `
+          <button type="button" class="cr-drill-back-btn" data-cr-drill-back="1" title="전체 에피소드로 돌아가기">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span>${esc(activeFldObj.name)}</span>
+          </button>
+          <button type="button" class="room-more-btn" style="opacity:1" data-folder-menu="${esc(activeFldObj.id)}" title="보관함 메뉴">${UI_ICONS.more}</button>`;
+      }
+    } else {
+      if (drillHdrEl) drillHdrEl.hidden = true;
+      if (epHeadRow) epHeadRow.hidden = false;
+      if (lblEl) {
+        lblEl.innerHTML = inCrack
+          ? '채팅 목록'
+          : `♥ 최근 대화 (<span id="cntChats">${filteredSideRooms.length}</span>)`;
+      }
     }
 
     const listEl = $('sideRoomList');
@@ -607,23 +704,35 @@
         }</div>`;
       } else {
         listEl.innerHTML = filteredSideRooms
-          .slice(0, 60)
+          .slice(0, 80)
           .map((r) => {
             const st = state.stories.find((s) => s.id === r.storyId);
-            const title = r.title || st?.title || '대화방';
+            let rawTitle = String(r.title || st?.title || '대화방').trim();
+            const isBranched = /\(분기\s*\d+턴~\)/.test(rawTitle) || Boolean(r.branchedFromRoomId);
+            if (inCrack) {
+              rawTitle = rawTitle.replace(/\s*\(분기\s*\d+턴~\)\s*/g, '').trim();
+              if (r.startSetName && rawTitle.endsWith(` · ${r.startSetName}`)) {
+                rawTitle = rawTitle.slice(0, -` · ${r.startSetName}`.length).trim() || rawTitle;
+              }
+            }
             const snippet = extractLatestRoomSnippet(r);
             const bg = st?.coverUrl
               ? `background-image:url('${esc(st.coverUrl)}')`
-              : `background:${pickCoverGradient(title)}`;
-            const initial = st?.coverUrl ? '' : esc((title[0] || 'D').toUpperCase());
+              : `background:${pickCoverGradient(rawTitle)}`;
+            const initial = st?.coverUrl ? '' : esc((rawTitle[0] || 'D').toUpperCase());
             return `
               <div class="room-item ${state.activeRoomId === r.id && state.nav === 'chatroom' ? 'on' : ''}" data-open-room="${esc(r.id)}">
                 <div class="room-thumb" style="${bg}">${initial}</div>
                 <div class="room-info">
-                  <div class="room-title">${esc(title)}</div>
+                  <div class="room-title">
+                    <span class="cr-room-title-txt">${esc(rawTitle)}</span>
+                    ${inCrack && isBranched ? `<span class="cr-branch-ico" title="분기 대화">${UI_ICONS.branch}</span>` : ''}
+                  </div>
                   <div class="room-sub">${esc(snippet)}</div>
                 </div>
-                <button type="button" class="room-more-btn" data-room-menu="${esc(r.id)}" title="대화방 메뉴">⋯</button>
+                <button type="button" class="room-more-btn" data-room-menu="${esc(r.id)}" title="대화방 메뉴">${
+              inCrack ? UI_ICONS.moreVert : '⋯'
+            }</button>
               </div>`;
           })
           .join('');
@@ -1246,7 +1355,7 @@
 
     const newRoom = await S.saveRoom({
       storyId: story.id,
-      title: `${story.title} · ${st.name}`,
+      title: story.title || st.name || '새 대화',
       startSetIndex,
       startSetName: st.name,
       personaId: persona?.id || '',
@@ -2177,6 +2286,24 @@
     return { room, story, persona, startSet };
   }
 
+  function getModelAccentSpec(modelValue) {
+    const raw = String(modelValue || '').toLowerCase();
+    if (/gemini-4-carbon|gemini-3\.1-pro/.test(raw)) return { bg: '#7c5cff', ink: '#ffffff' };
+    if (/gemini-helium|gemini-4-hydrogen/.test(raw)) return { bg: '#14b8a6', ink: '#ffffff' };
+    if (/gemini/.test(raw)) return { bg: '#558cff', ink: '#ffffff' };
+    if (/claude-fable/.test(raw)) return { bg: '#c0569c', ink: '#ffffff' };
+    if (/claude-opus/.test(raw)) return { bg: '#d97757', ink: '#ffffff' };
+    if (/claude/.test(raw)) return { bg: '#e08a5e', ink: '#ffffff' };
+    if (/gpt-6\.3-astra/.test(raw)) return { bg: '#0e9f6e', ink: '#ffffff' };
+    if (/openai|gpt-|o3|o4/.test(raw)) return { bg: '#10a37f', ink: '#ffffff' };
+    if (/deepseek-v4-pro|deepseek-reasoner|deepseek-r1/.test(raw)) return { bg: '#4d6bfe', ink: '#ffffff' };
+    if (/deepseek/.test(raw)) return { bg: '#3b82f6', ink: '#ffffff' };
+    if (/qwen|qwq/.test(raw)) return { bg: '#6e56cf', ink: '#ffffff' };
+    if (/groq|llama/.test(raw)) return { bg: '#f55036', ink: '#ffffff' };
+    const isDark = state.prefs.chatViewMode === 'crack_dark';
+    return isDark ? { bg: '#f0efe9', ink: '#141413' } : { bg: '#1a1918', ink: '#ffffff' };
+  }
+
   function refreshModelCapsule() {
     const all = L.listSelectableModels(state.prefs, state.secrets);
     const hit = all.find((m) => m.value === state.prefs.activeModel);
@@ -2186,6 +2313,68 @@
     if ($('chatModelDot')) {
       $('chatModelDot').className = hit?.hasKey ? 'dot ok' : 'dot warn';
     }
+    const accent = getModelAccentSpec(hit?.value || state.prefs.activeModel);
+    const chatPane = $('viewChatRoom');
+    if (chatPane) {
+      chatPane.style.setProperty('--model-accent', accent.bg);
+      chatPane.style.setProperty('--model-accent-ink', accent.ink);
+    }
+    const bolt = $('chatModelBolt');
+    if (bolt) {
+      bolt.style.color = accent.bg;
+    }
+  }
+
+  function formatRecChoiceHtml(rawText) {
+    const src = String(rawText || '').trim();
+    if (!src) return '';
+    const tokens = src.split(/(\*[^*]+\*)/g).filter(Boolean);
+    return tokens
+      .map((part) => {
+        if (/^\*[^*]+\*$/.test(part)) {
+          return `<span class="rec-nar">${esc(part)}</span>`;
+        }
+        const trimmed = part.replace(/^\s*\n+\s*/, ' ').trim();
+        if (!trimmed) return '';
+        return ` <span class="rec-dlg">${esc(trimmed)}</span>`;
+      })
+      .join('')
+      .trim();
+  }
+
+  function buildLiveGenStatusInnerHtml(st) {
+    if (!st) return '';
+    const elapsedSec = Math.max(1, Math.floor((Date.now() - (st.startedAt || Date.now())) / 1000));
+    let phaseTxt = '응답 준비 중…';
+    let detailTxt = `${elapsedSec}초`;
+    if (st.phase === 'thinking') {
+      phaseTxt = '생각 정리 중…';
+      detailTxt = st.thoughtChars > 0 ? `${elapsedSec}초 · 추론 ${st.thoughtChars.toLocaleString()}자` : `${elapsedSec}초`;
+    } else if (st.phase === 'writing') {
+      phaseTxt = '이야기 집필 중…';
+      detailTxt = st.visibleChars > 0 ? `${elapsedSec}초 · ${st.visibleChars.toLocaleString()}자` : `${elapsedSec}초`;
+    } else if (st.phase === 'retrying') {
+      phaseTxt = '본문 출력 보정 중…';
+      detailTxt = `${elapsedSec}초`;
+    }
+    return `<span class="ai-live-spinner" aria-hidden="true"></span><strong>${esc(
+      st.modelName || 'AI'
+    )}</strong><span>${phaseTxt}</span><span class="ai-live-meta">· ${esc(detailTxt)}</span>`;
+  }
+
+  function syncLiveGenStatusBadge() {
+    const st = state.liveGenStatus;
+    if (!st || st.roomId !== state.activeRoomId) return;
+    const card = document.getElementById(`aiCardBody_${st.turnIdx}`);
+    if (!card) return;
+    let bar = document.getElementById(`aiLiveStatus_${st.turnIdx}`);
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'ai-live-status';
+      bar.id = `aiLiveStatus_${st.turnIdx}`;
+      card.prepend(bar);
+    }
+    bar.innerHTML = buildLiveGenStatusInnerHtml(st);
   }
 
   function renderActiveChatRoom({ scrollToBottom = false } = {}) {
@@ -2232,7 +2421,7 @@
       monArc.style.strokeDashoffset = (81.7 * (1 - ratio)).toFixed(1);
     }
 
-    // 크랙 추천답변 바 (#chatRecBar): 첫 턴 시작 추천답변 또는 추천답변 버튼으로 생성한 3개 선택지 표시
+    // 크랙 추천답변 바 (#chatRecBar): 줄 잘림·가로 짤림 0% 스택형 카드 + 지문/대사 구분 + 새로 받기/접기
     const recBar = $('chatRecBar');
     if (recBar) {
       const realTurnsCnt = (room.turns || []).filter((t) => !t.prologue).length;
@@ -2240,16 +2429,28 @@
       const activeRecs = Array.isArray(room._tempRecs) && room._tempRecs.length ? room._tempRecs : startRecs;
       if (state.showRecs && activeRecs.length) {
         recBar.hidden = false;
-        recBar.innerHTML =
-          activeRecs
-            .map((rawRec, idx) => {
-              const applied = R.applyMacros(String(rawRec || '').trim(), macroCtx);
-              return `<button type="button" class="cr-rec-item" data-pick-rec="${idx}" title="클릭하면 입력창에 들어갑니다">${esc(
-                applied
-              )}</button>`;
-            })
-            .join('') +
-          `<button type="button" class="tbtn icon" id="btnHideRecBar" title="추천답변 접기" style="flex:none;align-self:center;width:26px;height:26px">✕</button>`;
+        recBar.innerHTML = `
+          <div class="cr-rec-head">
+            <span>추천 답변</span>
+            <div class="cr-rec-head-btns">
+              ${
+                hasAnyLlmKey()
+                  ? `<button type="button" class="cr-rec-mini-btn" id="btnRefreshRecInline" title="현재 장면에 맞는 추천 답변 새로 생성">${UI_ICONS.refresh}<span>새로 받기</span></button>`
+                  : ''
+              }
+              <button type="button" class="cr-rec-mini-btn" id="btnHideRecBar" title="추천답변 접기">접기 ✕</button>
+            </div>
+          </div>
+          <div class="cr-rec-list">
+            ${activeRecs
+              .map((rawRec, idx) => {
+                const applied = R.applyMacros(String(rawRec || '').trim(), macroCtx);
+                return `<button type="button" class="cr-rec-item" data-pick-rec="${idx}" title="클릭하면 입력창에 들어갑니다">${formatRecChoiceHtml(
+                  applied
+                )}</button>`;
+              })
+              .join('')}
+          </div>`;
         recBar.querySelectorAll('[data-pick-rec]').forEach((b) => {
           b.onclick = () => {
             const picked = R.applyMacros(String(activeRecs[Number(b.dataset.pickRec)] || '').trim(), macroCtx);
@@ -2258,6 +2459,10 @@
             chatInpEl.dispatchEvent(new Event('input'));
             chatInpEl.focus();
           };
+        });
+        $('btnRefreshRecInline')?.addEventListener('click', () => {
+          room._tempRecs = null;
+          $('btnRecReplies')?.click();
         });
         $('btnHideRecBar')?.addEventListener('click', () => {
           state.showRecs = false;
@@ -2435,6 +2640,10 @@
       $('chatDrawer').hidden = true;
     }
 
+    if (state.liveGenStatus && state.liveGenStatus.roomId === room.id) {
+      syncLiveGenStatusBadge();
+    }
+
     if (scrollToBottom) {
       const sc = $('chatScrollArea');
       sc.scrollTop = sc.scrollHeight;
@@ -2528,8 +2737,27 @@
     room.turns[targetTurnIndex].replies.push(repObj);
     room.turns[targetTurnIndex].activeIdx = room.turns[targetTurnIndex].replies.length - 1;
 
+    const allModelsNow = L.listSelectableModels(state.prefs, state.secrets) || [];
+    const activeModelMeta = allModelsNow.find((m) => m.value === state.prefs.activeModel);
+    const liveModelLabel = activeModelMeta?.shortName || spec.model || spec.providerName || 'AI';
+
+    state.liveGenStatus = {
+      roomId: room.id,
+      turnIdx: targetTurnIndex,
+      modelName: liveModelLabel,
+      phase: 'connecting',
+      thoughtChars: 0,
+      visibleChars: 0,
+      startedAt: Date.now(),
+    };
+
     renderActiveChatRoom({ scrollToBottom: true });
-    injectTypingBadge(targetTurnIndex, '이야기를 이어 쓰고 있어요…');
+    syncLiveGenStatusBadge();
+
+    const liveTickTimer = setInterval(() => {
+      if (!state.liveGenStatus) return;
+      syncLiveGenStatusBadge();
+    }, 1000);
 
     const abortCtrl = new AbortController();
     state.busyAbort = abortCtrl;
@@ -2561,9 +2789,14 @@
         state.prefs,
         (partial) => {
           repObj.content = partial;
+          if (state.liveGenStatus) {
+            state.liveGenStatus.phase = 'writing';
+            state.liveGenStatus.visibleChars = R.splitVisibleAndComments(partial).visible.length;
+          }
           const now = performance.now();
-          if (now - lastPaint > 75) {
+          if (now - lastPaint > 65) {
             lastPaint = now;
+            syncLiveGenStatusBadge();
             const el = slotEl();
             if (el) {
               el.innerHTML = R.renderMarkdown(partial, {
@@ -2576,7 +2809,13 @@
             }
           }
         },
-        abortCtrl.signal
+        abortCtrl.signal,
+        (stInfo) => {
+          if (!state.liveGenStatus || !stInfo) return;
+          if (stInfo.phase) state.liveGenStatus.phase = stInfo.phase;
+          if (typeof stInfo.thoughtChars === 'number') state.liveGenStatus.thoughtChars = stInfo.thoughtChars;
+          syncLiveGenStatusBadge();
+        }
       );
 
       repObj.content = (fullReply || '').trim() || '(빈 응답이 반환되었습니다.)';
@@ -2624,6 +2863,9 @@
       await S.saveRoom(room);
       renderActiveChatRoom();
     } finally {
+      clearInterval(liveTickTimer);
+      state.liveGenStatus = null;
+      document.getElementById(`aiLiveStatus_${targetTurnIndex}`)?.remove();
       setBusyState(false);
     }
   }
@@ -3346,7 +3588,7 @@
     const p = state.prefs;
     let fontKey = p.fontFamily || 'sans';
     let fSize = Number(p.fontSize) || 16;
-    let lHeight = Number(p.lineHeight) || 1.78;
+    let lHeight = Number(p.lineHeight) || 1.65;
     let italicNar = Boolean(p.italicNarration);
 
     const fontChoices = [
@@ -3859,6 +4101,10 @@
     const curMode = CHAT_VIEW_MODES[p.chatViewMode] ? p.chatViewMode : 'crack_light';
     const curChatUi = p.crackChatUi === 'bubble' ? 'bubble' : 'novel';
     const antiImpOn = room.preventUserImpersonation !== false && (p.commonRules?.enabled ?? true) !== false;
+    const autoSafetyStory = Boolean(
+      story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
+    );
+    const crackSafetyOn = room.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
     const activeFldName = folders.find((f) => f.id === room.folderId)?.name || '선택 안 함';
 
     body.innerHTML = `
@@ -3934,6 +4180,10 @@
       <div class="cr-drawer-divider"></div>
       <div class="drawer-sec-label">스토리 고급 설정</div>
       <div class="drawer-flat-list">
+        <label class="drawer-flat-row" style="cursor:pointer" title="켜면 크랙 순정 세이프티 영문 거절 지침이 적용되며, 언세이프티(성인) 작품에서는 끄고 플레이합니다">
+          <span class="drawer-row-left">${UI_ICONS.shield}<span>세이프티</span></span>
+          <input type="checkbox" class="switch" id="drChkCrackSafety" ${crackSafetyOn ? 'checked' : ''}>
+        </label>
         <label class="drawer-flat-row" style="cursor:pointer">
           <span class="drawer-row-left">${UI_ICONS.shield}<span>유저 사칭 방지</span></span>
           <input type="checkbox" class="switch" id="drChkAntiImp" ${antiImpOn ? 'checked' : ''}>
@@ -4027,6 +4277,15 @@
       await savePrefs();
       renderActiveChatRoom();
     };
+    $('drChkCrackSafety')?.addEventListener('change', async (e) => {
+      room.crackSafetyMode = e.target.checked;
+      await S.saveRoom(room);
+      toast(
+        e.target.checked
+          ? '세이프티 모드를 켰어요 (크랙 순정 세이프티 영문 지침 적용).'
+          : '세이프티 모드를 껐어요 (언세이프티 · 성인 서사 허용).'
+      );
+    });
     $('drChkAntiImp').onchange = async (e) => {
       room.preventUserImpersonation = e.target.checked;
       if (e.target.checked && p.commonRules?.enabled === false) {
@@ -4157,26 +4416,39 @@
           return '';
         };
 
-        const renderInjectRow = ({ key, dotVar, title, chars, active, desc, swId = '', jumpTab = '', extraBtnId = '', extraBtnLbl = '' }) => `
-          <div class="sw-row sw-stack">
-            <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-              <div style="display:flex;align-items:flex-start;gap:9px;min-width:0;flex:1">
-                <span class="sw-dot" style="background:${dotVar};margin-top:4px"></span>
+        const renderInjectRow = ({ key, dotVar, title, chars, active, desc, swId = '', jumpTab = '', extraBtnId = '', extraBtnLbl = '' }) => {
+          const isOpen = expandedPreviewKey === key;
+          const sharePct = active && chars > 0 ? Math.max(1, Math.round((chars / totalAll) * 100)) : 0;
+          return `
+          <div class="sw-row sw-catrow" style="flex-direction:column;align-items:stretch;gap:0;padding:0 14px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%">
+              <button type="button" class="sw-catbtn" data-rph-preview="${key}" title="클릭하여 실제 주입 원문 열기/닫기">
+                <span class="sw-dot" style="background:${dotVar}"></span>
                 <div class="sw-rm">
                   <div class="sw-t">${esc(title)}</div>
                   <div class="sw-sub">${esc(desc)}</div>
                 </div>
-              </div>
-              <div style="display:flex;align-items:center;gap:7px;flex:none">
-                <span class="sw-val">${active ? `${chars.toLocaleString()}자` : '꺼짐'}</span>
-                <button type="button" class="sw-btn" data-rph-preview="${key}">${expandedPreviewKey === key ? '원문 닫기' : '원문 보기'}</button>
-                ${jumpTab ? `<button type="button" class="sw-btn" data-rph-jump="${jumpTab}">편집</button>` : ''}
-                ${extraBtnId ? `<button type="button" class="sw-btn" id="${extraBtnId}">${esc(extraBtnLbl)}</button>` : ''}
-                ${swId ? `<input type="checkbox" class="sw-sw" id="${swId}" ${active ? 'checked' : ''}>` : ''}
-              </div>
+                <span class="sw-val">${active ? `${chars.toLocaleString()}자${sharePct ? ` · ${sharePct}%` : ''}` : '꺼짐'}</span>
+                <span class="sw-chev ${isOpen ? 'open' : ''}">›</span>
+              </button>
+              ${swId ? `<input type="checkbox" class="sw-sw" id="${swId}" ${active ? 'checked' : ''}>` : `<span class="sw-sw-gap"></span>`}
             </div>
-            ${expandedPreviewKey === key ? `<pre class="sw-pre">${esc(getRawPreviewForKey(key))}</pre>` : ''}
+            ${
+              isOpen
+                ? `<div style="padding:2px 0 12px 19px;display:flex;flex-direction:column;gap:8px">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                      <span class="sw-sub">실제 AI 전송 원문</span>
+                      <div style="display:flex;gap:6px">
+                        ${jumpTab ? `<button type="button" class="sw-btn" data-rph-jump="${jumpTab}">세부 설정 편집 ›</button>` : ''}
+                        ${extraBtnId ? `<button type="button" class="sw-btn" id="${extraBtnId}">${esc(extraBtnLbl)} ›</button>` : ''}
+                      </div>
+                    </div>
+                    <pre class="sw-pre">${esc(getRawPreviewForKey(key))}</pre>
+                  </div>`
+                : ''
+            }
           </div>`;
+        };
 
         bodyHtml = `
           <div class="sw-sec-h">
@@ -4189,8 +4461,8 @@
                 <div class="sw-t">AI에게 장기 기억 보내기</div>
                 <div class="sw-sub">${
                   stats.masterOn
-                    ? '켜짐 · 요약 메모리·현재 상황·인물 관계를 매 턴 <long_term_memory> 블록으로 전달합니다'
-                    : '꺼짐 · 아래 스위치를 켜면 저장된 장기 기억을 AI에게 전달합니다'
+                    ? '켜짐 · 요약 메모리·현재 상황·인물 관계를 매 턴 장기 기억 블록으로 전달합니다'
+                    : '꺼짐 · 오른쪽 스위치를 켜면 저장된 장기 기억을 AI에게 전달합니다'
                 }</div>
               </div>
               <input type="checkbox" class="sw-sw" id="rphSwMaster" ${stats.masterOn ? 'checked' : ''}>
@@ -4244,17 +4516,17 @@
                 ${segPersona > 0 ? `<span style="width:${pct(segPersona)}%;background:var(--sw-b3)"></span>` : ''}
                 ${segWorld > 0 ? `<span style="width:${pct(segWorld)}%;background:var(--sw-b4)"></span>` : ''}
               </div>
-              <div class="sw-sub">각 줄의 <b>[원문 보기]</b>를 누르면 AI에게 실제로 들어가는 텍스트를 한 글자도 빠짐없이 확인할 수 있습니다.</div>
+              <div class="sw-sub">각 항목 줄을 누르면 이번 턴 AI에게 실제로 들어가는 원문 텍스트를 한 글자도 빠짐없이 열람할 수 있습니다.</div>
             </div>
 
             ${renderInjectRow({
               key: 'rules',
               dotVar: 'var(--sw-b1)',
-              title: '① 공통 서사 · 문체 보호 규칙 (<system_core_rules>)',
+              title: '공통 서사 · 문체 보호 규칙',
               chars: stats.commonRuleChars,
               active: stats.commonOn,
               desc: stats.commonOn
-                ? `활성(${stats.commonActiveNames.join(' · ')}) — 유저 대사·속마음 대필과 독심, 질문형 끝맺음, 번역투 상투어를 막습니다`
+                ? `활성(${stats.commonActiveNames.join(' · ')})`
                 : '꺼짐 — 작품 원본 프롬프트만 전달합니다',
               swId: 'rphSwCommonRules',
               jumpTab: 'tuning',
@@ -4263,20 +4535,20 @@
             ${renderInjectRow({
               key: 'tuning',
               dotVar: 'var(--sw-b1)',
-              title: `② 모델별 편향 보정 (<model_calibration> · ${stats.tuningLabel})`,
+              title: `모델별 편향 보정 (${stats.tuningLabel})`,
               chars: stats.tuningChars,
               active: stats.tuningChars > 0,
-              desc: '선택한 AI 모델(Gemini / Claude / GPT / DeepSeek / Qwen) 고유의 요약병·과잉순화·번역투 습관을 교정합니다',
+              desc: '선택한 AI 모델 고유의 요약병·과잉순화·번역투 습관 자동 교정',
               jumpTab: 'tuning',
             })}
 
             ${renderInjectRow({
               key: 'cards',
               dotVar: 'var(--sw-b2)',
-              title: `③ 요약 메모리 카드 (활성 ${stats.cardsActive}/${stats.cardsTotal}장)`,
+              title: `요약 메모리 카드 (활성 ${stats.cardsActive}/${stats.cardsTotal}장)`,
               chars: stats.cardsChars,
               active: stats.masterOn && flags.useSummaryCards,
-              desc: '이전 대화가 컨텍스트 창 밖으로 밀려나도 핵심 사건·약속·관계 전환점을 잊지 않게 고정 주입합니다',
+              desc: '이전 대화가 컨텍스트 창 밖으로 밀려나도 핵심 사건·약속을 고정 주입',
               swId: 'rphSwCards',
               jumpTab: 'ltm',
             })}
@@ -4284,10 +4556,10 @@
             ${renderInjectRow({
               key: 'sit',
               dotVar: 'var(--sw-b2)',
-              title: '④ 현재 상황 · 사건 일지 · 복선 · 최신 시점 동기화',
+              title: '현재 상황 · 사건 일지 · 복선 동기화',
               chars: stats.sitChars + stats.anchorChars,
               active: stats.masterOn && flags.useSituation,
-              desc: '현재 날짜·장소·직전 HUD 상태 주석과 시간순 사건 일지·미회수 복선을 동기화합니다',
+              desc: '현재 날짜·장소·직전 HUD 상태 주석과 시간순 사건 일지·미회수 복선',
               swId: 'rphSwSit',
               jumpTab: 'threads',
             })}
@@ -4295,10 +4567,10 @@
             ${renderInjectRow({
               key: 'rel',
               dotVar: 'var(--sw-b2)',
-              title: `⑤ 인물 관계 · 인지 격리 (${stats.relCount}명)`,
+              title: `인물 관계 · 인지 격리 (${stats.relCount}명)`,
               chars: stats.relChars,
               active: stats.masterOn && flags.useRelations,
-              desc: '등장인물이 직접 보고 들어 아는 사실과 아직 모르는 비밀을 분리해 전지적 독심을 원천 차단합니다',
+              desc: '인물이 직접 보고 들어 아는 사실과 모르는 비밀을 분리해 전지적 독심 차단',
               swId: 'rphSwRel',
               jumpTab: 'relations',
             })}
@@ -4306,10 +4578,10 @@
             ${renderInjectRow({
               key: 'lore',
               dotVar: 'var(--sw-b3)',
-              title: `⑥ 방 자료집 · 키워드북 (방 카드 ${stats.loreCount}장 · 작품 키워드 ${(story.keywordBook || []).length}개)`,
+              title: `방 자료집 · 키워드북 (방 ${stats.loreCount}장 · 작품 ${(story.keywordBook || []).length}개)`,
               chars: stats.loreChars,
               active: flags.useLorebook,
-              desc: '대화에 특정 단어가 등장한 턴에만 절취선 아래에 동적으로 끼워 넣어 캐시를 깨지 않고 설정을 보충합니다',
+              desc: '대화에 특정 단어가 등장한 턴에만 절취선 아래에 동적 주입',
               swId: 'rphSwLore',
               jumpTab: 'lore',
             })}
@@ -4317,24 +4589,24 @@
             ${renderInjectRow({
               key: 'persona',
               dotVar: 'var(--sw-b3)',
-              title: `⑦ 내 대화 프로필 (${persona.name || '유저'}) · 유저노트`,
+              title: `내 대화 프로필 (${persona.name || '유저'}) · 유저노트`,
               chars: stats.personaChars + (flags.useUserNote ? stats.noteChars : 0),
               active: flags.useUserNote || stats.personaChars > 0,
-              desc: `내 프로필 ${stats.personaChars.toLocaleString()}자 + 이 방 유저노트 ${
+              desc: `내 프로필 ${stats.personaChars.toLocaleString()}자 · 이 방 유저노트 ${
                 flags.useUserNote ? `${stats.noteChars.toLocaleString()}자 반영 중` : '꺼짐'
               }`,
               swId: 'rphSwNote',
               extraBtnId: 'rphBtnEditUserNoteModal',
-              extraBtnLbl: '유저노트',
+              extraBtnLbl: '유저노트 편집',
             })}
 
             ${renderInjectRow({
               key: 'world',
               dotVar: 'var(--sw-b4)',
-              title: '⑧ 작품 세계관 · 시작 상황 (<story_world_setting>)',
+              title: '작품 세계관 · 시작 상황',
               chars: stats.storyChars + stats.startSitChars,
               active: stats.storyChars + stats.startSitChars > 0,
-              desc: `작품 프롬프트 ${stats.storyChars.toLocaleString()}자 + 시작 설정(${startSet?.name || '기본'}) ${stats.startSitChars.toLocaleString()}자 (상단 캐시 고정)`,
+              desc: `작품 프롬프트 ${stats.storyChars.toLocaleString()}자 · 시작 설정(${startSet?.name || '기본'}) ${stats.startSitChars.toLocaleString()}자`,
             })}
           </div>`;
       } else if (curTab === 'ltm') {
@@ -4545,6 +4817,7 @@
                 <div class="sw-sub">상황 이미지가 등록된 작품에서 AI가 <code>{{img::...}}</code> 태그를 넣는 빈도</div>
               </div>
               <select class="sw-inp" id="rphSelImgRule" style="width:180px">
+                <option value="crack_native" ${!cr.imageRuleMode || cr.imageRuleMode === 'crack_native' ? 'selected' : ''}>크랙 순정 (## img rule)</option>
                 <option value="auto_2" ${cr.imageRuleMode === 'auto_2' ? 'selected' : ''}>이미지 작품 응답당 2장</option>
                 <option value="always_2" ${cr.imageRuleMode === 'always_2' ? 'selected' : ''}>항상 2장 강제</option>
                 <option value="off" ${cr.imageRuleMode === 'off' ? 'selected' : ''}>제한 안 함</option>
@@ -5886,7 +6159,7 @@
                   </div>
                   <div class="field-block">
                     <span class="small sub">최대 출력 토큰</span>
-                    <input type="number" class="inp" id="stMaxTok" value="${p.maxTokens}" min="512" max="16384">
+                    <input type="number" class="inp" id="stMaxTok" value="${p.maxTokens}" min="1024" max="32768">
                   </div>
                   <div class="field-block">
                     <span class="small sub">창의성 (Temperature)</span>
@@ -5985,6 +6258,7 @@
               <div class="field-block">
                 <span class="small sub">상황 이미지 출력 개수</span>
                 <select class="inp" id="stCrImgMode">
+                  <option value="crack_native" ${!cr.imageRuleMode || cr.imageRuleMode === 'crack_native' ? 'selected' : ''}>크랙 순정 (## img rule)</option>
                   <option value="auto_2" ${cr.imageRuleMode === 'auto_2' ? 'selected' : ''}>이미지 있는 작품 응답당 2장</option>
                   <option value="always_2" ${cr.imageRuleMode === 'always_2' ? 'selected' : ''}>항상 2장</option>
                   <option value="off" ${cr.imageRuleMode === 'off' ? 'selected' : ''}>제한 안 함</option>
@@ -6101,7 +6375,7 @@
           if ($('stThinkLevel')) p.thinkLevel = $('stThinkLevel').value;
           if ($('stClaudeCacheTtl')) p.claudeCacheTtl = $('stClaudeCacheTtl').value;
           if ($('stCtxMsgs')) p.contextMessages = Number($('stCtxMsgs').value) || 20;
-          if ($('stMaxTok')) p.maxTokens = Number($('stMaxTok').value) || 4096;
+          if ($('stMaxTok')) p.maxTokens = Number($('stMaxTok').value) || 8192;
           if ($('stTemp')) p.temperature = Number($('stTemp').value) || 0.85;
         } else if (curSection === 'account') {
           if ($('stGdUrl')) {
@@ -6116,7 +6390,7 @@
             ...L.DEFAULT_COMMON_RULES_CFG,
             ...(p.commonRules || {}),
             enabled: $('stCrEnabled')?.checked !== false,
-            imageRuleMode: $('stCrImgMode')?.value || 'auto_2',
+            imageRuleMode: $('stCrImgMode')?.value || 'crack_native',
           };
           if ($('stTuningMode')) p.tuningMode = $('stTuningMode').value;
           if ($('stRpModel')) p.rpSummarizerModel = $('stRpModel').value;
@@ -7440,53 +7714,70 @@
       });
     };
 
+    const openFolderOverflowPopover = (anchorEl, fid) => {
+      const folders = state.prefs.roomFolders || [];
+      const fld = folders.find((f) => f.id === fid);
+      if (!fld) return;
+      openPopoverNear(
+        anchorEl,
+        `<div style="font-weight:750;font-size:12.5px;padding:4px 6px 8px">${esc(fld.name)}</div>
+         <button type="button" class="nav-btn" id="popRenFld">이름 바꾸기</button>
+         <button type="button" class="nav-btn" style="color:var(--down)" id="popDelFld">삭제하기 (대화는 유지)</button>`,
+        { compact: true }
+      );
+      $('popRenFld').onclick = () => {
+        closePopover();
+        openTextInputModal({
+          title: '보관함 이름 바꾸기',
+          label: '새 이름',
+          initialValue: fld.name,
+          confirmText: '저장',
+          onConfirm: async (next) => {
+            fld.name = next;
+            await savePrefs();
+            renderSidebarAndCounts();
+            if (state.nav === 'chats') renderChatRoomsView();
+          },
+        });
+      };
+      $('popDelFld').onclick = async () => {
+        closePopover();
+        state.prefs.roomFolders = folders.filter((f) => f.id !== fid);
+        if (state.activeFolderId === fid) state.activeFolderId = '';
+        await savePrefs();
+        renderSidebarAndCounts();
+        if (state.nav === 'chats') renderChatRoomsView();
+        toast(`보관함 「${fld.name}」을(를) 삭제했어요.`);
+      };
+    };
+
     $('btnCreateFolderFab')?.addEventListener('click', () => window.__openCreateFolderModal());
     $('btnCreateFolderInline')?.addEventListener('click', () => window.__openCreateFolderModal());
+    $('sideEpisodesSection')?.addEventListener('click', (e) => {
+      const backBtn = e.target.closest('[data-cr-drill-back]');
+      if (backBtn) {
+        e.stopPropagation();
+        state.activeFolderId = '';
+        renderSidebarAndCounts();
+        return;
+      }
+      const drillMenu = e.target.closest('[data-folder-menu]');
+      if (drillMenu) {
+        e.stopPropagation();
+        openFolderOverflowPopover(drillMenu, drillMenu.dataset.folderMenu);
+      }
+    });
     $('sideFolderList')?.addEventListener('click', (e) => {
       const menuBtn = e.target.closest('[data-folder-menu]');
       if (menuBtn) {
         e.stopPropagation();
-        const fid = menuBtn.dataset.folderMenu;
-        const folders = state.prefs.roomFolders || [];
-        const fld = folders.find((f) => f.id === fid);
-        if (!fld) return;
-        openPopoverNear(
-          menuBtn,
-          `<div style="font-weight:750;font-size:12.5px;padding:4px 6px 8px">${esc(fld.name)}</div>
-           <button type="button" class="nav-btn" id="popRenFld">이름 바꾸기</button>
-           <button type="button" class="nav-btn" style="color:var(--down)" id="popDelFld">삭제하기 (대화는 유지)</button>`,
-          { compact: true }
-        );
-        $('popRenFld').onclick = () => {
-          closePopover();
-          openTextInputModal({
-            title: '보관함 이름 바꾸기',
-            label: '새 이름',
-            initialValue: fld.name,
-            confirmText: '저장',
-            onConfirm: async (next) => {
-              fld.name = next;
-              await savePrefs();
-              renderSidebarAndCounts();
-              if (state.nav === 'chats') renderChatRoomsView();
-            },
-          });
-        };
-        $('popDelFld').onclick = async () => {
-          closePopover();
-          state.prefs.roomFolders = folders.filter((f) => f.id !== fid);
-          if (state.activeFolderId === fid) state.activeFolderId = '';
-          await savePrefs();
-          renderSidebarAndCounts();
-          if (state.nav === 'chats') renderChatRoomsView();
-          toast(`보관함 「${fld.name}」을(를) 삭제했어요.`);
-        };
+        openFolderOverflowPopover(menuBtn, menuBtn.dataset.folderMenu);
         return;
       }
       const row = e.target.closest('[data-pick-folder]');
       if (row) {
         const fid = row.dataset.pickFolder;
-        state.activeFolderId = state.activeFolderId === fid ? '' : fid; // 같은 보관함을 다시 누르면 전체 보기로 토글!
+        state.activeFolderId = state.activeFolderId === fid ? '' : fid;
         renderSidebarAndCounts();
       }
     });
@@ -7758,48 +8049,64 @@
       $('chatDrawer').hidden = true;
     };
 
-    // 크랙 대화 모델 선택 팝오버 (Google Gemini 4 Neon · Anthropic Claude 5.6 · OpenAI GPT-6.3 · DeepSeek V4 · OpenRouter 전체 노출!)
+    // 크랙 대화 모델 선택 팝오버 (★ 즐겨찾기 기본 탭 + 별표 1클릭 고정/해제 + 빠른 검색 + 모델별 대표색 표시!)
     $('btnModelQuick').onclick = (e) => {
       e.stopPropagation();
       const curProv = String(state.prefs.activeModel || '').split(':')[0];
-      let mTab = 'all';
+      let mTab = 'fav';
+      let mQuery = '';
+
+      const toggleFavModel = async (val) => {
+        const curList = Array.isArray(state.prefs.favoriteModels)
+          ? [...state.prefs.favoriteModels]
+          : [...(L.DEFAULT_FAVORITE_MODELS || [])];
+        const idx = curList.indexOf(val);
+        if (idx >= 0) curList.splice(idx, 1);
+        else curList.unshift(val);
+        state.prefs.favoriteModels = curList;
+        await savePrefs();
+      };
 
       const paintModelPop = () => {
         const models = L.listSelectableModels(state.prefs, state.secrets);
+        const favCount = models.filter((m) => m.isFavorite).length;
         const provTabs = [
+          ['fav', `★ 즐겨찾기 (${favCount})`, models.some((m) => m.isFavorite && m.hasKey)],
           ['all', '전체', models.some((m) => m.hasKey)],
-          ['gemini', 'Google Gemini', Boolean(state.secrets?.keys?.gemini)],
-          ['claude', 'Anthropic Claude', Boolean(state.secrets?.keys?.claude)],
-          ['openai', 'OpenAI (GPT)', Boolean(state.secrets?.keys?.openai)],
+          ['gemini', 'Gemini', Boolean(state.secrets?.keys?.gemini)],
+          ['claude', 'Claude', Boolean(state.secrets?.keys?.claude)],
+          ['openai', 'GPT', Boolean(state.secrets?.keys?.openai)],
           ['deepseek', 'DeepSeek', Boolean(state.secrets?.keys?.deepseek)],
           ['openrouter', 'OpenRouter', Boolean(state.secrets?.keys?.openrouter)],
-          ['other', 'Groq · Qwen · 커스텀', models.some((m) => ['groq', 'qwen', 'custom'].includes(m.provKey) && m.hasKey)],
+          ['other', '기타 · 커스텀', models.some((m) => ['groq', 'qwen', 'custom'].includes(m.provKey) && m.hasKey)],
         ];
 
         let filteredModels;
-        if (mTab === 'all') {
-          // 전체 탭: 키가 연결된 모든 모델 우선 + 키가 미연결된 제공자의 주요 최신 플래그십도 숨기지 않고 모두 표시!
+        if (mTab === 'fav') {
+          const favs = models.filter((m) => m.isFavorite);
+          filteredModels = [...favs.filter((m) => m.hasKey), ...favs.filter((m) => !m.hasKey)];
+        } else if (mTab === 'all') {
           const connected = models.filter((m) => m.hasKey);
-          const unconnHighlights = [];
-          const perProvCap = {};
-          for (const m of models) {
-            if (m.hasKey) continue;
-            if (!['gemini', 'claude', 'openai', 'deepseek', 'openrouter'].includes(m.provKey)) continue;
-            perProvCap[m.provKey] = (perProvCap[m.provKey] || 0) + 1;
-            if (perProvCap[m.provKey] <= 4) unconnHighlights.push(m);
-          }
-          filteredModels = [...connected, ...unconnHighlights];
+          const unconn = models.filter((m) => !m.hasKey);
+          filteredModels = [...connected, ...unconn];
         } else if (mTab === 'other') {
           filteredModels = models.filter((m) => ['groq', 'qwen', 'custom'].includes(m.provKey));
         } else {
           filteredModels = models.filter((m) => m.provKey === mTab);
         }
 
+        const qTrim = mQuery.trim().toLowerCase();
+        if (qTrim) {
+          filteredModels = models.filter((m) =>
+            `${m.label} ${m.model} ${m.providerTitle || ''} ${m.provKey}`.toLowerCase().includes(qTrim)
+          );
+        }
+
         const curThink = ['low', 'medium', 'high'].includes(state.prefs.thinkLevel) ? state.prefs.thinkLevel : 'medium';
 
         openPopoverNear(
           $('btnModelQuick'),
-          `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+          `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:none">
              <strong style="font-size:13.5px">대화 모델 선택</strong>
              <div style="display:inline-flex;align-items:center;gap:4px">
                <span class="sub small" style="margin-right:2px">생각 깊이:</span>
@@ -7820,56 +8127,92 @@
              ${provTabs
                .map(
                  ([tk, tlbl, ok]) =>
-                   `<button type="button" class="cr-mpop-tab ${mTab === tk ? 'on' : ''}" data-mpop-tab="${tk}">
-                      ${tk !== 'all' ? `<span class="dot ${ok ? 'ok' : 'idle'}"></span>` : ''}
+                   `<button type="button" class="cr-mpop-tab ${!qTrim && mTab === tk ? 'on' : ''}" data-mpop-tab="${tk}">
+                      ${tk !== 'all' && tk !== 'fav' ? `<span class="dot ${ok ? 'ok' : 'idle'}"></span>` : ''}
                       <span>${esc(tlbl)}</span>
                     </button>`
                )
                .join('')}
            </div>
 
+           <label class="cr-mpop-search">
+             ${CRACK_ICONS.search}
+             <input type="search" id="inpModelPopSearch" value="${esc(mQuery)}" placeholder="모델명 빠른 검색 (예: Neon, Opus 5.6, V4 Pro, GPT-6.3)…">
+           </label>
+
            <div class="cr-mpop-grid">
              ${
                !filteredModels.length
-                 ? `<div class="sub small" style="grid-column:1/-1;padding:20px 8px;text-align:center">등록된 모델이 없습니다. 아래 <b>[AI 키 연결 · 모델 추가]</b>를 눌러 등록해 주세요.</div>`
+                 ? `<div class="sub small" style="grid-column:1/-1;padding:24px 8px;text-align:center;line-height:1.55">${
+                     mTab === 'fav' && !qTrim
+                       ? '즐겨찾기한 모델이 없습니다. 다른 탭에서 모델 오른쪽 상단 <b>☆</b> 별표를 눌러 내 즐겨찾기에 담아 보세요.'
+                       : '일치하는 모델이 없습니다. 아래 <b>[AI 키 연결 · 최신 모델 불러오기]</b>에서 직접 추가할 수 있습니다.'
+                   }</div>`
                  : filteredModels
                      .map((m) => {
                        const isCur = m.value === state.prefs.activeModel;
                        const parts = String(m.label || '').split('·');
                        const titleTxt = (parts[0] || m.shortName).trim();
-                       const subTxt = parts.slice(1).join('·').trim() || L.BUILTIN_PROVIDERS[m.provKey]?.name || m.model;
+                       const subTxt = parts.slice(1).join('·').trim() || m.providerTitle || m.model;
+                       const mAccent = getModelAccentSpec(m.value);
                        return `
-                         <button type="button" class="cr-mcard ${isCur ? 'on' : ''}" data-pick-model="${esc(m.value)}" data-pick-prov="${esc(
-                         m.provKey
-                       )}" data-has-key="${m.hasKey ? '1' : '0'}">
-                           <div class="cr-mcard-top">
-                             <span class="cr-mcard-name">${esc(titleTxt)}</span>
-                             ${
-                               m.hasKey
-                                 ? `<span class="tag ${m.costEst?.isFree ? 'green' : ''}" style="font-size:10.5px;padding:1px 6px;flex:none">${esc(
-                                     m.costEst?.shortBadge || '0원'
-                                   )}</span>`
-                                 : `<span class="tag" style="font-size:10.5px;padding:1px 6px;flex:none">키 연결 ›</span>`
-                             }
-                           </div>
-                           <div class="cr-mcard-desc">${esc(subTxt)}</div>
-                         </button>`;
+                         <div class="cr-mcard-wrap">
+                           <button type="button" class="cr-mcard ${isCur ? 'on' : ''}" style="${
+                         isCur ? `border-color:${mAccent.bg}` : ''
+                       }" data-pick-model="${esc(m.value)}" data-pick-prov="${esc(m.provKey)}" data-has-key="${
+                         m.hasKey ? '1' : '0'
+                       }">
+                             <div class="cr-mcard-top">
+                               <span style="width:8px;height:8px;border-radius:9999px;background:${mAccent.bg};flex:none"></span>
+                               <span class="cr-mcard-name">${esc(titleTxt)}</span>
+                               ${
+                                 m.hasKey
+                                   ? `<span class="tag ${m.costEst?.isFree ? 'green' : ''}" style="font-size:10.5px;padding:1px 6px;flex:none">${esc(
+                                       m.costEst?.shortBadge || '0원'
+                                     )}</span>`
+                                   : `<span class="tag" style="font-size:10.5px;padding:1px 6px;flex:none">키 연결 ›</span>`
+                               }
+                             </div>
+                             <div class="cr-mcard-meta">
+                               <span class="cr-mcard-prov">${esc(m.providerTitle || m.provKey)}</span>
+                               <span class="cr-mcard-desc">${esc(subTxt)}</span>
+                             </div>
+                           </button>
+                           <button type="button" class="cr-mcard-star ${m.isFavorite ? 'is-fav' : ''}" data-fav-model="${esc(
+                         m.value
+                       )}" title="${m.isFavorite ? '즐겨찾기 해제' : '즐겨찾기에 추가'}">${m.isFavorite ? '★' : '☆'}</button>
+                         </div>`;
                      })
                      .join('')
              }
            </div>
 
-           <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;gap:6px;flex-wrap:wrap">
+           <div style="border-top:1px solid var(--border-subtle);padding-top:8px;display:flex;gap:6px;flex-wrap:wrap;flex:none">
              <button type="button" class="btn sm soft" style="flex:1.4" id="btnPopOpenApiSettings">AI 키 연결 · 최신 모델 불러오기</button>
              <button type="button" class="btn sm" style="flex:1" id="btnPopOpenUsageLedger">사용량 · 예상 금액</button>
            </div>`,
-          { extraClass: 'cr-model-pop', widthHint: 560 }
+          { extraClass: 'cr-model-pop', widthHint: 576 }
         );
+
+        const searchInp = $('inpModelPopSearch');
+        if (searchInp) {
+          searchInp.oninput = (ev) => {
+            mQuery = ev.target.value;
+            const pos = ev.target.selectionStart;
+            paintModelPop();
+            const nextInp = $('inpModelPopSearch');
+            if (nextInp) {
+              nextInp.focus();
+              try { nextInp.setSelectionRange(pos, pos); } catch (_) {}
+            }
+          };
+        }
 
         $('popoverRoot').querySelectorAll('[data-mpop-tab]').forEach((b) => {
           b.onclick = (ev) => {
             ev.stopPropagation();
             mTab = b.dataset.mpopTab;
+            mQuery = '';
             paintModelPop();
           };
         });
@@ -7878,6 +8221,13 @@
             ev.stopPropagation();
             state.prefs.thinkLevel = b.dataset.mpopThink;
             await savePrefs();
+            paintModelPop();
+          };
+        });
+        $('popoverRoot').querySelectorAll('[data-fav-model]').forEach((b) => {
+          b.onclick = async (ev) => {
+            ev.stopPropagation();
+            await toggleFavModel(b.dataset.favModel);
             paintModelPop();
           };
         });
@@ -7900,7 +8250,7 @@
           };
         });
         $('btnPopOpenApiSettings').onclick = () => {
-          const targetProv = mTab !== 'all' && mTab !== 'other' ? mTab : curProv;
+          const targetProv = !['all', 'fav', 'other'].includes(mTab) ? mTab : curProv;
           closePopover();
           openSettingsModal('ai', L.BUILTIN_PROVIDERS[targetProv] ? targetProv : '');
         };
@@ -9108,7 +9458,7 @@
       };
       const curLenMode = state.prefs?.replyLengthMode || 'dearest_1500';
       const refSpecs = [
-        ['Gemini 3.8 / 2.5 Flash 무료 티어 · Groq', 'gemini:gemini-3.8-flash'],
+        ['Gemini 3.8 Flash 무료 티어 · Groq', 'gemini:gemini-3.8-flash'],
         ['DeepSeek V4.1 Flash / V3 (초고속·초저가)', 'deepseek:deepseek-flash'],
         ['DeepSeek V4 Pro (고밀도 추론)', 'deepseek:deepseek-v4-pro'],
         ['GPT-6 Luna / GPT-5 Mini (경량·저가)', 'openai:gpt-6-luna'],
@@ -9259,8 +9609,15 @@
 
   async function init() {
     if ('serviceWorker' in navigator && /^https?:$/i.test(location.protocol)) {
+      let swReloading = false;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || swReloading || state.busyAbort) return;
+        swReloading = true;
+        location.reload();
+      });
       navigator.serviceWorker
-        .register('./sw.js?v=4.0.0')
+        .register('./sw.js?v=4.1.0')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
@@ -9271,11 +9628,14 @@
     if (!checkAndShowLoginGate()) {
       if (S.isAnyCloudReady()) {
         S.syncAllWithCloud()
-          .then(() => reloadAllData())
           .then(() => {
-            if (state.nav === 'stories') renderStoriesGrid();
-            else if (state.nav === 'chats') renderChatRoomsView();
-            else if (state.nav === 'chatroom') renderActiveChatRoom();
+            if (state.busyAbort) return;
+            return reloadAllData().then(() => {
+              if (state.busyAbort) return;
+              if (state.nav === 'stories') renderStoriesGrid();
+              else if (state.nav === 'chats') renderChatRoomsView();
+              else if (state.nav === 'chatroom') renderActiveChatRoom();
+            });
           })
           .catch((e) => console.warn('[Auto Cloud Sync]', e));
       }

@@ -10,12 +10,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=4.0.0" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.1.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.0.0" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=4.0.0">
-  <link rel="stylesheet" href="./css/app.css?v=4.0.0">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.0.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.1.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/app.css?v=4.1.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.1.0">
   <script>
     try {
       var _qs = location.search || '';
@@ -49,9 +49,9 @@
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
       </button>
       <button type="button" class="cr-brand-logo" id="btnCrackBrandHome" title="스토리 홈">
-        <span>크랙</span><span class="cr-brand-dot" aria-hidden="true"></span>
+        <span>디어리스트</span>
       </button>
-      <nav class="cr-gnb-nav" aria-label="크랙 메뉴">
+      <nav class="cr-gnb-nav" aria-label="메인 메뉴">
         <button type="button" class="cr-gnb-link on" data-crack-nav="stories">내 작품</button>
         <button type="button" class="cr-gnb-link" data-crack-nav="builder">작품 제작</button>
         <button type="button" class="cr-gnb-link" id="btnCrackOpenPersonas">대화 프로필</button>
@@ -121,10 +121,9 @@
       </div>
 
       <div class="crack-side-body">
-        <!-- 크랙버전 전용 좌측 상단 언더라인 탭 (에피소드 | 보관함) -->
+        <!-- 크랙버전 전용 좌측 상단 언더라인 탭 (크랙 실화면 동일: 에피소드 단일 탭) -->
         <div class="crack-side-top-tabs crack-only-ui" role="tablist">
           <button type="button" class="cr-side-utab on" data-cr-sidetab="all">에피소드</button>
-          <button type="button" class="cr-side-utab" data-cr-sidetab="folders">보관함</button>
         </div>
 
         <div class="side-top-zone">
@@ -170,10 +169,12 @@
           </div>
         </div>
 
-        <!-- 크랙버전 좌측 하단 플로팅 '보관함 만들기' 원형 버튼 -->
-        <button type="button" class="cr-side-fab crack-only-ui" id="btnCrackCreateFolderFab" title="보관함 만들기">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-          <span>보관함 만들기</span>
+        <!-- 크랙버전 좌측 하단 플로팅 보관함 만들기 40x40 원형 FAB (크랙 실화면 1:1) -->
+        <button type="button" class="cr-side-fab crack-only-ui" id="btnCrackCreateFolderFab" title="보관함 만들기" aria-label="보관함 만들기">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/>
+            <path d="M12 10.5v5.5M9.25 13.25h5.5"/>
+          </svg>
         </button>
       </div>
     </aside>
@@ -236,7 +237,7 @@
 
             <!-- 카테고리 태그 바 -->
             <div class="crack-cat-strip" id="segStoryFilter">
-              <button type="button" class="cat-pill on" data-filter="all">♥ 전체</button>
+              <button type="button" class="cat-pill on" data-filter="all">전체</button>
               <button type="button" class="cat-pill" data-filter="recent">최근 플레이</button>
               <span id="dynamicTagPills" style="display:contents"></span>
             </div>
@@ -273,7 +274,7 @@
         <!-- 3. 스토리 제작 · 수정 -->
         <section class="view-pane" id="viewBuilder" hidden>
           <div class="sub-view-toolbar">
-            <button type="button" class="btn sm" id="btnBuilderCancel">◄ 스토리 홈</button>
+            <button type="button" class="btn sm" id="btnBuilderCancel">← 내 작품</button>
             <h2 id="builderHeading" class="sub-view-title">
               <img src="./icons/px/kuromi/px_quill.png" alt="" width="18" height="18" class="px-img">
               <span>스토리 제작</span>
@@ -383,6 +384,9 @@
                         <div class="comp-tools-right">
                           <button type="button" class="model-capsule" id="btnModelQuick" title="대화 AI 모델 선택">
                             <span class="dot ok" id="chatModelDot"></span>
+                            <span class="model-bolt-ico" id="chatModelBolt" aria-hidden="true">
+                              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M13.5 2 5 13.2h6.2L9.8 22 19 10.4h-6.3L13.5 2Z"/></svg>
+                            </span>
                             <span id="chatModelLabel">모델 선택</span>
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                           </button>
@@ -497,16 +501,16 @@
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=4.0.0"></script>
-  <script src="./js/qr-sync.js?v=4.0.0"></script>
-  <script src="./js/crack-txt-parser.js?v=4.0.0"></script>
-  <script src="./js/renderer.js?v=4.0.0"></script>
-  <script src="./js/storage.js?v=4.0.0"></script>
-  <script src="./js/crack-log-importer.js?v=4.0.0"></script>
-  <script src="./js/llm.js?v=4.0.0"></script>
-  <script src="./js/rp-helper.js?v=4.0.0"></script>
-  <script src="./js/fx-painter.js?v=4.0.0"></script>
-  <script src="./js/tutorial.js?v=4.0.0"></script>
-  <script src="./js/app.js?v=4.0.0"></script>
+  <script src="./js/pixel-icons.js?v=4.1.0"></script>
+  <script src="./js/qr-sync.js?v=4.1.0"></script>
+  <script src="./js/crack-txt-parser.js?v=4.1.0"></script>
+  <script src="./js/renderer.js?v=4.1.0"></script>
+  <script src="./js/storage.js?v=4.1.0"></script>
+  <script src="./js/crack-log-importer.js?v=4.1.0"></script>
+  <script src="./js/llm.js?v=4.1.0"></script>
+  <script src="./js/rp-helper.js?v=4.1.0"></script>
+  <script src="./js/fx-painter.js?v=4.1.0"></script>
+  <script src="./js/tutorial.js?v=4.1.0"></script>
+  <script src="./js/app.js?v=4.1.0"></script>
 </body>
 </html>

@@ -510,10 +510,11 @@ textarea.inp {
 .num { font-family: var(--font-pixel); font-variant-numeric: tabular-nums; }
 .link { color: var(--accent); text-decoration: underline; font-family: var(--font-pixel); cursor: pointer; }
 
-/* 평면 2D 파스텔 픽셀 토스트 */
+/* 평면 2D 파스텔 픽셀 토스트 (상단 헤더를 절대 가리지 않도록 하단 중앙 배치) */
 .toast {
   position: fixed;
-  top: calc(46px + env(safe-area-inset-top, 0px));
+  top: auto;
+  bottom: calc(34px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 5000;

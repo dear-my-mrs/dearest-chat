@@ -491,7 +491,7 @@ ${R.applyMacros(transcript, ctx)}
         prefill: '',
         messages: [{ role: 'user', content: summaryPrompt }],
       },
-      { ...prefs, maxTokens: 3200, temperature: 0.3 }
+      { ...prefs, maxTokens: 6144, temperature: 0.3, thinkLevel: 'low' }
     );
     return {
       memory: parseSummaryReplyToMemory(rawReply, prevMem, totalTurns),
@@ -659,7 +659,7 @@ ${R.applyMacros(transcript, ctx)}
         prefill: '',
         messages: [{ role: 'user', content: userContent }],
       },
-      { ...prefs, maxTokens: 2600, temperature: 0.7 },
+      { ...prefs, maxTokens: 4096, temperature: 0.7, thinkLevel: 'low' },
       onChunk,
       signal
     );
@@ -1223,7 +1223,7 @@ ${draftContent}
           },
         ],
       },
-      { ...prefs, maxTokens: 1200, temperature: 0.8, thinkLevel: 'low' }
+      { ...prefs, maxTokens: 4096, temperature: 0.8, thinkLevel: 'low' }
     );
     const m = String(raw || '').match(/\[[\s\S]*\]/);
     if (!m) throw new Error('추천 답변 형식을 읽지 못했어요.');

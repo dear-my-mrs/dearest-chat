@@ -70,7 +70,10 @@
     });
 
     return {
-      visible: text.replace(/\n{3,}/g, '\n\n').trim(),
+      visible: text
+        .replace(/^\s*\[Roleplay Response\]\s*/i, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim(),
       comments,
     };
   }
@@ -171,6 +174,17 @@
       stash(`<figure class="cm-illust"><img src="${escHtml(url)}" alt="${escHtml(alt)}" loading="lazy" data-zoom="1"></figure>`)
     );
 
+    // 크랙 ![분류::상황] 단독 표기(괄호 URL 없이 출력된 경우)도 mediaMap에서 즉시 해석!
+    work = work.replace(/!\[([^\][\n]+::[^\][\n]+)\](?!\s*\()/g, (_, key) => {
+      const hit = resolveStoryMediaUrl(key, story);
+      if (hit && hit.url) {
+        return stash(
+          `<figure class="cm-illust"><img src="${escHtml(hit.url)}" alt="" loading="lazy" data-zoom="1"></figure>`
+        );
+      }
+      return stash(`<span class="cm-img-missing">[이미지: ${escHtml(hit?.label || key)}]</span>`);
+    });
+
     // 마크다운 링크 [label](url)
     work = work.replace(/\[([^\]]+)\]\(\s*(https?:\/\/[^\s)]+)\s*\)/gi, (_, label, url) =>
       stash(`<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer" class="link">${escHtml(label)}</a>`)
@@ -185,8 +199,11 @@
     safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
     // 취소선 ~~text~~
     safe = safe.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
-    // 기울임(지문) *text*
-    safe = safe.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em class="nar">$2</em>');
+    // 기울임(지문) *text* — 문단 내 줄바꿈 포함 허용 + 스트리밍 중 닫히는 * 도착 전에도 생 * 노출 방지
+    safe = safe.replace(/(^|[^*])\*([^*]+?)\*(?!\*)/g, '$1<em class="nar">$2</em>');
+    if (/^\*[^*]+$/.test(safe.trim())) {
+      safe = safe.replace(/^\s*\*/, '<em class="nar">') + '</em>';
+    }
 
     // 대사 반투명 강조 ("..." 및 “...”)
     if (highlightDialogue && mode !== 'pure') {

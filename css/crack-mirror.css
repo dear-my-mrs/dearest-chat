@@ -211,6 +211,168 @@ html:not([data-shell="crack"]) .crack-only-ui {
   display: none !important;
 }
 
+/* 홈피버전 채팅방 내부: 외곽 산리오 창은 유지하되, 채팅 캔버스는 깔끔한 순백(#FFFFFF)/순검정(#141413) 소설형으로 표시 (말풍선·보라 박스·형광펜 효과 완전 제거!) */
+html:not([data-shell="crack"]):not([data-theme="dark"]) #viewChatRoom {
+  --window: #ffffff;
+  --toolbar: #ffffff;
+  --panel: #ffffff;
+  --panel-2: #f7f7f5;
+  --livebar-bg: #f7f7f5;
+  --chat-bg: #ffffff;
+  --chat-card: transparent;
+  --chat-ink: #1a1918;
+  --chat-nar-ink: #61605a;
+  --chat-sub: #85837d;
+  --label: #1a1918;
+  --label-2: #61605a;
+  --label-3: #85837d;
+  --border-subtle: #e5e5e1;
+  --sep-strong: #e5e5e1;
+  --win-border: #dbdad5;
+  --win-frame: #c7c5bd;
+  --input-border: #dbdad5;
+  --hud-bg: #f7f7f5;
+  --hud-ink: #61605a;
+  --dlg-hl: transparent;
+  --rph-mon-bg: #ffffff;
+  --rph-mon-ink: #1a1918;
+  --rph-mon-border: #dbdad5;
+  --rph-mon-trk: rgba(26, 25, 24, 0.12);
+  background: #ffffff !important;
+  color: #1a1918 !important;
+}
+html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom {
+  --window: #141413;
+  --toolbar: #141413;
+  --panel: #1e1e1c;
+  --panel-2: #242321;
+  --livebar-bg: #242321;
+  --chat-bg: #141413;
+  --chat-card: transparent;
+  --chat-ink: #f0efeb;
+  --chat-nar-ink: #a8a69d;
+  --chat-sub: #85837d;
+  --label: #f0efeb;
+  --label-2: #a8a69d;
+  --label-3: #85837d;
+  --border-subtle: #2e2d2b;
+  --sep-strong: #2e2d2b;
+  --win-border: #383733;
+  --win-frame: #42413d;
+  --input-border: #383733;
+  --hud-bg: #242321;
+  --hud-ink: #a8a69d;
+  --dlg-hl: transparent;
+  --rph-mon-bg: #1e1e1c;
+  --rph-mon-ink: #f0efeb;
+  --rph-mon-border: #383733;
+  --rph-mon-trk: rgba(255, 255, 255, 0.14);
+  background: #141413 !important;
+  color: #f0efeb !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .chat-layout,
+html:not([data-shell="crack"]) #viewChatRoom .chat-center,
+html:not([data-shell="crack"]) #viewChatRoom .chat-stream {
+  background: var(--chat-bg) !important;
+  color: var(--chat-ink) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .chat-header {
+  background: var(--window) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 20px;
+}
+html:not([data-shell="crack"]) #viewChatRoom .ai-card {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 6px 0 4px !important;
+  color: var(--chat-ink) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .crack-md em.nar {
+  color: var(--chat-nar-ink) !important;
+  opacity: 1 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .dlg-quote {
+  background: transparent !important;
+  padding: 0 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .msg-row.user {
+  align-items: stretch !important;
+  border-top: 1px solid var(--border-subtle) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  padding: 16px 0 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .user-msg-line {
+  justify-content: space-between !important;
+  align-items: flex-start !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .user-bubble {
+  max-width: 100% !important;
+  flex: 1 !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  color: var(--chat-nar-ink) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .user-persona-avatar {
+  display: none !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .crack-composer-card {
+  background: var(--panel) !important;
+  border: 1px solid var(--input-border) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+}
+html:not([data-shell="crack"]) #viewChatRoom .jine-body {
+  padding: 12px 12px 10px 14px !important;
+  gap: 8px !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .composer-textarea {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 2px 2px 4px !important;
+  min-height: 44px !important;
+  font-size: 15px !important;
+  color: var(--chat-ink) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .comp-circle-btn {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 9999px !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--panel-2) !important;
+  color: var(--label-2) !important;
+  font-family: var(--font) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .model-capsule {
+  height: 28px !important;
+  padding: 0 11px !important;
+  border-radius: 9999px !important;
+  border: 1px solid var(--border-subtle) !important;
+  background: var(--panel-2) !important;
+  color: var(--label) !important;
+  font-family: var(--font) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  max-width: 210px !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .dot {
+  border-radius: 9999px !important;
+  border: 0 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .chat-drawer {
+  width: 276px;
+  background: var(--window) !important;
+  border-left: 1px solid var(--border-subtle) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .drawer-head,
+html:not([data-shell="crack"]) #viewChatRoom .drawer-body {
+  background: var(--window) !important;
+  border-color: var(--border-subtle) !important;
+}
+
 /* ==================== 2. 크랙버전 외곽 셸 & 쿠로미 픽셀 요소 완전 제거 ==================== */
 html[data-shell="crack"],
 html[data-shell="crack"] body {
@@ -480,21 +642,69 @@ html[data-shell="crack"] #sideEpisodesSection {
   border-top: 1px solid var(--cr-outline-tertiary) !important;
   padding-top: 12px !important;
 }
+html[data-shell="crack"] #sideEpisodesSection.is-folder-drill {
+  border-top: 0 !important;
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+}
+html[data-shell="crack"] #activeFolderNotice {
+  display: none !important;
+}
 html[data-shell="crack"] .side-sec-head {
   font-family: var(--font);
   font-size: 12px;
   font-weight: 600;
   color: var(--cr-text-tertiary);
-  padding: 2px 6px 4px;
+  padding: 2px 6px 6px;
 }
 
-/* 좌측 보관함 폴더 행 (rounded-lg 38x38 썸네일 + 폴더명 + N개 배지) */
+/* 크랙 보관함 드릴다운 헤더 (< 서사   ⋯) */
+.cr-folder-drill-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+}
+.cr-drill-back-btn {
+  appearance: none;
+  border: 0;
+  outline: none !important;
+  background: transparent;
+  color: var(--cr-text-secondary);
+  border-radius: 8px;
+  padding: 5px 7px 5px 4px;
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.cr-drill-back-btn:hover {
+  background: var(--cr-hover);
+  color: var(--cr-text-primary);
+}
+.cr-drill-back-btn span {
+  color: var(--cr-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 좌측 보관함 폴더 행 (44x44 rounded-10px 2x2 썸네일 + 폴더명 + [💬 N개] 알약 배지 + 세로 ⋮) */
 html[data-shell="crack"] .folder-row {
   background: transparent;
   border: 0;
   border-radius: 10px;
   padding: 7px 8px;
-  gap: 10px;
+  gap: 11px;
   transition: background-color 0.14s ease;
 }
 html[data-shell="crack"] .folder-row:hover {
@@ -504,9 +714,9 @@ html[data-shell="crack"] .folder-row.on {
   background: var(--cr-selected);
 }
 html[data-shell="crack"] .folder-collage {
-  width: 38px;
-  height: 38px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
   border: 1px solid var(--cr-outline-tertiary);
   background: var(--cr-surface-tertiary);
 }
@@ -524,22 +734,43 @@ html[data-shell="crack"] .folder-collage.single-ico::before {
 html[data-shell="crack"] .folder-name {
   font-family: var(--font);
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--cr-text-primary);
+  line-height: 1.3;
 }
 html[data-shell="crack"] .folder-cnt {
   font-family: var(--font);
-  font-size: 11.5px;
-  color: var(--cr-text-tertiary);
+  font-size: 11px;
+  color: var(--cr-text-secondary);
+}
+.cr-folder-cnt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  margin-top: 3px;
+  border-radius: 9999px;
+  background: var(--cr-surface-tertiary);
+  color: var(--cr-text-secondary);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  width: fit-content;
+}
+.cr-folder-cnt-pill svg {
+  width: 11px;
+  height: 11px;
+  opacity: 0.8;
 }
 
-/* 좌측 대화 목록 행 (원형 38x38 아바타 + 볼드 제목 + 1줄 요약) */
+/* 좌측 대화 목록 행 (원형 44x44 아바타 + 볼드 작품명 + 분기 아이콘 + 1줄 요약 + 호버 시 ⋮) */
 html[data-shell="crack"] .room-item {
   background: transparent;
   border: 0;
   border-radius: 10px;
   padding: 8px 8px;
-  gap: 10px;
+  gap: 11px;
   transition: background-color 0.14s ease;
 }
 html[data-shell="crack"] .room-item:hover {
@@ -549,19 +780,33 @@ html[data-shell="crack"] .room-item.on {
   background: var(--cr-selected);
 }
 html[data-shell="crack"] .room-thumb {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 9999px;
   border: 1px solid var(--cr-outline-tertiary);
   font-family: var(--font);
   font-weight: 700;
-  font-size: 13px;
+  font-size: 13.5px;
 }
 html[data-shell="crack"] .room-title {
   font-family: var(--font);
   font-size: 13.5px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--cr-text-primary);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.cr-room-title-txt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cr-branch-ico {
+  width: 13px;
+  height: 13px;
+  color: var(--cr-text-tertiary);
+  flex: none;
 }
 html[data-shell="crack"] .room-sub {
   font-family: var(--font);
@@ -575,6 +820,27 @@ html[data-shell="crack"] .room-more-btn {
   width: 26px;
   height: 26px;
   color: var(--cr-text-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+html[data-shell="crack"] .room-item .room-more-btn {
+  opacity: 0;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+html[data-shell="crack"] .room-item:hover .room-more-btn,
+html[data-shell="crack"] .room-item .room-more-btn:focus-visible {
+  opacity: 1;
+}
+html[data-shell="crack"] .folder-row .room-more-btn {
+  opacity: 0.72;
+}
+html[data-shell="crack"] .folder-row:hover .room-more-btn {
+  opacity: 1;
+}
+html[data-shell="crack"] .room-more-btn svg {
+  width: 15px;
+  height: 15px;
 }
 html[data-shell="crack"] .room-more-btn:hover {
   background: var(--cr-surface-secondary);
@@ -582,33 +848,31 @@ html[data-shell="crack"] .room-more-btn:hover {
   color: var(--cr-text-primary);
 }
 
-/* 좌측 하단 플로팅 '보관함 만들기' 원형 버튼 (크랙 실화면 동일) */
+/* 좌측 하단 플로팅 '보관함 만들기' 40x40 원형 FAB (크랙 실화면 1:1) */
 .cr-side-fab {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
-  height: 38px;
-  padding: 0 14px;
+  right: 16px;
+  bottom: 16px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border-radius: 9999px;
-  border: 0;
-  background: var(--cr-surface-primary);
-  color: var(--cr-surface-primary-ink);
-  font-family: var(--font);
-  font-size: 12.5px;
-  font-weight: 600;
+  border: 1px solid var(--cr-outline-tertiary);
+  background: var(--cr-surface-elevated);
+  color: var(--cr-text-primary);
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
   cursor: pointer;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
   z-index: 6;
-  transition: transform 0.12s ease, opacity 0.14s ease;
+  transition: transform 0.12s ease, background-color 0.14s ease;
 }
 .cr-side-fab:hover {
-  opacity: 0.92;
+  background: var(--cr-surface-tertiary);
 }
 .cr-side-fab:active {
-  transform: scale(0.96);
+  transform: scale(0.95);
 }
 
 /* 메인 컬럼 & 스테이지 테두리 완전 제거 */
@@ -777,7 +1041,14 @@ html[data-shell="crack"] .dot {
   border: 0;
 }
 
-/* 크랙 스토리 카드 & 카테고리 탭 */
+/* 크랙 스토리 카드 & 카테고리 탭 & 제작/모달 디테일 (중복 검색바·픽셀·점선 테두리 완전 제거) */
+html[data-shell="crack"] #viewStories .story-home-toolbar .gnb-search-pill {
+  display: none !important;
+}
+html[data-shell="crack"] #viewStories .story-home-toolbar {
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
 html[data-shell="crack"] .gnb-search-pill {
   border-radius: 9999px;
   height: 36px;
@@ -788,9 +1059,61 @@ html[data-shell="crack"] .gnb-search-pill {
 html[data-shell="crack"] .gnb-search-pill input {
   font-family: var(--font);
 }
-html[data-shell="crack"] .crack-cat-strip {
+html[data-shell="crack"] .crack-cat-strip,
+html[data-shell="crack"] .builder-tabs,
+html[data-shell="crack"] .feed-sec-head {
   border-bottom: 1px solid var(--cr-outline-tertiary);
   gap: 6px;
+}
+html[data-shell="crack"] .sub-view-toolbar {
+  background: var(--cr-bg-screen);
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+  padding: 12px 20px;
+}
+html[data-shell="crack"] .vis-chip {
+  border-radius: 9999px;
+  font-family: var(--font);
+  font-weight: 600;
+  font-size: 12.5px;
+  height: 32px;
+  padding: 0 13px;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid var(--cr-outline-tertiary);
+  color: var(--cr-text-secondary);
+}
+html[data-shell="crack"] .vis-chip img {
+  display: none !important;
+}
+html[data-shell="crack"] .vis-chip:hover:not(.on) {
+  background: var(--cr-hover);
+  border-color: var(--cr-outline-secondary);
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .vis-chip.on {
+  background: var(--cr-surface-primary);
+  border-color: var(--cr-surface-primary);
+  color: var(--cr-surface-primary-ink);
+}
+html[data-shell="crack"] .crack-detail-cover {
+  border-radius: 12px;
+  border: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .crack-detail-title {
+  font-family: var(--font);
+  font-weight: 800;
+  font-size: 19px;
+}
+html[data-shell="crack"] .crack-preview-selectors {
+  border-radius: 12px;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid var(--cr-outline-tertiary);
+  padding: 10px 14px;
+}
+html[data-shell="crack"] .modal-content > .ai-card {
+  border-radius: 12px;
+  background: var(--cr-surface-quaternary);
+  border: 1px solid var(--cr-outline-tertiary);
+  padding: 18px 20px;
 }
 html[data-shell="crack"] .cat-pill {
   font-family: var(--font);
@@ -960,7 +1283,7 @@ html[data-shell="crack"] #viewChatRoom .chat-header {
   border-bottom: 1px solid var(--cr-outline-tertiary);
 }
 html[data-shell="crack"] #viewChatRoom .chat-stream {
-  padding: 20px 20px 24px;
+  padding: 28px 32px 32px;
 }
 html[data-shell="crack"] #viewChatRoom .chat-stream-inner,
 html[data-shell="crack"] #viewChatRoom .composer-inner {
@@ -1072,6 +1395,7 @@ html[data-shell="crack"] #viewChatRoom .composer-textarea {
   border: 0;
   background: transparent;
   padding: 2px 2px 4px;
+  min-height: 44px;
   font-size: 15px;
   color: var(--cr-text-primary);
   caret-color: var(--cr-surface-brand);
@@ -1111,10 +1435,30 @@ html[data-shell="crack"] #viewChatRoom .model-capsule:hover {
   color: var(--cr-text-primary);
   border-color: var(--cr-outline-secondary);
 }
-html[data-shell="crack"] #viewChatRoom .crack-send-circle,
-.crack-send-circle {
-  background: #558cff !important;
+.model-bolt-ico {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--model-accent, #558cff);
+  flex: none;
+}
+html[data-shell="crack"] #viewChatRoom #chatModelDot {
+  display: none;
+}
+html[data-shell="crack"] #viewChatRoom .model-bolt-ico {
+  display: inline-flex;
+}
+html[data-shell="crack"] #viewChatRoom .crack-send-circle {
+  background: var(--model-accent, var(--cr-surface-primary)) !important;
+  color: var(--model-accent-ink, #ffffff) !important;
+  border: 0 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .crack-send-circle {
+  background: var(--accent, #7f5cc9) !important;
   color: #ffffff !important;
+  border: 0 !important;
 }
 html[data-shell="crack"] #viewChatRoom .crack-send-circle.stop,
 .crack-send-circle.stop {
@@ -1122,43 +1466,131 @@ html[data-shell="crack"] #viewChatRoom .crack-send-circle.stop,
   color: #ffffff !important;
 }
 
-/* 추천답변 칩 바 */
-.cr-rec-bar {
-  display: flex;
-  gap: 7px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-  scrollbar-width: none;
-}
-.cr-rec-bar::-webkit-scrollbar { display: none; }
-.cr-rec-item {
-  appearance: none;
-  border: 1px solid var(--cr-outline-tertiary, var(--win-border));
-  background: var(--cr-surface-tertiary, var(--panel-2));
-  color: var(--cr-text-primary, var(--label));
-  border-radius: 12px;
-  padding: 8px 12px;
+/* AI 실시간 추론 · 스트리밍 진행 상태 바 (생각 정리 중 / 경과 초 / 추론·집필 글자수 실시간 표시) */
+.ai-live-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin-bottom: 10px;
+  border-radius: 9999px;
+  background: var(--cr-surface-tertiary, rgba(127, 127, 127, 0.09));
+  border: 1px solid var(--cr-outline-tertiary, rgba(127, 127, 127, 0.18));
   font-family: var(--font);
   font-size: 12.5px;
-  line-height: 1.45;
-  text-align: left;
-  cursor: pointer;
-  max-width: 280px;
-  flex: none;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
+  font-weight: 500;
+  color: var(--cr-text-secondary, var(--chat-sub, #61605a));
+  line-height: 1.35;
+  max-width: 100%;
 }
-.cr-rec-item:hover {
-  border-color: var(--cr-outline-primary, var(--win-frame));
-  background: var(--cr-surface-elevated, var(--panel));
+.ai-live-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  border: 2px solid rgba(127, 127, 127, 0.25);
+  border-top-color: var(--model-accent, var(--accent, #558cff));
+  animation: crSpin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes crSpin {
+  to { transform: rotate(360deg); }
+}
+.ai-live-status strong {
+  color: var(--cr-text-primary, var(--chat-ink, #1a1918));
+  font-weight: 650;
+}
+.ai-live-status .ai-live-meta {
+  color: var(--cr-text-tertiary, var(--chat-sub, #85837d));
+  font-variant-numeric: tabular-nums;
 }
 
-/* 크랙 우측 사이드 패널 (정확히 폭 260px · 평면 리스트 · 미디어 보관함 · 하단 메타) */
+/* 추천답변 바 (줄 잘림·가로 짤림 0% · 지문/대사 전부 한눈에 읽히는 스택형 선택 카드) */
+.cr-rec-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 4px;
+  width: 100%;
+}
+.cr-rec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cr-text-tertiary, var(--chat-sub, #85837d));
+}
+.cr-rec-head-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cr-rec-mini-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--cr-text-tertiary, var(--chat-sub, #85837d));
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.cr-rec-mini-btn:hover {
+  background: var(--cr-hover, rgba(127, 127, 127, 0.1));
+  color: var(--cr-text-primary, var(--chat-ink, #1a1918));
+}
+.cr-rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+.cr-rec-item {
+  appearance: none;
+  width: 100%;
+  max-width: 100%;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle, #e5e5e1));
+  background: var(--cr-surface-tertiary, var(--panel-2, #f7f7f5));
+  color: var(--cr-text-primary, var(--chat-ink, #1a1918));
+  border-radius: 12px;
+  padding: 9px 14px;
+  font-family: var(--font);
+  font-size: 13.5px;
+  line-height: 1.54;
+  text-align: left;
+  cursor: pointer;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  overflow: visible;
+  display: block;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.08s ease;
+}
+.cr-rec-item:hover {
+  border-color: var(--cr-outline-primary, #61605a);
+  background: var(--cr-surface-elevated, var(--panel, #ffffff));
+}
+.cr-rec-item:active {
+  transform: scale(0.996);
+}
+.cr-rec-item .rec-nar {
+  color: var(--cr-text-secondary, var(--chat-nar-ink, #61605a));
+}
+.cr-rec-item .rec-dlg {
+  color: var(--cr-text-primary, var(--chat-ink, #1a1918));
+  font-weight: 500;
+}
+
+/* 크랙 우측 사이드 패널 (폭 280px · 72x88 미디어 썸네일 · 평면 리스트 · 하단 메타) */
 html[data-shell="crack"] #viewChatRoom .chat-drawer {
-  width: 260px;
+  width: 280px;
   background: var(--cr-bg-screen);
   border-left: 1px solid var(--cr-outline-tertiary);
 }
@@ -1170,7 +1602,7 @@ html[data-shell="crack"] #viewChatRoom .drawer-head {
 html[data-shell="crack"] #viewChatRoom .drawer-cover-circle {
   width: 40px;
   height: 40px;
-  border-radius: 10px;
+  border-radius: 50%;
   border: 1px solid var(--cr-outline-tertiary);
 }
 html[data-shell="crack"] #viewChatRoom .drawer-body {
@@ -1179,16 +1611,16 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
 }
 .cr-drawer-media-strip {
   display: flex;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
-  padding: 4px 6px 8px;
+  padding: 6px 6px 10px;
   scrollbar-width: none;
 }
 .cr-drawer-media-strip::-webkit-scrollbar { display: none; }
 .cr-drawer-media-thumb {
-  width: 48px;
-  height: 48px;
-  border-radius: 8px;
+  width: 72px;
+  height: 88px;
+  border-radius: 10px;
   object-fit: cover;
   border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
   flex: none;
@@ -1311,20 +1743,21 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   overflow: hidden;
 }
 
-/* 크랙 대화 모델 선택 팝오버 (넓은 카드형 · 전체 AI 제공자 한눈에 보기) */
+/* 크랙 대화 모델 선택 팝오버 (★ 내 즐겨찾기 기본 탭 + 빠른 검색 + 카드 하단 잘림 0%) */
 .popover-panel.cr-model-pop {
-  width: min(560px, calc(100vw - 24px)) !important;
-  max-height: min(520px, calc(100dvh - 96px)) !important;
-  padding: 14px !important;
+  width: min(576px, calc(100vw - 24px)) !important;
+  max-height: min(540px, calc(100dvh - 88px)) !important;
+  padding: 14px 15px !important;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden !important;
 }
 .cr-mpop-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  padding-bottom: 2px;
+  flex: none;
 }
 .cr-mpop-tab {
   appearance: none;
@@ -1348,21 +1781,62 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   color: var(--cr-surface-primary-ink, var(--cta-ink));
   border-color: var(--cr-surface-primary, var(--cta-border));
 }
+.cr-mpop-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 33px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
+  background: var(--cr-surface-tertiary, var(--panel-2));
+}
+.cr-mpop-search svg {
+  width: 14px;
+  height: 14px;
+  color: var(--cr-text-tertiary, var(--label-3));
+  flex: none;
+}
+.cr-mpop-search input {
+  border: 0;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-family: var(--font);
+  font-size: 12.5px;
+  color: var(--cr-text-primary, var(--label));
+}
 .cr-mpop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  align-content: start;
   gap: 7px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  max-height: 330px;
-  padding-right: 2px;
+  padding: 2px 3px 6px 1px;
+}
+@media (max-width: 540px) {
+  .cr-mpop-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.cr-mcard-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
 }
 .cr-mcard {
   appearance: none;
+  width: 100%;
+  min-width: 0;
   border: 1.5px solid var(--cr-outline-tertiary, var(--border-subtle));
   background: var(--cr-bg-screen, var(--panel));
   color: var(--cr-text-primary, var(--label));
   border-radius: 11px;
-  padding: 10px 12px;
+  padding: 10px 36px 10px 12px;
   text-align: left;
   cursor: pointer;
   display: flex;
@@ -1381,22 +1855,65 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
 .cr-mcard-top {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  min-width: 0;
 }
 .cr-mcard-name {
   font-weight: 700;
   font-size: 13.5px;
+  line-height: 1.3;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.cr-mcard-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.cr-mcard-prov {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--cr-text-secondary, var(--label-2));
+  background: var(--cr-surface-secondary, rgba(127, 127, 127, 0.12));
+  padding: 1px 6px;
+  border-radius: 5px;
+  flex: none;
+}
 .cr-mcard-desc {
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--cr-text-tertiary, var(--label-2));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.cr-mcard-star {
+  appearance: none;
+  position: absolute;
+  top: 8px;
+  right: 7px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--cr-text-quaternary, #a8a69d);
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease, transform 0.1s ease;
+}
+.cr-mcard-star:hover {
+  background: var(--cr-hover, rgba(127, 127, 127, 0.12));
+  color: #f59e0b;
+}
+.cr-mcard-star.is-fav {
+  color: #f59e0b;
 }
 
 /* 크랙 글꼴 2x2 라디오 카드 & 문체 변경 칩 */
@@ -1475,40 +1992,43 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
 }
 
 /* ==========================================================================
-   9. 원본 크랙 RP 도우미 v3.1.12 macOS Sequoia / AppKit 창 1:1 스타일 (.rph-sw-shell)
-   - 이질적인 파란 사이드바 탭(#0a72ef) 및 하늘색 대비 불량 박스 완전 제거!
-   - 실제 macOS Sequoia 반투명 중립 탭 선택(--sw-sel), Inset Grouped 카드(.sw-grp),
-     32x19px macOS 알약 스위치(.sw-sw), 스택형 전달량 바(.sw-bar) 완벽 재현
+   9. 원본 크랙 RP 도우미 v3.1.12 macOS Sequoia / AppKit 창 1:1 스타일 (.rph-sw-shell · CRS_MAC_CSS 정밀 이식)
+   - .rph-sw-body에 display: block 적용으로 flex-shrink 텍스트 수직 잘림 버그 원천 차단!
+   - 원본 CRS_MAC_CSS의 macOS System Settings 컬러·여백·스위치·전달량 막대 1:1 적용
    ========================================================================== */
 .rph-sw-shell {
   --f: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --cs-sheet: #ffffff;
   --cs-card: #f5f5f7;
-  --cs-card2: rgba(0, 0, 0, 0.045);
+  --cs-card2: rgba(0, 0, 0, 0.04);
   --cs-line: rgba(0, 0, 0, 0.1);
-  --cs-line2: rgba(0, 0, 0, 0.075);
+  --cs-line2: rgba(0, 0, 0, 0.08);
   --cs-fg: #1d1d1f;
   --cs-fg2: #6e6e73;
   --cs-muted: #6e6e73;
   --cs-accent: #007aff;
-  --cs-ok: #34c759;
-  --cs-warn: #ff9500;
+  --cs-ok: #1a7f37;
+  --cs-warn: #a44a00;
   --cs-danger: #d70015;
   --sw-side: #f0f0f2;
   --sw-elev: #ffffff;
   --sw-elev2: #e8e8ed;
+  --sw-field: rgba(0, 0, 0, 0.16);
   --sw-sel: rgba(0, 0, 0, 0.08);
-  --sw-hover: rgba(0, 0, 0, 0.045);
+  --sw-hover: rgba(0, 0, 0, 0.04);
+  --sw-fill: #0064d2;
+  --sw-atext: #0066cc;
   --sw-seg: #e8e8ed;
   --sw-segon: #ffffff;
   --sw-segtext: #1d1d1f;
-  --sw-swoff: rgba(0, 0, 0, 0.15);
-  --sw-swon: #34c759;
+  --sw-swoff: rgba(0, 0, 0, 0.14);
+  --sw-swon: #007aff;
+  --sw-okd: #34c759;
   --sw-track: rgba(0, 0, 0, 0.06);
-  --sw-b1: #3a3a3c;
-  --sw-b2: #636366;
-  --sw-b3: #8e8e93;
-  --sw-b4: #aeaeb2;
+  --sw-b1: #0064d2;
+  --sw-b2: #2f84e6;
+  --sw-b3: #64a6f0;
+  --sw-b4: #9cc7f7;
   --sw-b5: #c7c7cc;
   color-scheme: light;
 
@@ -1518,9 +2038,9 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   color: var(--cs-fg);
   border: 0.5px solid var(--cs-line);
   border-radius: 12px;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 22px 54px rgba(0, 0, 0, 0.26);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.18), 0 18px 50px rgba(0, 0, 0, 0.22);
   display: grid;
-  grid-template-columns: 204px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr);
   overflow: hidden;
   font-family: var(--f);
   font-size: 13px;
@@ -1531,8 +2051,8 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   --cs-sheet: #1e1e1e;
   --cs-card: #2a2a2c;
   --cs-card2: rgba(255, 255, 255, 0.06);
-  --cs-line: rgba(255, 255, 255, 0.1);
-  --cs-line2: rgba(255, 255, 255, 0.075);
+  --cs-line: rgba(255, 255, 255, 0.09);
+  --cs-line2: rgba(255, 255, 255, 0.07);
   --cs-fg: #f2f2f2;
   --cs-fg2: #a1a1a6;
   --cs-muted: #98989d;
@@ -1543,21 +2063,25 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   --sw-side: #262628;
   --sw-elev: #2c2c2e;
   --sw-elev2: #3a3a3c;
+  --sw-field: rgba(255, 255, 255, 0.13);
   --sw-sel: rgba(255, 255, 255, 0.12);
   --sw-hover: rgba(255, 255, 255, 0.06);
-  --sw-seg: #1c1c1e;
+  --sw-fill: #0071e3;
+  --sw-atext: #4da3ff;
+  --sw-seg: #1e1e1e;
   --sw-segon: #636366;
   --sw-segtext: #ffffff;
   --sw-swoff: rgba(255, 255, 255, 0.18);
-  --sw-swon: #30d158;
-  --sw-track: rgba(255, 255, 255, 0.09);
-  --sw-b1: #e5e5ea;
-  --sw-b2: #aeaeb2;
-  --sw-b3: #8e8e93;
-  --sw-b4: #636366;
-  --sw-b5: #48484a;
+  --sw-swon: #0a84ff;
+  --sw-okd: #30d158;
+  --sw-track: rgba(255, 255, 255, 0.08);
+  --sw-b1: #0a84ff;
+  --sw-b2: #4da3ff;
+  --sw-b3: #86c1ff;
+  --sw-b4: #bbdcff;
+  --sw-b5: #636366;
   color-scheme: dark;
-  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.75), 0 24px 58px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.7), 0 18px 50px rgba(0, 0, 0, 0.55);
 }
 
 /* macOS 사이드바 */
@@ -1606,20 +2130,25 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  background: var(--sw-elev2);
-  color: var(--cs-fg);
+  background: var(--cs-accent);
+  color: #ffffff;
   display: grid;
   place-items: center;
   flex: none;
 }
+.rph-sw-bmark svg {
+  width: 14px;
+  height: 14px;
+}
 .rph-sw-bname {
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 750;
   letter-spacing: -0.01em;
 }
 .rph-sw-roomname {
-  padding: 0 9px 12px 39px;
+  padding: 1px 9px 14px 39px;
   font-size: 11.5px;
+  line-height: 1.5;
   color: var(--cs-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -1629,7 +2158,7 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   font-size: 11px;
   font-weight: 700;
   color: var(--cs-muted);
-  padding: 13px 9px 4px;
+  padding: 14px 9px 4px;
 }
 .rph-sw-tab {
   appearance: none;
@@ -1637,7 +2166,8 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   background: transparent;
   color: var(--cs-fg);
   width: 100%;
-  height: 29px;
+  height: 28px;
+  flex: none;
   padding: 0 9px;
   border-radius: 6px;
   display: flex;
@@ -1652,19 +2182,15 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
 .rph-sw-tab:hover {
   background: var(--sw-hover);
 }
-/* 쨍한 파란색 대신 실제 macOS Sequoia 반투명 중립 하이라이트! */
 .rph-sw-tab.on {
   background: var(--sw-sel);
-  font-weight: 650;
+  font-weight: 600;
 }
 .rph-sw-tab svg {
   width: 16px;
   height: 16px;
-  color: var(--cs-fg2);
+  color: var(--cs-accent);
   flex: none;
-}
-.rph-sw-tab.on svg {
-  color: var(--cs-fg);
 }
 .rph-sw-cnt {
   margin-left: auto;
@@ -1677,12 +2203,11 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--cs-muted);
-  opacity: 0.45;
+  box-shadow: inset 0 0 0 1px var(--cs-muted);
 }
 .rph-sw-sdot.ok {
-  background: var(--cs-ok);
-  opacity: 1;
+  background: var(--sw-okd);
+  box-shadow: none;
 }
 .rph-sw-ver {
   margin-top: auto;
@@ -1727,13 +2252,14 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 중요: display: block으로 지정해 내부 .sw-grp (overflow:hidden)가 flex-shrink로 절대 찌그러지거나 글자가 잘리지 않게 함! */
 .rph-sw-body {
-  flex: 1;
+  display: block !important;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 18px 22px 28px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  padding: 18px 22px 32px;
+  background: var(--cs-sheet);
 }
 
 /* macOS Inset Grouped 카드 (.sw-grp) & 행 (.sw-row) */
@@ -1742,16 +2268,16 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 4px 2px 6px;
-  font-size: 12.5px;
+  margin: 0 2px 8px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--cs-fg);
 }
 .rph-sw-shell .sw-grp {
-  margin: 0 0 14px;
+  display: block;
+  margin: 0 0 20px;
   border-radius: 10px;
   background: var(--cs-card);
-  border: 0.5px solid var(--cs-line2);
   overflow: hidden;
 }
 .rph-sw-shell .sw-row {
@@ -1759,10 +2285,10 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   min-height: 44px;
-  padding: 9px 14px;
+  padding: 8px 14px;
   text-align: left;
   color: var(--cs-fg);
   background: transparent;
@@ -1777,6 +2303,61 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   top: 0;
   height: 0.5px;
   background: var(--cs-line2);
+}
+.rph-sw-shell .sw-catrow {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.rph-sw-shell .sw-catbtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 0;
+  text-align: left;
+  color: inherit;
+  font-family: var(--f);
+  cursor: pointer;
+}
+.rph-sw-shell .sw-catrow:hover {
+  background: var(--sw-hover);
+}
+.rph-sw-shell .sw-chev {
+  flex: none;
+  color: var(--cs-muted);
+  font-size: 16px;
+  line-height: 1;
+  margin-right: 2px;
+  transition: transform 0.18s ease;
+}
+.rph-sw-shell .sw-chev.open {
+  transform: rotate(90deg);
+}
+.rph-sw-shell .sw-sw-gap {
+  width: 32px;
+  flex: none;
+}
+.rph-sw-shell .sw-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--cs-fg2);
+}
+.rph-sw-shell .sw-state > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sw-b5);
+  flex: none;
+}
+.rph-sw-shell .sw-state.ok > i {
+  background: var(--sw-okd);
 }
 .rph-sw-shell .sw-row.sw-click {
   cursor: pointer;
@@ -1815,52 +2396,53 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   white-space: nowrap;
 }
 
-/* macOS 32x19px 알약 스위치 (.sw-sw) */
+/* macOS 32x19px 알약 스위치 (.sw-sw · CRS_MAC_CSS 1:1) */
 .rph-sw-shell .sw-sw {
   appearance: none;
   position: relative;
   flex: none;
-  width: 34px !important;
-  height: 20px !important;
+  width: 32px !important;
+  height: 19px !important;
   padding: 0 !important;
   border: 0 !important;
-  border-radius: 9999px !important;
+  border-radius: 10px !important;
   background: var(--sw-swoff) !important;
   cursor: pointer;
-  transition: background-color 0.18s ease;
+  transition: background-color 0.2s ease;
 }
 .rph-sw-shell .sw-sw::after {
   content: "";
   position: absolute;
   top: 2px !important;
   left: 2px !important;
-  width: 16px !important;
-  height: 16px !important;
+  width: 15px !important;
+  height: 15px !important;
   border-radius: 50% !important;
   background: #ffffff !important;
   border: 0 !important;
-  box-shadow: 0 1px 2.5px rgba(0, 0, 0, 0.28);
-  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: transform 0.2s ease !important;
 }
 .rph-sw-shell .sw-sw:checked {
   background: var(--sw-swon) !important;
 }
 .rph-sw-shell .sw-sw:checked::after {
-  transform: translateX(14px) !important;
+  transform: translateX(13px) !important;
 }
 
 /* macOS 푸시 버튼 (.sw-btn) & 세그먼트 (.sw-seg) & 입력칸 */
 .rph-sw-shell .sw-btn {
   appearance: none;
-  height: 26px;
-  padding: 0 11px;
+  height: 25px;
+  padding: 0 10px;
   border-radius: 6px;
-  border: 0.5px solid var(--cs-line);
+  border: 0;
   background: var(--sw-elev2);
   color: var(--cs-fg);
   font-family: var(--f);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: 12.5px;
+  font-weight: 500;
+  box-shadow: 0 0.5px 1px rgba(0, 0, 0, 0.12);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1872,13 +2454,21 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   filter: brightness(0.96);
 }
 .rph-sw-shell.is-dark .sw-btn:hover:not(:disabled) {
-  filter: brightness(1.12);
+  filter: brightness(1.08);
 }
 .rph-sw-shell .sw-btn.pri {
-  background: var(--cs-fg);
-  color: var(--cs-sheet);
-  border-color: transparent;
-  font-weight: 650;
+  background: var(--sw-fill);
+  color: #ffffff;
+  font-weight: 600;
+}
+.rph-sw-shell .sw-btn.quiet {
+  background: transparent;
+  box-shadow: none;
+  color: var(--cs-fg2);
+}
+.rph-sw-shell .sw-btn.quiet:hover:not(:disabled) {
+  background: var(--sw-hover);
+  filter: none;
 }
 .rph-sw-shell .sw-btn.danger {
   color: var(--cs-danger);

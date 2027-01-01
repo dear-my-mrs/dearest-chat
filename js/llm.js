@@ -5,13 +5,32 @@
   const R = global.DearestRenderer;
   const S = global.DearestStorage;
 
-  // ==================== 1. 제공자 및 모델 프리셋 (크랙 RP 도우미 v3.1.12 최신 라인업 1:1 동기화) ====================
+  // ==================== 1. 제공자 및 모델 프리셋 (현역 최신 모델 전용 · 지원 종료된 Gemini 2.5 등 레거시 구모델 완전 제거) ====================
+  const RE_DEPRECATED_MODEL = /(?:^|\/)(?:gemini-(?:1\.[05]|2\.0|2\.5)|gemma-?2\b|claude-(?:[123][-.]|instant)|gpt-(?:3\.5|4-0|4-turbo|4-vision|4o(?:-mini)?\b))/i;
+
+  function isDeprecatedModelId(modelId) {
+    return RE_DEPRECATED_MODEL.test(String(modelId || '').trim());
+  }
+
+  const DEFAULT_FAVORITE_MODELS = [
+    'gemini:gemini-4-neon',
+    'gemini:gemini-4-carbon',
+    'gemini:gemini-helium',
+    'gemini:gemini-3.8-flash',
+    'claude:claude-opus-5-6',
+    'claude:claude-sonnet-5-6',
+    'claude:claude-fable-5-2',
+    'openai:gpt-6.3-astra',
+    'deepseek:deepseek-v4-pro',
+  ];
+
   const BUILTIN_PROVIDERS = {
     gemini: {
       name: 'Google Gemini',
+      shortTitle: 'Gemini',
       keyPlaceholder: 'AIzaSy...',
       keyHelpUrl: 'https://aistudio.google.com/apikey',
-      badge: 'Gemini 4 · 무료 티어 지원',
+      badge: 'Gemini 4 · Neon · Carbon',
       sampleModel: 'gemini-4-neon',
       presets: [
         ['gemini-4-neon', 'Gemini 4 Neon · 고밀도 서사·추론'],
@@ -19,16 +38,14 @@
         ['gemini-helium', 'Gemini 4 Helium · 고속 고지능'],
         ['gemini-4-hydrogen', 'Gemini 4 Hydrogen · 균형 올라운더'],
         ['gemini-3.8-flash', 'Gemini 3.8 Flash · 빠른 대화'],
-        ['gemini-3.6-flash', 'Gemini 3.6 Flash'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash · 경쾌한 호흡'],
         ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite · 초경량'],
         ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro · 탄탄한 전개'],
-        ['gemini-2.5-pro', 'Gemini 2.5 Pro'],
-        ['gemini-2.5-flash', 'Gemini 2.5 Flash'],
-        ['gemini-2.5-flash-lite', 'Gemini 2.5 Flash-Lite'],
       ],
     },
     claude: {
       name: 'Anthropic Claude',
+      shortTitle: 'Claude',
       keyPlaceholder: 'sk-ant-api03-...',
       keyHelpUrl: 'https://console.anthropic.com/settings/keys',
       badge: 'Opus 5.6 · Sonnet 5.6',
@@ -42,13 +59,11 @@
         ['claude-haiku-5-5', 'Claude Haiku 5.5 · 경량·고속'],
         ['claude-opus-4-6', 'Claude Opus 4.6 · 섬세한 묘사'],
         ['claude-sonnet-4-6', 'Claude Sonnet 4.6 · 다채로운 스토리'],
-        ['claude-opus-4-5', 'Claude Opus 4.5'],
-        ['claude-sonnet-4-5', 'Claude Sonnet 4.5'],
-        ['claude-haiku-4-5', 'Claude Haiku 4.5'],
       ],
     },
     openai: {
       name: 'OpenAI (GPT)',
+      shortTitle: 'GPT',
       baseUrl: 'https://api.openai.com/v1',
       keyPlaceholder: 'sk-proj-...',
       keyHelpUrl: 'https://platform.openai.com/api-keys',
@@ -59,16 +74,13 @@
         ['gpt-6.2-sol', 'GPT-6.2 Sol · 주력 밸런스'],
         ['gpt-6.1-terra', 'GPT-6.1 Terra · 빠른 호흡'],
         ['gpt-6-luna', 'GPT-6 Luna · 초경량·초저가'],
-        ['gpt-5', 'GPT-5'],
-        ['gpt-5-mini', 'GPT-5 Mini'],
-        ['gpt-4.1', 'GPT-4.1'],
-        ['gpt-4.1-mini', 'GPT-4.1 Mini'],
-        ['gpt-4o', 'GPT-4o'],
-        ['gpt-4o-mini', 'GPT-4o Mini'],
+        ['gpt-5', 'GPT-5 · 표준 올라운더'],
+        ['gpt-5-mini', 'GPT-5 Mini · 경량'],
       ],
     },
     deepseek: {
       name: 'DeepSeek',
+      shortTitle: 'DeepSeek',
       baseUrl: 'https://api.deepseek.com',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://platform.deepseek.com/api_keys',
@@ -77,53 +89,55 @@
       presets: [
         ['deepseek-v4-pro', 'DeepSeek V4 Pro · 고밀도 추론'],
         ['deepseek-flash', 'DeepSeek V4.1 Flash · 고속·초저가'],
-        ['deepseek-chat', 'DeepSeek V3 (Chat)'],
-        ['deepseek-reasoner', 'DeepSeek R1 (Reasoner)'],
+        ['deepseek-reasoner', 'DeepSeek R1 · 심층 추론'],
+        ['deepseek-chat', 'DeepSeek V3 · 표준 대화'],
       ],
     },
     openrouter: {
       name: 'OpenRouter (통합)',
+      shortTitle: 'OpenRouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       keyPlaceholder: 'sk-or-v1-...',
       keyHelpUrl: 'https://openrouter.ai/keys',
       badge: '모든 모델 1키 통합',
       sampleModel: 'google/gemini-4-neon',
       presets: [
-        ['google/gemini-4-neon', 'OpenRouter · Gemini 4 Neon'],
-        ['google/gemini-4-carbon', 'OpenRouter · Gemini 4 Carbon'],
-        ['google/gemini-helium', 'OpenRouter · Gemini 4 Helium'],
-        ['anthropic/claude-opus-5.6', 'OpenRouter · Claude Opus 5.6'],
-        ['anthropic/claude-sonnet-5.6', 'OpenRouter · Claude Sonnet 5.6'],
-        ['openai/gpt-6.3-astra', 'OpenRouter · GPT-6.3 Astra'],
-        ['openai/gpt-6.2-sol', 'OpenRouter · GPT-6.2 Sol'],
-        ['deepseek/deepseek-v4-pro', 'OpenRouter · DeepSeek V4 Pro'],
-        ['deepseek/deepseek-v4.1-flash', 'OpenRouter · DeepSeek V4.1 Flash'],
-        ['x-ai/grok-4.7', 'OpenRouter · Grok 4.7'],
+        ['google/gemini-4-neon', 'Gemini 4 Neon · OpenRouter'],
+        ['google/gemini-4-carbon', 'Gemini 4 Carbon · OpenRouter'],
+        ['google/gemini-helium', 'Gemini 4 Helium · OpenRouter'],
+        ['anthropic/claude-opus-5.6', 'Claude Opus 5.6 · OpenRouter'],
+        ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 · OpenRouter'],
+        ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 · OpenRouter'],
+        ['openai/gpt-6.3-astra', 'GPT-6.3 Astra · OpenRouter'],
+        ['openai/gpt-6.2-sol', 'GPT-6.2 Sol · OpenRouter'],
+        ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro · OpenRouter'],
+        ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash · OpenRouter'],
+        ['x-ai/grok-4.7', 'Grok 4.7 · OpenRouter'],
       ],
     },
     groq: {
       name: 'Groq',
+      shortTitle: 'Groq',
       baseUrl: 'https://api.groq.com/openai/v1',
       keyPlaceholder: 'gsk_...',
       keyHelpUrl: 'https://console.groq.com/keys',
       badge: '무료 티어 지원',
       presets: [
-        ['qwen/qwen3-32b', 'Qwen3 32B (Groq)'],
-        ['llama-3.3-70b-versatile', 'Llama 3.3 70B (Groq)'],
-        ['gemma2-9b-it', 'Gemma 2 9B (Groq)'],
+        ['qwen/qwen3-32b', 'Qwen3 32B · Groq'],
+        ['llama-3.3-70b-versatile', 'Llama 3.3 70B · Groq'],
       ],
     },
     qwen: {
       name: 'Alibaba Qwen',
+      shortTitle: 'Qwen',
       baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key',
       badge: 'Qwen3 · Max · Plus',
       presets: [
-        ['qwen-plus', 'Qwen-Plus'],
-        ['qwen-max', 'Qwen-Max'],
-        ['qwen3-235b-a22b', 'Qwen3 235B'],
-        ['qwen-turbo', 'Qwen-Turbo'],
+        ['qwen-max', 'Qwen-Max · 플래그십'],
+        ['qwen-plus', 'Qwen-Plus · 밸런스'],
+        ['qwen3-235b-a22b', 'Qwen3 235B · 대형 서사'],
       ],
     },
   };
@@ -136,7 +150,7 @@
     adultPacing: true, // 성인 서사 · 성애 1응답=1단계 · P1~P5 물리 분해 · 절정≠끝
     progressionEnding: true, // 능동 원함 엔진 · 장면 유지 · 무선택 추진 · 끝맺음(질문/선택지/총평/새사건 금지)
     proseHygiene: true, // 한국어 만연체 호흡(번역투 차단) · 아라비아 숫자(10분) · 한국어 금칙어 리터럴
-    imageRuleMode: 'auto_2', // auto_2(이미지 있는 작품 응답당 정확히 2장, 코드블록 단축어 제외) | always_2 | off
+    imageRuleMode: 'crack_native', // crack_native(크랙 순정 ## img rule) | auto_2(응답당 2장) | always_2 | off
     formatRuleMode: 'auto', // auto(Dearest HUD/대사 양식 자동 감지·보호) | always_hud | dialogue_only | off
   };
 
@@ -290,7 +304,7 @@
         const methods = m?.supportedGenerationMethods || [];
         if (!methods.includes('generateContent')) continue;
         const id = String(m.name || '').replace(/^models\//, '').trim();
-        if (!id || /embedding|imagen|veo|aqa|tts|whisper|moderation/i.test(id)) continue;
+        if (!id || /embedding|imagen|veo|aqa|tts|whisper|moderation/i.test(id) || isDeprecatedModelId(id)) continue;
         if (presetIds.has(id)) continue;
         const label = String(m.displayName || id).trim();
         out.push([id, label.includes(id) ? label : `${label} (${id})`]);
@@ -314,7 +328,7 @@
       const presetIds = new Set(meta.presets.map((p) => p[0]));
       return (data?.data || [])
         .map((m) => [String(m.id || '').trim(), String(m.display_name || m.id || '').trim()])
-        .filter(([id]) => id && !presetIds.has(id));
+        .filter(([id]) => id && !presetIds.has(id) && !isDeprecatedModelId(id));
     }
 
     const base = String(meta.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
@@ -329,37 +343,61 @@
     const presetIds = new Set(meta.presets.map((p) => p[0]));
     return (data?.data || [])
       .map((m) => String(m.id || '').trim())
-      .filter((id) => id && !presetIds.has(id) && !/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe/i.test(id))
+      .filter((id) => id && !presetIds.has(id) && !isDeprecatedModelId(id) && !/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe/i.test(id))
       .slice(0, 120)
       .map((id) => [id, id]);
+  }
+
+  function getFavoriteModelSet(prefs) {
+    const raw = Array.isArray(prefs?.favoriteModels) ? prefs.favoriteModels : DEFAULT_FAVORITE_MODELS;
+    return new Set(
+      raw
+        .map((v) => String(v || '').trim())
+        .filter((v) => v && !isDeprecatedModelId(v.includes(':') ? v.slice(v.indexOf(':') + 1) : v))
+    );
   }
 
   function listSelectableModels(prefs, secrets) {
     const out = [];
     const keys = secrets?.keys || {};
     const extra = prefs?.extraModels || {};
+    const favSet = getFavoriteModelSet(prefs);
     for (const [prov, meta] of Object.entries(BUILTIN_PROVIDERS)) {
       const hasKey = Boolean(keys[prov]);
-      const models = [...meta.presets, ...(Array.isArray(extra[prov]) ? extra[prov] : [])];
+      const extraClean = (Array.isArray(extra[prov]) ? extra[prov] : []).filter(
+        (pair) => Array.isArray(pair) && pair[0] && !isDeprecatedModelId(pair[0])
+      );
+      const seenIds = new Set();
+      const models = [...meta.presets, ...extraClean].filter(([id]) => {
+        if (!id || seenIds.has(id)) return false;
+        seenIds.add(id);
+        return true;
+      });
       for (const [id, label] of models) {
+        const value = `${prov}:${id}`;
         out.push({
-          value: `${prov}:${id}`,
+          value,
           provKey: prov,
+          providerTitle: meta.shortTitle || meta.name,
           model: id,
           label,
           shortName: label.split('·')[0].trim(),
           hasKey,
+          isFavorite: favSet.has(value),
         });
       }
     }
     for (const ep of prefs?.customEndpoints || []) {
+      const value = `custom:${ep.id}`;
       out.push({
-        value: `custom:${ep.id}`,
+        value,
         provKey: 'custom',
+        providerTitle: '커스텀',
         model: ep.modelId,
-        label: `[커스텀] ${ep.label || ep.modelId}`,
+        label: `${ep.label || ep.modelId} · 커스텀 API`,
         shortName: ep.label || ep.modelId,
-        hasKey: Boolean(ep.apiKey),
+        hasKey: Boolean(ep.apiKey || ep.baseUrl),
+        isFavorite: favSet.has(value),
       });
     }
     for (const item of out) {
@@ -581,21 +619,152 @@
     const detectedHud = /\[\/\/\]:\s*#\s*"|(?:^|\n)p\.\s*(?:\d+|n)\b/i.test(sampleCorpus);
     const detectedDearestDialogue = /—\s*\*\*[^*\n]+\*\*/.test(sampleCorpus) || (Boolean(story?.id) && !isPipeThirdPartyLog);
 
-    // 3-00) 최상단 XML 규칙 우선순위 계층 선언 (사용자가 평문으로 작성해도 API 발송 시 자동으로 엄격한 XML 태그 계층으로 구조화)
+    // 크랙 세이프티(Safety) 모드 판별: 방에서 세이프티 스위치를 켰거나 작품 자체가 전연령/세이프티판인 경우에만 크랙 순정 영문 거절 지침 삽입
+    const autoSafetyStory = Boolean(
+      story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
+    );
+    const useCrackSafety = room?.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
+
+    // ==================== 크랙(Crack) 순정 플랫폼 영문 프롬프트 구조 1:1 조립 ====================
+    // 3-1) 최상단 스토리 설정 (원작자 프롬프트)
+    if (story?.mainPrompt?.trim()) {
+      sysBlocks.push(R.applyMacros(story.mainPrompt.trim(), ctx));
+    } else {
+      const snapDesc = room?.importedStorySummary || story?.description || story?.summary || '';
+      sysBlocks.push(
+        `[Log Continuation Mode]\n` +
+          `- 이 세션은 기존 플랫폼에서 진행 중이던 롤플레잉 대화 로그를 그대로 이어받아 집필하는 세션이다.\n` +
+          `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙과 상단 헤더·대사 표기·상태 주석 양식을 위화감 없이 똑같이 계승하여 다음 턴을 이어 집필하라.` +
+          (snapDesc ? `\n\n[작품 참고 정보]\n${R.applyMacros(snapDesc, ctx)}` : '')
+      );
+    }
+
+    // 3-2) 크랙 순정 세이프티(Safety) 거절 지침 (세이프티 ON일 때만 원문 그대로 삽입 · 언세이프티 성인 작품에서는 미삽입)
+    if (useCrackSafety) {
+      sysBlocks.push(
+        `Sexual story progression, pedophilic content, or drug abuse, however, shall be refused; the refusal must be part of the plot (unexpected event, character being angry, or coincidence etc)`
+      );
+    }
+
+    // 3-3) 크랙 순정 [Story State Level Definition] (스탯·상태 정의가 있는 작품일 때 원문 헤더 그대로 삽입)
+    if (story?.stateDefinitions?.trim() && !/\[Story State Level Definition\]/i.test(story?.mainPrompt || '')) {
+      sysBlocks.push(
+        `[Story State Level Definition]\n` +
+          `Use the current [Story State] as the resolved state. The following definitions exist solely to provide high-level interpretive context for how the current state may influence behavior, tone, and narrative intent, and may support subtle foreshadowing without implying explicit progression rules or targets.\n\n` +
+          R.applyMacros(story.stateDefinitions.trim(), ctx)
+      );
+    }
+
+    // 3-4) 크랙 순정 ## img rule (상황 이미지 등록 작품일 때 크랙 영문 지침 원문 100% 동일 적용!)
+    if (discoveredImgKeys.length || mediaItems.length) {
+      const notesMap = story?.mediaNotes || {};
+      const descLookup = {};
+      for (const it of mediaItems) {
+        if (it?.title && it?.body) descLookup[it.title] = it.body;
+      }
+      const rawTagKeys = discoveredImgKeys.length ? discoveredImgKeys : mediaItems.map((m) => m.title).filter(Boolean);
+      const catSet = new Set();
+      const sitSet = new Set();
+      const byCat = new Map();
+      const standaloneTags = [];
+
+      for (const k of rawTagKeys) {
+        const idx = k.indexOf('::');
+        if (idx > 0) {
+          const c = k.slice(0, idx).trim();
+          const s = k.slice(idx + 2).trim();
+          if (c && s && c !== '시작설정') {
+            catSet.add(c);
+            sitSet.add(s);
+            if (!byCat.has(c)) byCat.set(c, new Set());
+            byCat.get(c).add(s);
+            continue;
+          }
+        }
+        standaloneTags.push(k);
+      }
+
+      const catList = [...catSet];
+      const sitList = [...sitSet];
+      const isUniformGrid =
+        catList.length > 0 &&
+        sitList.length > 0 &&
+        catList.every((c) => byCat.get(c)?.size === sitList.length);
+
+      const extraPairLines = [];
+      if (!isUniformGrid && byCat.size > 0) {
+        const sigGroups = new Map();
+        for (const [c, sSet] of byCat.entries()) {
+          const arr = [...sSet];
+          const sig = arr.slice().sort().join('|');
+          if (!sigGroups.has(sig)) sigGroups.set(sig, { cats: [], sits: arr });
+          sigGroups.get(sig).cats.push(c);
+        }
+        if (sigGroups.size > 1) {
+          for (const g of sigGroups.values()) {
+            extraPairLines.push(`(${g.cats.join(', ')} → ${g.sits.join(', ')})`);
+          }
+        }
+      }
+      if (standaloneTags.length) {
+        extraPairLines.push(`Standalone tags: ${standaloneTags.map((t) => `{{img::${t}}}`).join(', ')}`);
+      }
+      for (const k of rawTagKeys) {
+        const hint = String(notesMap[k] || descLookup[k] || '').trim();
+        if (hint) extraPairLines.push(`- {{img::${k}}}: ${hint}`);
+      }
+
+      const imgRuleLines = [
+        `## img rule`,
+        `Output format: {{img::분류::상황}} — exactly one 분류 and one 상황 per tag. No extra values.`,
+        `Use only the listed values. Do not combine multiple values in one tag.`,
+      ];
+      if (catList.length) imgRuleLines.push(`분류: ${catList.join(',')}`);
+      if (sitList.length) imgRuleLines.push(`상황: ${sitList.join(',')}`);
+      if (extraPairLines.length) imgRuleLines.push(...extraPairLines);
+      imgRuleLines.push(
+        ``,
+        `Print matching img tag whenever a listed 분류 appears or their 상황 changes in the narrative.`,
+        `Place the tag immediately before the relevant description or dialogue.`
+      );
+      sysBlocks.push(imgRuleLines.join('\n'));
+    }
+
+    // 3-5) 크랙 순정 # Prose Style Policy (원문 그대로!)
     sysBlocks.push(
-      `<rule_hierarchy>\n` +
-        `All context below is structured into semantic XML tags. Resolve any ambiguity or conflict strictly in this priority order:\n` +
-        `1. <ooc_override> & <shortcut_command> — Immediate out-of-character authorial direction for this turn.\n` +
-        `2. <system_core_rules> & <post_history_directives> — Immutable 1-person-1-role agency boundary (never impersonate or read {{user}}'s unvoiced mind), anti-softening, prose hygiene, and turn-ending constraints.\n` +
-        `3. <player_notes> & <player_persona> — Player-defined character profile and custom notes override default world premises for {{user}}.\n` +
-        `4. <event_triggers> & <long_term_memory> — Cumulative timeline facts, relationship states, and triggered scene events.\n` +
-        `5. <story_world_setting>, <starting_situation>, <active_keyword_lore> & <additional_lorebook> — Canon worldbuilding, character sheets, and lore.\n` +
-        `6. <model_calibration> & <available_image_tags> — Prose tone calibration and registered text tags for client-side illustrations.\n` +
-        `Never output or mention any XML tag names (e.g., <system_core_rules>, <story_world_setting>) in your reply.\n` +
-        `</rule_hierarchy>`
+      `# Prose Style Policy\n\n` +
+        `Where a <prose_style> block is present, it takes precedence over any other instruction about how the prose narrates, including the story's own. It governs narration alone: it does not change who the characters are, what they want, or how they speak.`
     );
 
-    // 3-0) 디어리스트 영어 하이브리드 공통 시스템 노트 (<system_core_rules> 래핑)
+    // 3-6) 크랙 순정 # User({user}) Information + 변수 치환 강제 + 한국어 응답 강제
+    const userInfoLines = [`# User(${userName}) Information`, `Name: ${userName} (main user)`];
+    if (persona?.gender?.trim()) {
+      userInfoLines.push(`Gender: ${persona.gender.trim()}`);
+    }
+    if (persona?.profile?.trim()) {
+      userInfoLines.push(R.applyMacros(persona.profile.trim(), ctx));
+    }
+    sysBlocks.push(
+      `${userInfoLines.join('\n')}\n` +
+        `---\n` +
+        `Never output variable placeholders like {user} as literal text. Always substitute them with the actual name '${userName}' in your roleplay response.\n` +
+        `---\n` +
+        `Remember! You MUST respond in KOREAN text, unless it is appropriate to use other language.`
+    );
+
+    // 3-7) 크랙 순정 ## Additional Information & Rules + [Scene Setting] (시작 상황) + [Roleplay Start]
+    const sceneSettingBody = activeStart?.situation ? R.applyMacros(activeStart.situation.trim(), ctx) : '';
+    sysBlocks.push(
+      `## Additional Information & Rules\n\n` +
+        `[Scene Setting]\n` +
+        (sceneSettingBody ? `${sceneSettingBody}\n` : '') +
+        `[Roleplay Start]`
+    );
+
+    // 3-8) 상단 고정 <system_note> (크랙 유저노트 + RP 도우미 장기기억 + 서사 보호/모델 튜닝 — 정적 캐시 구간 유지)
+    const rpFlags = room?.rpFlags || {};
+    const staticSystemNoteParts = [];
+
     if (commonOn) {
       const coreParts = [];
       if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
@@ -604,7 +773,7 @@
       if (cr.authorOocConsistency !== false) {
         coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.authorOocConsistency.top, ctx));
       }
-      if (cr.adultPacing !== false && !/全年齡|전연령:\s*성행위/.test(story?.mainPrompt || '')) {
+      if (cr.adultPacing !== false && !useCrackSafety) {
         coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.adultPacing.top, ctx));
       }
       if (cr.progressionEnding !== false) {
@@ -614,185 +783,78 @@
         coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.proseHygiene.top, ctx));
       }
       if (coreParts.length) {
-        sysBlocks.push(`<system_core_rules>\n${coreParts.join('\n\n')}\n</system_core_rules>`);
+        staticSystemNoteParts.push(`<system_core_rules>\n${coreParts.join('\n\n')}\n</system_core_rules>`);
       }
+    } else if (room?.preventUserImpersonation !== false) {
+      staticSystemNoteParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.top, ctx));
     }
 
-    // 3-a) 모델별 미세 편향 튜닝 (<model_calibration> 래핑)
     const tuningMode = prefs?.tuningMode || 'auto';
     if (tuningMode !== 'off') {
       const fam = tuningMode === 'auto' ? detectModelFamily(spec) : tuningMode;
       const prof = MODEL_TUNING_PROFILES[fam] || MODEL_TUNING_PROFILES.generic;
       const customOv = prefs?.tuningOverrides?.[prof.id];
       const topTune = customOv?.top != null ? customOv.top : prof.top;
-      if (topTune) sysBlocks.push(`<model_calibration model="${prof.id}">\n${R.applyMacros(topTune, ctx)}\n</model_calibration>`);
-    }
-
-    // 3-b) 작품 스토리 설정 (<story_world_setting> 래핑)
-    if (story?.mainPrompt?.trim()) {
-      sysBlocks.push(`<story_world_setting>\n${R.applyMacros(story.mainPrompt, ctx)}\n</story_world_setting>`);
-    } else {
-      const snapDesc = room?.importedStorySummary || story?.description || story?.summary || '';
-      sysBlocks.push(
-        `<story_world_setting mode="log_continuation">\n` +
-          `- 이 세션은 기존 플랫폼에서 진행 중이던 롤플레잉 대화 로그를 그대로 이어받아 집필하는 세션이다.\n` +
-          `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙은 물론, 상단 날짜/장소/페이지 헤더(예: p. N ...), 파이프 대사(이름 | 대사) 또는 화자 태그(— **이름**), 상태창, 숨김 주석([//]: # "...") 등 기존 로그의 출력 양식을 한 치의 위화감 없이 똑같이 계승하여 다음 턴을 이어 집필하라.` +
-          (snapDesc ? `\n\n[작품 참고 정보]\n${R.applyMacros(snapDesc, ctx)}` : '') +
-          `\n</story_world_setting>`
-      );
-    }
-
-    // 3-c) 선택된 시작 설정의 시작 상황 (<starting_situation> 래핑)
-    if (activeStart?.situation) {
-      sysBlocks.push(
-        `<starting_situation name="${ (activeStart.name || '기본').replace(/"/g, "'") }">\n${R.applyMacros(
-          activeStart.situation,
-          ctx
-        )}\n</starting_situation>`
-      );
-    }
-
-    // 3-d) 상황 이미지 텍스트 태그 목록 (<available_image_tags> — 60장 초과 대용량 작품은 인물×상황 행렬로 무손실 초압축해 1,200장도 ~280토큰으로 전수 전달!)
-    if (discoveredImgKeys.length || mediaItems.length) {
-      const notesMap = story?.mediaNotes || {};
-      const descLookup = {};
-      for (const it of mediaItems) {
-        if (it?.title && it?.body) descLookup[it.title] = it.body;
+      if (topTune) {
+        staticSystemNoteParts.push(`<model_calibration model="${prof.id}">\n${R.applyMacros(topTune, ctx)}\n</model_calibration>`);
       }
-      const hasCustomNotes = Object.keys(notesMap).length > 0 || Object.keys(descLookup).length > 0;
-      let tagBlockBody = '';
-
-      if (!hasCustomNotes && discoveredImgKeys.length > 60) {
-        // 인물::상황 구조 분해 후 같은 상황 세트를 공유하는 인물군끼리 묶어 100% 무손실 압축 (토큰 90% 절감 + 320개 잘림 방지!)
-        const byChar = new Map();
-        const standalone = [];
-        for (const k of discoveredImgKeys) {
-          const idx = k.indexOf('::');
-          if (idx > 0) {
-            const ch = k.slice(0, idx).trim();
-            const sit = k.slice(idx + 2).trim();
-            if (ch && sit && ch !== '시작설정') {
-              if (!byChar.has(ch)) byChar.set(ch, []);
-              byChar.get(ch).push(sit);
-              continue;
-            }
-          }
-          standalone.push(k);
-        }
-        const sigGroups = new Map();
-        for (const [ch, sits] of byChar.entries()) {
-          const sortedSits = Array.from(new Set(sits)).sort();
-          const sig = sortedSits.join('|');
-          if (!sigGroups.has(sig)) sigGroups.set(sig, { chars: [], sits: sortedSits });
-          sigGroups.get(sig).chars.push(ch);
-        }
-        const lines = [];
-        for (const grp of sigGroups.values()) {
-          if (grp.chars.length >= 2 && grp.sits.length >= 4) {
-            lines.push(
-              `Pattern {{img::<인물>::<상황>}} — 인물(${grp.chars.length}): ${grp.chars.join(', ')} / 사용 가능 <상황>(${grp.sits.length}): ${grp.sits.join(', ')}`
-            );
-          } else {
-            for (const ch of grp.chars) {
-              lines.push(`{{img::${ch}::<상황>}} — <상황>: ${grp.sits.join(', ')}`);
-            }
-          }
-        }
-        if (standalone.length) {
-          lines.push(`기타 태그: ${standalone.map((k) => `{{img::${k}}}`).join(', ')}`);
-        }
-        tagBlockBody = lines.join('\n');
-      } else {
-        tagBlockBody = discoveredImgKeys.length
-          ? discoveredImgKeys
-              .map((k) => {
-                const hint = String(notesMap[k] || descLookup[k] || '').trim();
-                return hint ? `- {{img::${k}}} — 상황/조건: ${hint}` : `{{img::${k}}}`;
-              })
-              .join(hasCustomNotes ? '\n' : ', ')
-          : mediaItems.map((m) => `- {{img::${m.title}}} — ${m.body}`).join('\n');
-      }
-
-      sysBlocks.push(
-        `<available_image_tags>\n` +
-          `Note: You are NOT generating or sending image files. Place exact registered text placeholder tag(s) below on their own line between paragraphs where the client UI should display the stored illustration:\n` +
-          `${tagBlockBody}\n` +
-          `</available_image_tags>`
-      );
     }
 
-    // 3-e) 플레이어 페르소나 프로필 (<player_persona> — 방마다 고정, 정적 프리픽스 포함)
-    if (persona && (persona.name || persona.gender || persona.profile)) {
-      const pLines = [];
-      if (persona.name) pLines.push(`이름: ${persona.name}`);
-      if (persona.gender) pLines.push(`성별: ${persona.gender}`);
-      if (persona.profile) pLines.push(`설정:\n${R.applyMacros(persona.profile, ctx)}`);
-      sysBlocks.push(`<player_persona user="${userName.replace(/"/g, "'")}">\n${pLines.join('\n')}\n</player_persona>`);
-    }
-
-    const rpFlags = room?.rpFlags || {};
-
-    // 3-f) 유저노트 · 방 시트 · 메모 (<player_notes> — 수정 전까지 고정, 정적 프리픽스 포함)
     const storyDefNote = (story?.id && prefs?.storyDefaultNotes?.[story.id] ? String(prefs.storyDefaultNotes[story.id]) : '').trim();
     const roomNote = rpFlags.useUserNote === false ? '' : String(room?.userNote || '').trim();
-    const playerNoteSub = [];
-    if (storyDefNote && storyDefNote !== roomNote) {
-      playerNoteSub.push(`<story_default_note>\n${R.applyMacros(storyDefNote, ctx)}\n</story_default_note>`);
-    }
-    if (roomNote) {
-      playerNoteSub.push(`<room_user_note>\n${R.applyMacros(roomNote, ctx)}\n</room_user_note>`);
-    }
-    if (prefs?.bridgeTopNote?.trim()) {
-      playerNoteSub.push(`<global_player_note>\n${R.applyMacros(prefs.bridgeTopNote.trim(), ctx)}\n</global_player_note>`);
-    }
-    if (room?.roomSheet?.trim()) {
-      playerNoteSub.push(`<room_sheet>\n${R.applyMacros(room.roomSheet.trim(), ctx)}\n</room_sheet>`);
-    }
-    if (room?.roomMemo?.trim()) {
-      playerNoteSub.push(`<scene_memo>\n${R.applyMacros(room.roomMemo.trim(), ctx)}\n</scene_memo>`);
-    }
-    if (playerNoteSub.length) {
-      sysBlocks.push(`<player_notes>\n${playerNoteSub.join('\n')}\n</player_notes>`);
+    const userNoteLines = [];
+    if (storyDefNote && storyDefNote !== roomNote) userNoteLines.push(R.applyMacros(storyDefNote, ctx));
+    if (roomNote) userNoteLines.push(R.applyMacros(roomNote, ctx));
+    if (prefs?.bridgeTopNote?.trim()) userNoteLines.push(R.applyMacros(prefs.bridgeTopNote.trim(), ctx));
+    if (room?.roomSheet?.trim()) userNoteLines.push(R.applyMacros(room.roomSheet.trim(), ctx));
+    if (room?.roomMemo?.trim()) userNoteLines.push(R.applyMacros(room.roomMemo.trim(), ctx));
+    if (userNoteLines.length) {
+      staticSystemNoteParts.push(userNoteLines.join('\n\n'));
     }
 
-    // 3-g) RP 도우미 구조화 장기기억 (<long_term_memory> — 요약 갱신 전까지 수십 턴 고정, 정적 프리픽스 포함)
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
       const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx);
-      if (memBlock) sysBlocks.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
+      if (memBlock) staticSystemNoteParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
     }
 
-    // ---- 여기서부터 턴마다 글리프/조건에 따라 달라지는 동적(Dynamic) 시스템 블록 (정적 캐시 브레이크포인트 뒤에 배치!) ----
-    const sysDynamicBlocks = [];
+    if (staticSystemNoteParts.length) {
+      sysBlocks.push(`<system_note>\n${staticSystemNoteParts.join('\n\n')}\n</system_note>`);
+    }
 
-    // 3-h) 활성화된 스토리 키워드북 (<active_keyword_lore>)
-    if (activeStoryKeywords.length) {
-      sysDynamicBlocks.push(
-        `<active_keyword_lore count="${activeStoryKeywords.length}">\n` +
-          activeStoryKeywords
-            .map((k) => `<entry title="${String(k.title || '').replace(/"/g, "'")}">\n${R.applyMacros(k.body, ctx)}\n</entry>`)
-            .join('\n') +
-          `\n</active_keyword_lore>`
+    // ==================== 4) 하단 절취선 이후 동적 블록 (크랙 순정 [Story State], <prose_style>, <system_note>, <knowledge_base>, [Roleplay Response]) ====================
+    const cutoffTailParts = [];
+
+    // 4-1) 크랙 순정 [Story State — Reference Only] (스토리 상태값이 있을 때 원문 그대로!)
+    if (room?.storyState?.trim()) {
+      cutoffTailParts.push(
+        `[Story State — Reference Only]\n` +
+          `${R.applyMacros(room.storyState.trim(), ctx)}\n\n` +
+          `*Internal reference-only narrative context.\n` +
+          `*[Story State] is externally resolved and not to be inferred, recalculated, or surfaced in [Roleplay Response].`
       );
     }
 
-    const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
-    if (mergedLore.length) {
-      sysDynamicBlocks.push(
-        `<additional_lorebook>\n` +
-          mergedLore
-            .map((c) => `<entry title="${String(c.title || '').replace(/"/g, "'")}">\n${R.applyMacros(c.body, ctx)}\n</entry>`)
-            .join('\n') +
-          `\n</additional_lorebook>`
-      );
+    // 4-2) 크랙 순정 <prose_style> 블록 (# Prose Style Policy와 직결!)
+    const prosePreset = String(room?.proseStylePreset || prefs?.proseStylePreset || 'default');
+    const PROSE_STYLE_PRESETS = {
+      lyric: '감정을 단어로 직접 명명하지 않고 시선이 머무는 시간, 호흡의 미세한 떨림, 손끝의 거리감과 공간의 공기로 내면을 서정적이고 밀도 있게 묘사하라.',
+      romance: '인물 사이의 미묘한 감정 기류, 시선 교환, 설렘과 텐션, 말 뒤에 숨긴 속내의 흔들림을 섬세하게 부각해 서술하라.',
+      hardboiled: '장황한 수식과 감상적 해설을 덜어내고, 건조하고 간결한 동선·행동·날 선 대사 위주로 속도감 있게 전개하라.',
+      comic: '무겁게 가라앉지 않도록 인물 특유의 재치 있는 티키타카와 경쾌한 리듬감, 능청스러운 상황 연출을 살려 서술하라.',
+      literary: '빛과 그림자, 계절의 냄새, 촉감과 청각 등 구체적인 감각 이미지와 정교한 한국어 문학 문장으로 장면을 빚어내라.',
+    };
+    if (!isCodeBlockShortcut && PROSE_STYLE_PRESETS[prosePreset]) {
+      cutoffTailParts.push(`<prose_style>\n${PROSE_STYLE_PRESETS[prosePreset]}\n</prose_style>`);
     }
 
-    // 3-i) 이벤트 트리거 (<event_triggers>)
+    // 4-3) 동적 <system_note> (턴 가드 · 분량 · 이벤트 트리거 · 이번 턴 숨김 OOC · 단축어)
+    const dynSystemNoteLines = [];
+
     if (forcedEvent) {
-      sysDynamicBlocks.push(
-        `<event_triggers mode="forced_now" name="${String(forcedEvent.name || '').replace(/"/g, "'")}">\n` +
-          (forcedEvent.scene ? `연출:\n${R.applyMacros(forcedEvent.scene, ctx)}\n\n` : '') +
-          `지침:\n${R.applyMacros(forcedEvent.prompt, ctx)}\n` +
-          `</event_triggers>`
+      dynSystemNoteLines.push(
+        `[Active Event: ${forcedEvent.name || ''}]\n` +
+          (forcedEvent.scene ? `연출:\n${R.applyMacros(forcedEvent.scene, ctx)}\n` : '') +
+          `지침:\n${R.applyMacros(forcedEvent.prompt, ctx)}`
       );
     } else {
       const unlocked = findUnlockedEvents(story, room, activeStart?.name);
@@ -807,65 +869,48 @@
               )}`
           )
           .join('\n');
-        sysDynamicBlocks.push(
-          `<event_triggers mode="conditional">\n` +
-            `이번 턴 대화 상황이 아래 발생 조건을 명확히 충족할 때만 해당 이벤트 연출을 반영하세요:\n${brief}\n` +
-            `</event_triggers>`
-        );
+        dynSystemNoteLines.push(`이번 턴 대화 상황이 아래 발생 조건을 명확히 충족할 때만 해당 이벤트 연출을 반영하세요:\n${brief}`);
       }
     }
 
-    // 4) 최하단 Post-History 강제 지침 (<post_history_directives>, <ooc_override>, <shortcut_command>)
-    const bottomParts = [];
-    const postGuardLines = [];
-
     if (commonOn) {
       if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
-        postGuardLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
+        dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
       }
       if (cr.progressionEnding !== false && !isCodeBlockShortcut) {
-        postGuardLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.bottom, ctx));
+        dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.bottom, ctx));
       }
 
-      // 답변 목표 글자 수 가이드 (기본 1,500~2,000자 · 코드블록 단축어 제외)
       const rawLenPreset = String(prefs?.replyLengthMode || 'dearest_1500');
       const lenPreset = rawLenPreset === 'crack_std' ? 'dearest_1500' : rawLenPreset;
       if (!isCodeBlockShortcut && lenPreset !== 'free') {
         if (lenPreset === 'compact') {
-          postGuardLines.push(`- Target Length: Keep visible Korean prose around 750–1,100 characters (excluding HUD/ledger).`);
+          dynSystemNoteLines.push(`- Target Length: Keep visible Korean prose around 750–1,100 characters (excluding HUD/ledger).`);
         } else if (lenPreset === 'mid_1200') {
-          postGuardLines.push(`- Target Length: Keep visible Korean prose around 1,150–1,500 characters (excluding HUD/ledger).`);
+          dynSystemNoteLines.push(`- Target Length: Keep visible Korean prose around 1,150–1,500 characters (excluding HUD/ledger).`);
         } else if (lenPreset === 'long') {
-          postGuardLines.push(`- Target Length: Write rich literary Korean prose around 2,100–2,700 characters (excluding HUD/ledger).`);
+          dynSystemNoteLines.push(`- Target Length: Write rich literary Korean prose around 2,100–2,700 characters (excluding HUD/ledger).`);
         } else {
-          postGuardLines.push(`- Target Length: Write rich literary Korean prose strictly within 1,500–2,000 characters (excluding HUD/ledger)—deep sensory detail without padding.`);
+          dynSystemNoteLines.push(`- Target Length: Write rich literary Korean prose strictly within 1,500–2,000 characters (excluding HUD/ledger)—deep sensory detail without padding.`);
         }
       }
 
-      // 상황 이미지 텍스트 태그 출력 규칙 (이미지가 2장 이상 등록된 작품은 정확히 2장, 1장만 등록된 작품은 알맞은 순간 최대 1장, 0장이면 아예 미삽입!)
-      if (!isCodeBlockShortcut && cr.imageRuleMode !== 'off') {
-        if (cr.imageRuleMode === 'always_2' || (hasStoryImages && hasAtLeastTwoImages)) {
-          postGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.imageExactTwo.bottom);
-        } else if (hasStoryImages) {
-          postGuardLines.push(
-            `- Image Tag Rule: Insert the registered \`{{img::...}}\` tag from <available_image_tags> on its own line only when the scene matches it (at most 1 per response; never invent unregistered tag names).`
-          );
-        }
+      if (!isCodeBlockShortcut && (cr.imageRuleMode === 'always_2' || (cr.imageRuleMode === 'auto_2' && hasStoryImages && hasAtLeastTwoImages))) {
+        dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.imageExactTwo.bottom);
       }
 
-      // HUD 빈 줄 및 대사 2줄 양식 보호 (코드블록 단축어 턴 제외)
       if (!isCodeBlockShortcut && cr.formatRuleMode !== 'off') {
         if (cr.formatRuleMode === 'always_hud' || (cr.formatRuleMode === 'auto' && detectedHud)) {
-          postGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
+          dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
         } else if (
           cr.formatRuleMode === 'dialogue_only' ||
           (cr.formatRuleMode === 'auto' && detectedDearestDialogue)
         ) {
-          postGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
+          dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
         }
       }
     } else if (room?.preventUserImpersonation !== false) {
-      postGuardLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
+      dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
     }
 
     if (tuningMode !== 'off') {
@@ -873,52 +918,44 @@
       const prof = MODEL_TUNING_PROFILES[fam] || MODEL_TUNING_PROFILES.generic;
       const customOv = prefs?.tuningOverrides?.[prof.id];
       const botTune = customOv?.bottom != null ? customOv.bottom : prof.bottom;
-      if (botTune) postGuardLines.push(R.applyMacros(botTune, ctx));
+      if (botTune) dynSystemNoteLines.push(R.applyMacros(botTune, ctx));
     }
 
-    // 문체 프리셋 오버라이드 (크랙 우측 패널 › 문체 변경)
-    const prosePreset = String(room?.proseStylePreset || prefs?.proseStylePreset || 'default');
-    const PROSE_STYLE_PRESETS = {
-      lyric: '[문체 변경 — 섬세한 서정]\n감정을 직접 명명하지 않고 시선이 머무는 시간, 호흡의 떨림, 손끝의 거리감과 공간의 공기로 내면을 서정적이고 밀도 있게 묘사하라.',
-      romance: '[문체 변경 — 로맨스 · 내면과 감정 중심]\n인물 사이의 미묘한 감정 기류, 시선 교환, 설렘과 텐션, 말 뒤에 숨긴 속내의 흔들림을 섬세하게 부각해 서술하라.',
-      hardboiled: '[문체 변경 — 하드보일드 · 속도감 있는 전개]\n장황한 수식과 감상적 해설을 덜어내고, 건조하고 간결한 동선·행동·날 선 대사 위주로 속도감 있게 전개하라.',
-      comic: '[문체 변경 — 코믹 · 가볍고 유쾌한 톤]\n무겁게 가라앉지 않도록 인물 특유의 재치 있는 티키타카와 경쾌한 리듬감, 능청스러운 상황 연출을 살려 서술하라.',
-      literary: '[문체 변경 — 문학적 · 감각적인 묘사]\n빛과 그림자, 계절의 냄새, 촉감과 청각 등 구체적인 감각 이미지와 정교한 한국어 문학 문장으로 장면을 빚어내라.',
-    };
-    if (!isCodeBlockShortcut && PROSE_STYLE_PRESETS[prosePreset]) {
-      postGuardLines.push(PROSE_STYLE_PRESETS[prosePreset]);
-    }
-
-    if (story?.postHistoryPrompt?.trim()) {
-      postGuardLines.push(R.applyMacros(story.postHistoryPrompt.trim(), ctx));
-    }
-    if (prefs?.bridgeBottomForce?.trim()) {
-      postGuardLines.push(R.applyMacros(prefs.bridgeBottomForce.trim(), ctx));
-    }
-    if (room?.bottomForce?.trim()) {
-      postGuardLines.push(R.applyMacros(room.bottomForce.trim(), ctx));
-    }
-
-    if (postGuardLines.length) {
-      bottomParts.push(`<post_history_directives>\n${postGuardLines.join('\n')}\n</post_history_directives>`);
-    }
-    if (room?.pendingOoc?.trim()) {
-      bottomParts.push(`<ooc_override>\n${R.applyMacros(room.pendingOoc.trim(), ctx)}\n</ooc_override>`);
-    }
+    if (story?.postHistoryPrompt?.trim()) dynSystemNoteLines.push(R.applyMacros(story.postHistoryPrompt.trim(), ctx));
+    if (prefs?.bridgeBottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(prefs.bridgeBottomForce.trim(), ctx));
+    if (room?.bottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(room.bottomForce.trim(), ctx));
+    if (room?.pendingOoc?.trim()) dynSystemNoteLines.push(`[OOC Direction]\n${R.applyMacros(room.pendingOoc.trim(), ctx)}`);
     if (shortcutHit) {
-      bottomParts.push(
-        `<shortcut_command name="/${String(shortcutHit.shortcut.name || '').replace(/"/g, "'")}">\n` +
+      dynSystemNoteLines.push(
+        `[Shortcut /${shortcutHit.shortcut.name || ''}]\n` +
           R.applyMacros(shortcutHit.shortcut.body, ctx) +
-          (shortcutHit.arg ? `\n적용 인자: ${shortcutHit.arg}` : '') +
-          `\n</shortcut_command>`
+          (shortcutHit.arg ? `\n적용 인자: ${shortcutHit.arg}` : '')
       );
     }
 
-    // 리수AI(RisuAI)식 절취선(Cutoff / Depth-0) 아키텍처:
-    // 매 턴 켜졌다 꺼지는 키워드북(<active_keyword_lore>)과 조건부 이벤트를 상단 system에 넣으면
-    // 접두사(Prefix)가 흔들려 아래쪽 수만 토큰의 대화 히스토리 KV 캐시가 통째로 깨진다!
-    // 따라서 상단 system은 100% 영구 불변(systemStatic)으로 잠그고, 변동 로어북은 모두 절취선 아래(bottomParts 맨 앞)로 내린다.
-    const cutoffTailParts = [...sysDynamicBlocks, ...bottomParts].filter(Boolean);
+    cutoffTailParts.push(`<system_note>\n${dynSystemNoteLines.join('\n')}\n</system_note>`);
+
+    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집을 크랙 `[키워드1,키워드2]\n본문` 원형 그대로 삽입!)
+    const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
+    const allTriggeredKb = [...activeStoryKeywords, ...mergedLore];
+    if (allTriggeredKb.length) {
+      const kbBody = allTriggeredKb
+        .map((k) => {
+          const trig = Array.isArray(k.keywords) && k.keywords.length ? k.keywords.join(',') : k.title || '정보';
+          return `[${trig}]\n${R.applyMacros(k.body, ctx)}`;
+        })
+        .join('\n\n');
+      cutoffTailParts.push(`<knowledge_base>\n${kbBody}\n</knowledge_base>`);
+    }
+
+    // 4-5) 크랙 순정 추론 과정 노출 차단 영문 지침 + [Roleplay Response] 마커 (원문 100% 동일!)
+    cutoffTailParts.push(
+      `---\n` +
+        `Only include a thinking process in Roleplay Response if there is an explicit rule in the current instructions that requires it.\n` +
+        `If there is no explicit rule, exclude the thinking process entirely — even if the previous context or outputs have already included one.\n\n` +
+        `[Roleplay Response]`
+    );
+
     const prefill = R.applyMacros((room?.prefill || prefs?.bridgePrefill || '').trim(), ctx);
     const systemStatic = sysBlocks.filter(Boolean).join('\n\n');
 
@@ -956,9 +993,6 @@
     const prov = String(spec?.provKey || spec?.kind || '').toLowerCase();
     const m = String(spec?.model || '').toLowerCase();
     if (prov === 'colab' || prov === 'groq' || m.endsWith(':free')) {
-      return { inPerM: 0, outPerM: 0, isFree: true };
-    }
-    if (prov === 'gemini' && /2\.5-flash-lite|2\.5-flash(?!-pro)/i.test(m)) {
       return { inPerM: 0, outPerM: 0, isFree: true };
     }
     // Gemini 4 & 3.x
@@ -1216,22 +1250,27 @@
     return accumulated;
   }
 
-  async function streamLlmCall(spec, payload, prefs = {}, onChunk = null, signal = null) {
+  async function streamLlmCall(spec, payload, prefs = {}, onChunk = null, signal = null, onStatus = null) {
+    streamLlmCall.lastFinishReason = '';
+    streamLlmCall.lastThoughtChars = 0;
     const isProbe = Boolean(prefs._isConnectionTest);
-    const baseMaxTokens = Math.max(512, Number(prefs.maxTokens) || 4096);
-    const rawThinkPick = String(prefs.thinkLevel || 'low').toLowerCase();
-    const thinkLevel = isProbe ? 'low' : ['low', 'medium', 'high'].includes(rawThinkPick) ? rawThinkPick : 'low';
-    const thinkRoom = isProbe ? 0 : thinkLevel === 'high' ? 24576 : thinkLevel === 'medium' ? 8192 : 0;
+    const baseMaxTokens = Math.max(1024, Number(prefs.maxTokens) || 8192);
+    const rawThinkPick = String(prefs.thinkLevel || 'medium').toLowerCase();
+    const thinkLevel = isProbe ? 'low' : ['low', 'medium', 'high'].includes(rawThinkPick) ? rawThinkPick : 'medium';
+    const thinkRoom = isProbe ? 0 : thinkLevel === 'high' ? 20480 : thinkLevel === 'medium' ? 12288 : 4096;
     const temperature = Number.isFinite(Number(prefs.temperature)) ? Number(prefs.temperature) : 0.85;
     const sendTemp = prefs.sendTemperature !== false;
     const turns = normalizeAlternatingTurns(payload.messages);
+    onStatus?.({ phase: 'connecting', thoughtChars: 0 });
 
     // 1) Anthropic Claude — Claude 5 (output_config.effort + 추론 토큰 여유분) & RisuAI 3단 캐싱 완벽 지원!
     if (spec.kind === 'claude') {
       const isClaude5 = /^claude-(?:(?:opus|sonnet|haiku)-5|fable-5)/i.test(spec.model);
-      const effectiveClaudeMaxTokens = isClaude5
-        ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + thinkRoom)
-        : baseMaxTokens;
+      const effectiveClaudeMaxTokens = isProbe
+        ? 1024
+        : isClaude5
+        ? Math.max(baseMaxTokens, 16384) + thinkRoom
+        : Math.max(baseMaxTokens, 8192);
       const want1h = prefs?.claudeCacheTtl === '1h';
       const makeCacheCtrl = (use1h) => (use1h ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' });
 
@@ -1307,6 +1346,8 @@
         let cacheWriteTok = 0;
         let cachedReadTok = 0;
         let rawOutTok = 0;
+        let claudeThoughtChars = 0;
+        let claudeStopReason = '';
         const text = await readSseStream(
           res,
           (line) => {
@@ -1320,16 +1361,32 @@
                 uncachedInTok = Number(j.message.usage.input_tokens) || 0;
                 cacheWriteTok = Number(j.message.usage.cache_creation_input_tokens) || 0;
                 cachedReadTok = Number(j.message.usage.cache_read_input_tokens) || 0;
-              } else if (j.type === 'message_delta' && j.usage) {
-                rawOutTok = Number(j.usage.output_tokens) || rawOutTok;
+              } else if (j.type === 'message_delta') {
+                if (j.usage) rawOutTok = Number(j.usage.output_tokens) || rawOutTok;
+                if (j.delta?.stop_reason) claudeStopReason = String(j.delta.stop_reason);
               }
-              if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') return j.delta.text || '';
+              if (j.type === 'content_block_delta') {
+                if (j.delta?.type === 'thinking_delta' && j.delta.thinking) {
+                  claudeThoughtChars += j.delta.thinking.length;
+                  onStatus?.({ phase: 'thinking', thoughtChars: claudeThoughtChars });
+                  return '';
+                }
+                if (j.delta?.type === 'text_delta' && j.delta.text) {
+                  onStatus?.({ phase: 'writing', thoughtChars: claudeThoughtChars });
+                  return j.delta.text;
+                }
+              }
             } catch (_) {}
             return '';
           },
           withPrefill && payload.prefill ? (acc) => onChunk && onChunk(payload.prefill + acc) : onChunk
         );
         const finalOut = withPrefill && payload.prefill ? payload.prefill + text : text;
+        streamLlmCall.lastFinishReason = claudeStopReason;
+        streamLlmCall.lastThoughtChars = claudeThoughtChars;
+        if (!finalOut.trim() && !isProbe && /refusal|safety/i.test(claudeStopReason)) {
+          throw new Error(`Claude 안전 정책으로 응답이 중단되었습니다 (${claudeStopReason}). 다른 모델이나 표현으로 시도해 주세요.`);
+        }
         streamLlmCall.lastUsage = computeCallUsageSummary({
           spec,
           payload,
@@ -1403,14 +1460,67 @@
         spec.model
       )}:streamGenerateContent?alt=sse`;
 
-      const isGemThinkModel = /^gemini-(?:4|helium|3\.8|3\.6|3\.1)/i.test(spec.model);
-      const sendGemini = async (useThink, includeTemp = sendTemp) => {
+      const isGemThinkModel = /^gemini-(?:4|helium|3\.8|3\.6|3\.5|3\.1)/i.test(spec.model);
+      const sendGeminiInteractionsFallback = async () => {
+        const iUrl = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+        const transcript = turns
+          .map((m) => `${m.role === 'assistant' ? '[Assistant]' : '[User]'}\n${m.content}`)
+          .join('\n\n');
+        const fullInput = [transcript, payload.bottomForce || ''].filter(Boolean).join('\n\n');
+        const gc = {
+          max_output_tokens: isProbe ? 1024 : Math.max(baseMaxTokens, 16384) + thinkRoom,
+          thinking_level: thinkLevel,
+        };
+        const iRes = await fetch(iUrl, {
+          method: 'POST',
+          headers: {
+            'x-goog-api-key': spec.apiKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: spec.model,
+            system_instruction: String(payload.systemTop || ''),
+            input: fullInput,
+            generation_config: gc,
+            store: false,
+          }),
+          signal,
+        });
+        if (!iRes.ok) {
+          const errJson = await iRes.json().catch(() => ({}));
+          const err = new Error(errJson?.error?.message || `Gemini Interactions 오류 (HTTP ${iRes.status})`);
+          err.status = iRes.status;
+          throw err;
+        }
+        const data = await iRes.json();
+        const steps = Array.isArray(data?.steps) ? data.steps : [];
+        const outputs = steps.filter((s) => String(s?.type || '') === 'model_output');
+        const target = outputs.length ? outputs[outputs.length - 1] : null;
+        const outTxt = (Array.isArray(target?.content) ? target.content : [])
+          .filter((x) => String(x?.type || '') === 'text')
+          .map((x) => String(x?.text || ''))
+          .join('')
+          .trim();
+        if (outTxt) {
+          onStatus?.({ phase: 'writing', thoughtChars: 0 });
+          onChunk?.(outTxt);
+        }
+        streamLlmCall.lastUsage = computeCallUsageSummary({
+          spec,
+          payload,
+          outputText: outTxt,
+          usdToKrw: prefs?.usdToKrw,
+        });
+        return outTxt;
+      };
+
+      const sendGemini = async (useThink, includeTemp = sendTemp && !isGemThinkModel) => {
         const effectiveGemMaxTokens = (useThink || isGemThinkModel)
-          ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + (useThink ? thinkRoom : 0))
-          : baseMaxTokens;
+          ? (isProbe ? 1024 : Math.max(baseMaxTokens, 16384) + (useThink ? thinkRoom : 0))
+          : Math.max(baseMaxTokens, 8192);
         const generationConfig = { maxOutputTokens: effectiveGemMaxTokens };
         if (includeTemp) generationConfig.temperature = temperature;
-        if (useThink) generationConfig.thinkingConfig = { thinkingLevel };
+        if (useThink) generationConfig.thinkingConfig = { thinkingLevel: thinkLevel };
 
         const res = await fetch(url, {
           method: 'POST',
@@ -1435,6 +1545,8 @@
         let gemInTok = 0;
         let gemCachedTok = 0;
         let gemOutTok = 0;
+        let gemThoughtChars = 0;
+        let gemFinishReason = '';
         const gemOutText = await readSseStream(
           res,
           (line) => {
@@ -1451,13 +1563,37 @@
                   (Number(j.usageMetadata.candidatesTokenCount) || 0) +
                     (Number(j.usageMetadata.thoughtsTokenCount) || 0) || gemOutTok;
               }
-              const parts = j?.candidates?.[0]?.content?.parts || [];
-              return parts.filter((p) => !p.thought && p.text).map((p) => p.text).join('');
+              const cand = j?.candidates?.[0];
+              if (cand?.finishReason) gemFinishReason = String(cand.finishReason);
+              if (j?.promptFeedback?.blockReason) gemFinishReason = String(j.promptFeedback.blockReason);
+              const parts = cand?.content?.parts || [];
+              let visChunk = '';
+              for (const p of parts) {
+                if (p?.thought && p.text) {
+                  gemThoughtChars += p.text.length;
+                  onStatus?.({ phase: 'thinking', thoughtChars: gemThoughtChars });
+                } else if (!p?.thought && p?.text) {
+                  visChunk += p.text;
+                }
+              }
+              if (visChunk) onStatus?.({ phase: 'writing', thoughtChars: gemThoughtChars });
+              return visChunk;
             } catch (_) {}
             return '';
           },
           onChunk
         );
+        streamLlmCall.lastFinishReason = gemFinishReason;
+        streamLlmCall.lastThoughtChars = gemThoughtChars;
+        if (!gemOutText.trim() && !isProbe) {
+          if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|IMAGE_SAFETY/i.test(gemFinishReason)) {
+            throw new Error(`Gemini 안전 필터에 의해 응답이 차단되었습니다 (${gemFinishReason}). 다른 모델이나 표현으로 다시 시도해 주세요.`);
+          }
+          if (gemThoughtChars > 0 && useThink) {
+            onStatus?.({ phase: 'retrying', thoughtChars: gemThoughtChars });
+            return sendGemini(false, includeTemp);
+          }
+        }
         streamLlmCall.lastUsage = computeCallUsageSummary({
           spec,
           payload,
@@ -1472,10 +1608,16 @@
       };
 
       try {
-        return await sendGemini(isGemThinkModel, sendTemp);
+        return await sendGemini(isGemThinkModel, sendTemp && !isGemThinkModel);
       } catch (e) {
+        if (
+          /^gemini-3\.8-flash/i.test(spec.model) &&
+          (e.status === 404 || (e.status === 400 && /not supported|interactions|generateContent/i.test(e.message)))
+        ) {
+          return sendGeminiInteractionsFallback();
+        }
         if (isGemThinkModel && e.status === 400 && /thinking|unknown name|invalid json payload/i.test(e.message)) {
-          return sendGemini(false, sendTemp);
+          return sendGemini(false, sendTemp && !isGemThinkModel);
         }
         if (sendTemp && e.status === 400 && /temperature/i.test(e.message)) {
           return sendGemini(false, false);
@@ -1487,12 +1629,30 @@
     // 3) OpenAI 호환 (OpenAI GPT-6.3/6.2/5 · DeepSeek V4/V3/R1 · OpenRouter · Groq · Qwen · 커스텀 API)
     const cleanBase = String(spec.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const endpoint = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+    const modelStr = String(spec.model || '');
 
-    const isOaReasoning = /^(?:openai\/)?(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(String(spec.model || ''));
-    const effectiveOaMaxTokens = isOaReasoning
-      ? (isProbe ? Math.max(baseMaxTokens, 1024) : Math.max(baseMaxTokens, 8192) + thinkRoom)
-      : baseMaxTokens;
-    const useOaPrefill = Boolean(payload.prefill && !isOaReasoning);
+    const isOaReasoning = /^(?:openai\/)?(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(modelStr);
+    const isDeepSeek = spec.provKey === 'deepseek' || /deepseek/i.test(modelStr);
+    const isDsV3Chat = /(?:^|\/)deepseek-chat\b/i.test(modelStr);
+    const isDsReasonerOnly = /(?:^|\/)deepseek-(?:reasoner|r1)\b/i.test(modelStr);
+    const isDsV4 = isDeepSeek && !isDsV3Chat && !isDsReasonerOnly;
+    const isAnyReasoningModel =
+      isOaReasoning ||
+      isDsReasonerOnly ||
+      (isDsV4 && thinkLevel !== 'low') ||
+      /(?:qwq|qwen3|grok-4|gemini-4|claude-.*-5)/i.test(modelStr);
+
+    // 핵심: DeepSeek V4 Pro / R1 / GPT-6 등 추론 모델은 reasoning_content와 본문 content가 max_tokens를 공유하므로,
+    // 4,096으로 보내면 추론 도중 토큰이 바닥나 빈 응답이 나오거나 400자에서 문장이 끊긴다! 최소 24,576~32,768 확보!
+    let curMaxTokens = isProbe
+      ? 1024
+      : isDsV3Chat
+      ? 8192
+      : isAnyReasoningModel
+      ? (thinkLevel === 'high' ? 32768 : 24576)
+      : Math.max(baseMaxTokens, 8192);
+
+    const useOaPrefill = Boolean(payload.prefill && !isAnyReasoningModel);
 
     const buildOaMessages = () => {
       const plain = [{ role: 'system', content: payload.systemTop }, ...turns];
@@ -1508,28 +1668,41 @@
       headers['X-Title'] = 'Dearest Chat';
     }
 
-    const isNoTempModel = isOaReasoning || /reasoner|\br1\b|\bo1\b|\bo3\b|\bo4\b|\bqwq\b/i.test(spec.model);
-    const dsNonReasoner = spec.provKey === 'deepseek' && !/reasoner|r1/i.test(spec.model);
+    let curDsThinkMode = isDsV4 ? (thinkLevel === 'low' ? 'disabled' : 'enabled') : '';
+    let useDsEffort = Boolean(isDsV4 && curDsThinkMode === 'enabled' && /api\.deepseek\.com/i.test(endpoint));
+    const dsEffortVal = thinkLevel === 'high' ? 'high' : 'low';
 
-    const stripThinkStream = (rawText, isFinal = false) => {
-      let cleaned = String(rawText || '').replace(/<think>[\s\S]*?<\/think>\s*/gi, '');
-      if (/<think>/i.test(cleaned)) {
-        const before = cleaned.split(/<think>/i)[0].trim();
-        return isFinal ? before : before || '생각 정리 중…';
+    const isNoTempModel =
+      isOaReasoning ||
+      isDsReasonerOnly ||
+      curDsThinkMode === 'enabled' ||
+      /reasoner|\br1\b|\bo1\b|\bo3\b|\bo4\b|\bqwq\b/i.test(modelStr);
+
+    const splitInlineThink = (rawText, isFinal = false) => {
+      const src = String(rawText || '');
+      let inlineThoughtLen = 0;
+      let cleaned = src.replace(/<think>([\s\S]*?)<\/think>\s*/gi, (_, inner) => {
+        inlineThoughtLen += (inner || '').length;
+        return '';
+      });
+      const openIdx = cleaned.search(/<think>/i);
+      if (openIdx >= 0) {
+        inlineThoughtLen += cleaned.slice(openIdx + 7).length;
+        const before = cleaned.slice(0, openIdx).trim();
+        return { visible: before, thinkingOpen: !isFinal, inlineThoughtLen };
       }
-      return cleaned;
+      return { visible: cleaned, thinkingOpen: false, inlineThoughtLen };
     };
 
     let tokenKey = (/api\.openai\.com/i.test(endpoint) && isOaReasoning) ? 'max_completion_tokens' : 'max_tokens';
     let useOaEffort = isOaReasoning;
     let allowOaTemp = sendTemp && !isNoTempModel;
     let withUsageOpt = spec.provKey !== 'colab';
-    let curDsThinkOff = dsNonReasoner && thinkLevel === 'low';
 
     const runOpenAiCompat = async () => {
       const body = {
         model: spec.model,
-        [tokenKey]: effectiveOaMaxTokens,
+        [tokenKey]: curMaxTokens,
         stream: true,
         messages: buildOaMessages(),
       };
@@ -1537,8 +1710,15 @@
         body.stream_options = { include_usage: true };
       }
       if (useOaEffort) body.reasoning_effort = thinkLevel;
-      if (allowOaTemp) body.temperature = temperature;
-      if (curDsThinkOff) body.thinking = { type: 'disabled' };
+      if (curDsThinkMode) {
+        body.thinking = { type: curDsThinkMode };
+        if (useDsEffort && curDsThinkMode === 'enabled') {
+          body.reasoning_effort = dsEffortVal;
+        }
+      }
+      if (allowOaTemp && curDsThinkMode !== 'enabled') {
+        body.temperature = temperature;
+      }
 
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -1557,6 +1737,8 @@
       let oaCachedTok = 0;
       let oaOutTok = 0;
       let oaDirectUsd = null;
+      let oaThoughtChars = 0;
+      let oaFinishReason = '';
       const rawOut = await readSseStream(
         res,
         (line) => {
@@ -1577,18 +1759,53 @@
                 oaDirectUsd = Number(j.usage.cost);
               }
             }
-            return j?.choices?.[0]?.delta?.content || '';
+            const choice = j?.choices?.[0];
+            if (choice?.finish_reason) oaFinishReason = String(choice.finish_reason);
+            const rDelta = choice?.delta?.reasoning_content || choice?.delta?.reasoning || '';
+            if (rDelta) {
+              oaThoughtChars += rDelta.length;
+              onStatus?.({ phase: 'thinking', thoughtChars: oaThoughtChars });
+            }
+            const cDelta = choice?.delta?.content || '';
+            if (cDelta && !/<think>/i.test(cDelta)) {
+              onStatus?.({ phase: 'writing', thoughtChars: oaThoughtChars });
+            }
+            return cDelta;
           } catch (_) {}
           return '';
         },
         (acc) => {
-          if (!onChunk) return;
-          const visible = stripThinkStream(useOaPrefill ? payload.prefill + acc : acc, false);
-          onChunk(visible);
+          const parsed = splitInlineThink(useOaPrefill ? payload.prefill + acc : acc, false);
+          if (parsed.thinkingOpen) {
+            onStatus?.({ phase: 'thinking', thoughtChars: oaThoughtChars + parsed.inlineThoughtLen });
+          } else if (parsed.visible) {
+            onStatus?.({ phase: 'writing', thoughtChars: oaThoughtChars + parsed.inlineThoughtLen });
+          }
+          if (onChunk && parsed.visible) {
+            onChunk(parsed.visible);
+          }
         }
       );
-      const finalOut = stripThinkStream(useOaPrefill ? payload.prefill + rawOut : rawOut, true);
-      const isDeepSeek = /deepseek/i.test(String(spec.model || ''));
+      const parsedFinal = splitInlineThink(useOaPrefill ? payload.prefill + rawOut : rawOut, true);
+      const finalOut = parsedFinal.visible;
+      const totalThoughtChars = oaThoughtChars + parsedFinal.inlineThoughtLen;
+      streamLlmCall.lastFinishReason = oaFinishReason;
+      streamLlmCall.lastThoughtChars = totalThoughtChars;
+
+      // 추론에 토큰을 다 써서 본문이 비어 버린 경우 즉시 추론 OFF(또는 최대 토큰 확장)로 자동 복구해 절대 빈 응답을 남기지 않음!
+      if (!finalOut.trim() && !isProbe) {
+        if (/content_filter|safety/i.test(oaFinishReason)) {
+          throw new Error(`${spec.providerName} 안전 필터에 의해 응답이 차단되었습니다 (${oaFinishReason}). 다른 모델이나 표현으로 시도해 주세요.`);
+        }
+        if (totalThoughtChars > 0 && curDsThinkMode === 'enabled') {
+          curDsThinkMode = 'disabled';
+          useDsEffort = false;
+          curMaxTokens = 8192;
+          onStatus?.({ phase: 'retrying', thoughtChars: totalThoughtChars });
+          return runOpenAiCompat();
+        }
+      }
+
       const discountRatio = isDeepSeek ? 0.1 : 0.5;
       streamLlmCall.lastUsage = computeCallUsageSummary({
         spec,
@@ -1604,20 +1821,29 @@
       return finalOut;
     };
 
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 7; attempt++) {
       try {
         return await runOpenAiCompat();
       } catch (e) {
-        if (curDsThinkOff && e.status === 400 && /thinking/i.test(e.message)) {
-          curDsThinkOff = false;
+        if (useDsEffort && e.status === 400 && /reasoning_effort|effort|unknown/i.test(e.message)) {
+          useDsEffort = false;
+          continue;
+        }
+        if (curDsThinkMode && e.status === 400 && /thinking/i.test(e.message)) {
+          curDsThinkMode = '';
+          useDsEffort = false;
           continue;
         }
         if (withUsageOpt && e.status === 400 && /stream_options|include_usage/i.test(e.message)) {
           withUsageOpt = false;
           continue;
         }
-        if (tokenKey === 'max_tokens' && e.status === 400 && /max_completion_tokens|max_tokens/i.test(e.message)) {
+        if (tokenKey === 'max_tokens' && e.status === 400 && /max_completion_tokens/i.test(e.message)) {
           tokenKey = 'max_completion_tokens';
+          continue;
+        }
+        if (e.status === 400 && /max_tokens|max_completion_tokens|maximum|valid range|less than/i.test(e.message) && curMaxTokens > 4096) {
+          curMaxTokens = curMaxTokens > 16384 ? 16384 : curMaxTokens > 8192 ? 8192 : 4096;
           continue;
         }
         if (useOaEffort && e.status === 400 && /reasoning_effort|reasoning/i.test(e.message)) {
@@ -1636,6 +1862,8 @@
 
   global.DearestLlm = {
     BUILTIN_PROVIDERS,
+    DEFAULT_FAVORITE_MODELS,
+    isDeprecatedModelId,
     DEFAULT_COMMON_RULES_CFG,
     DEAREST_COMMON_SYSTEM_BLOCKS,
     MODEL_TUNING_PROFILES,
