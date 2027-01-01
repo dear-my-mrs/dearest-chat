@@ -12957,9 +12957,10 @@
                 <div style="font-weight:700;font-size:12.8px">2,000턴 이상 초장편 크랙방이 ~1,980턴에서 잘릴 때 (1턴~끝턴 + RP도우미 한 번에 추출)</div>
                 <div class="sub small">크랙 채팅방에서 <code>F12 → Console</code>에 복사한 코드를 붙여넣고 Enter를 누르면 2,369턴+ 전체 대화·스와이프·유저노트·RP 도우미 기억까지 파일 하나로 바로 내려받습니다.</div>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                <button type="button" class="btn sm primary" id="btnCopyCrackFullExtractor">초장편 추출 코드 복사</button>
-                <a class="btn sm" href="./userscript/dearest-web-bridge.user.js?v=5.3.5" target="_blank" rel="noopener">PC 브릿지 v1.3 설치</a>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+                <a class="btn sm primary" id="lnkCrackBookmarklet" href="javascript:void(0)" title="북마크바(즐겨찾기줄)로 마우스로 끌어다 놓은 뒤 크랙 채팅방에서 클릭하세요" style="text-decoration:none">★ 크랙 전수추출 (북마크바로 드래그)</a>
+                <button type="button" class="btn sm" id="btnCopyCrackFullExtractor">콘솔 코드 복사</button>
+                <a class="btn sm" href="./userscript/dearest-web-bridge.user.js" target="_blank" rel="noopener">Tampermonkey 브릿지 설치</a>
               </div>
             </div>
 
@@ -13112,6 +13113,13 @@
       };
 
       $('btnPickLogFiles').onclick = () => $('inpPickLogFiles').click();
+      if ($('lnkCrackBookmarklet')) {
+        $('lnkCrackBookmarklet').setAttribute('href', 'javascript:' + encodeURIComponent(CRACK_FULL_CONSOLE_EXTRACTOR));
+        $('lnkCrackBookmarklet').addEventListener('click', (e) => {
+          e.preventDefault();
+          toast('이 버튼을 마우스로 잡아서 브라우저 상단 북마크바(즐겨찾기 줄)에 끌어다 놓은 뒤, 크랙 채팅방 탭에서 클릭하세요!', 'ok', 4800);
+        });
+      }
       $('btnCopyCrackFullExtractor')?.addEventListener('click', async () => {
         try {
           await navigator.clipboard.writeText(CRACK_FULL_CONSOLE_EXTRACTOR);
