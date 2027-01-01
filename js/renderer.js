@@ -214,16 +214,18 @@
     safe = safe.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
     // 취소선 ~~text~~
     safe = safe.replace(/~~([^~\n]+?)~~/g, '<del>$1</del>');
+    // 형광펜 ==text==
+    safe = safe.replace(/==([^=\n]+?)==/g, '<mark class="hl-mark">$1</mark>');
     // 기울임(지문) *text* — 문단 내 줄바꿈 포함 허용 + 스트리밍 중 닫히는 * 도착 전에도 생 * 노출 방지
     safe = safe.replace(/(^|[^*])\*([^*]+?)\*(?!\*)/g, '$1<em class="nar">$2</em>');
     if (/^\*[^*]+$/.test(safe.trim())) {
       safe = safe.replace(/^\s*\*/, '<em class="nar">') + '</em>';
     }
 
-    // 대사 반투명 강조 ("..." 및 “...”)
+    // 대사 형광펜 강조 ("...", “...”, 혼합 따옴표 포함)
     if (highlightDialogue && mode !== 'pure') {
       safe = safe.replace(
-        /(&quot;(?:(?!&quot;)[^\n])+&quot;|“[^”\n]+?”)/g,
+        /(&quot;(?:(?!&quot;)[^\n])+&quot;|“[^”\n]+?”|“(?:(?!&quot;)[^”\n])+&quot;|&quot;[^”\n]+?”)/g,
         '<span class="dlg-quote">$1</span>'
       );
     }

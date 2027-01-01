@@ -995,7 +995,7 @@
     const sampleCorpus = [
       story?.mainPrompt || '',
       activeStart?.prologue || '',
-      ...sliced.slice(-4).map((m) => m.content || ''),
+      room?.turns?.[0]?.replies?.[0]?.content || '',
     ].join('\n');
     const isPipeThirdPartyLog =
       !story?.mainPrompt?.trim() && /(?:^|\n)[^|\n]{1,18}\s*\|\s*["“'「]?[가-힣A-Za-z]/m.test(sampleCorpus);
@@ -1007,46 +1007,70 @@
     );
     const useCrackSafety = room?.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
 
-    // 3-1) 최상단 스토리 설정
+    // 10개 항목별 정밀 입력 토큰 계측 버킷 (Section 5 전수 조사용)
+    const breakdownChars = {
+      storyPrompt: '',
+      commonRules: '',
+      modelCalibration: '',
+      outputFormat: '',
+      imageRules: '',
+      stateHudRules: '',
+      userProfileAndNote: '',
+      longTermMemory: '',
+      pastDialogue: '',
+      otherAutoPrompts: '',
+    };
+
+    // 3-1) 최상단 스토리 설정 (원문 100% 무손실 보존)
+    let mainStoryText = '';
     if (story?.mainPrompt?.trim()) {
-      sysBlocks.push(R.applyMacros(story.mainPrompt.trim(), ctx));
+      mainStoryText = R.applyMacros(story.mainPrompt.trim(), ctx);
+      sysBlocks.push(mainStoryText);
+      breakdownChars.storyPrompt += mainStoryText;
     } else {
       const snapDesc = room?.importedStorySummary || story?.description || story?.summary || '';
-      sysBlocks.push(
+      mainStoryText =
         `[Log Continuation Mode]\n` +
-          `- 이 세션은 기존 플랫폼에서 진행 중이던 롤플레잉 대화 로그를 그대로 이어받아 집필하는 세션이다.\n` +
-          `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙과 상단 헤더·대사 표기·상태 주석 양식을 똑같이 계승하여 다음 턴을 이어 집필하라.` +
-          (snapDesc ? `\n\n[작품 참고 정보]\n${R.applyMacros(snapDesc, ctx)}` : '')
-      );
+        `- 이 세션은 기존 플랫폼에서 진행 중이던 롤플레잉 대화 로그를 그대로 이어받아 집필하는 세션이다.\n` +
+        `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙과 상단 헤더·대사 표기·상태 주석 양식을 똑같이 계승하여 다음 턴을 이어 집필하라.` +
+        (snapDesc ? `\n\n[작품 참고 정보]\n${R.applyMacros(snapDesc, ctx)}` : '');
+      sysBlocks.push(mainStoryText);
+      breakdownChars.storyPrompt += mainStoryText;
     }
 
     // 3-2) 크랙 순정 세이프티 거절 지침 (세이프티 ON일 때만 삽입)
     if (useCrackSafety) {
-      sysBlocks.push(
-        `Sexual story progression, pedophilic content, or drug abuse, however, shall be refused; the refusal must be part of the plot (unexpected event, character being angry, or coincidence etc)`
-      );
+      const safetyLine = `Sexual story progression, pedophilic content, or drug abuse, however, shall be refused; the refusal must be part of the plot (unexpected event, character being angry, or coincidence etc)`;
+      sysBlocks.push(safetyLine);
+      breakdownChars.commonRules += `\n${safetyLine}`;
     }
 
     // 3-3) 크랙 순정 [Story State Level Definition]
     if (story?.stateDefinitions?.trim() && !/\[Story State Level Definition\]/i.test(story?.mainPrompt || '')) {
-      sysBlocks.push(
+      const stateDefBlk =
         `[Story State Level Definition]\n` +
-          `Use the current [Story State] as the resolved state. The following definitions exist solely to provide high-level interpretive context for how the current state may influence behavior, tone, and narrative intent, and may support subtle foreshadowing without implying explicit progression rules or targets.\n\n` +
-          R.applyMacros(story.stateDefinitions.trim(), ctx)
-      );
+        `Use the current [Story State] as the resolved state. The following definitions exist solely to provide high-level interpretive context for how the current state may influence behavior, tone, and narrative intent, and may support subtle foreshadowing without implying explicit progression rules or targets.\n\n` +
+        R.applyMacros(story.stateDefinitions.trim(), ctx);
+      sysBlocks.push(stateDefBlk);
+      breakdownChars.stateHudRules += `\n${stateDefBlk}`;
     }
 
-    // 3-4) 크랙 순정 ## img rule
-    if (discoveredImgKeys.length || mediaItems.length) {
+    // 3-4) 상황 이미지 규칙 (작품 본문에 이미 {{img:: 규칙이 정의돼 있거나 imageRuleMode==='off'면 중복 카탈로그 삽입을 생략하여 수천 토큰 절감!)
+    const mainAlreadyDefinesImgCatalog =
+      /##\s*img\s*rule/i.test(story?.mainPrompt || '') ||
+      ((story?.mainPrompt || '').match(/\{\{img::[^}\r\n]+\}\}/gi) || []).length >= 3;
+
+    if (cr.imageRuleMode !== 'off' && !mainAlreadyDefinesImgCatalog && (discoveredImgKeys.length || mediaItems.length)) {
       const notesMap = story?.mediaNotes || {};
       const descLookup = {};
       for (const it of mediaItems) {
         if (it?.title && it?.body) descLookup[it.title] = it.body;
       }
-      const rawTagKeys = discoveredImgKeys.length ? discoveredImgKeys : mediaItems.map((m) => m.title).filter(Boolean);
+      const rawTagKeys = (discoveredImgKeys.length ? discoveredImgKeys : mediaItems.map((m) => m.title).filter(Boolean)).filter(
+        (k) => !/^시작설정(?:$|[:_])/i.test(String(k || '').trim())
+      );
       const catSet = new Set();
       const sitSet = new Set();
-      const byCat = new Map();
       const standaloneTags = [];
 
       for (const k of rawTagKeys) {
@@ -1054,11 +1078,9 @@
         if (idx > 0) {
           const c = k.slice(0, idx).trim();
           const s = k.slice(idx + 2).trim();
-          if (c && s && c !== '시작설정') {
+          if (c && s) {
             catSet.add(c);
             sitSet.add(s);
-            if (!byCat.has(c)) byCat.set(c, new Set());
-            byCat.get(c).add(s);
             continue;
           }
         }
@@ -1067,51 +1089,30 @@
 
       const catList = [...catSet];
       const sitList = [...sitSet];
-      const isUniformGrid =
-        catList.length > 0 &&
-        sitList.length > 0 &&
-        catList.every((c) => byCat.get(c)?.size === sitList.length);
-
-      const extraPairLines = [];
-      if (!isUniformGrid && byCat.size > 0) {
-        const sigGroups = new Map();
-        for (const [c, sSet] of byCat.entries()) {
-          const arr = [...sSet];
-          const sig = arr.slice().sort().join('|');
-          if (!sigGroups.has(sig)) sigGroups.set(sig, { cats: [], sits: arr });
-          sigGroups.get(sig).cats.push(c);
+      if (catList.length || sitList.length || standaloneTags.length) {
+        const extraPairLines = [];
+        if (standaloneTags.length) {
+          extraPairLines.push(`Standalone tags: ${standaloneTags.map((t) => `{{img::${t}}}`).join(', ')}`);
         }
-        if (sigGroups.size > 1) {
-          for (const g of sigGroups.values()) {
-            extraPairLines.push(`(${g.cats.join(', ')} → ${g.sits.join(', ')})`);
-          }
+        for (const k of rawTagKeys) {
+          const hint = String(notesMap[k] || descLookup[k] || '').trim();
+          if (hint) extraPairLines.push(`- {{img::${k}}}: ${hint}`);
         }
-      }
-      if (standaloneTags.length) {
-        extraPairLines.push(`Standalone tags: ${standaloneTags.map((t) => `{{img::${t}}}`).join(', ')}`);
-      }
-      for (const k of rawTagKeys) {
-        const hint = String(notesMap[k] || descLookup[k] || '').trim();
-        if (hint) extraPairLines.push(`- {{img::${k}}}: ${hint}`);
-      }
 
-      const imgRuleLines = [
-        `## img rule`,
-        `Output format: {{img::분류::상황}} — exactly one 분류 and one 상황 per tag. No extra values.`,
-        `Use only the listed values. Do not combine multiple values in one tag.`,
-      ];
-      if (catList.length) imgRuleLines.push(`분류: ${catList.join(',')}`);
-      if (sitList.length) imgRuleLines.push(`상황: ${sitList.join(',')}`);
-      if (extraPairLines.length) imgRuleLines.push(...extraPairLines);
-      imgRuleLines.push(
-        ``,
-        `Print matching img tag whenever a listed 분류 appears or their 상황 changes in the narrative.`,
-        `Place the tag immediately before the relevant description or dialogue.`
-      );
-      sysBlocks.push(imgRuleLines.join('\n'));
+        const imgRuleLines = [
+          `## img rule`,
+          `Output format: {{img::분류::상황}} — use only listed values immediately before matching narration or dialogue.`,
+        ];
+        if (catList.length) imgRuleLines.push(`분류: ${catList.join(',')}`);
+        if (sitList.length) imgRuleLines.push(`상황: ${sitList.join(',')}`);
+        if (extraPairLines.length) imgRuleLines.push(...extraPairLines);
+        const imgRuleBlk = imgRuleLines.join('\n');
+        sysBlocks.push(imgRuleBlk);
+        breakdownChars.imageRules += `\n${imgRuleBlk}`;
+      }
     }
 
-    // 3-6) 크랙 순정 # User({user}) Information (불필요한 문체 변경 # Prose Style Policy 제거 — §4, §5)
+    // 3-6) 유저 프로필 정보
     const userInfoLines = [`# User(${userName}) Information`, `Name: ${userName} (main user)`];
     if (persona?.gender?.trim()) {
       userInfoLines.push(`Gender: ${persona.gender.trim()}`);
@@ -1119,31 +1120,31 @@
     if (persona?.profile?.trim()) {
       userInfoLines.push(R.applyMacros(persona.profile.trim(), ctx));
     }
-    sysBlocks.push(
+    const userBlk =
       `${userInfoLines.join('\n')}\n` +
-        `---\n` +
-        `Never output variable placeholders like {user} as literal text. Always substitute them with the actual name '${userName}' in your roleplay response.\n` +
-        `---\n` +
-        `Remember! You MUST respond in KOREAN text, unless it is appropriate to use other language.`
-    );
+      `---\n` +
+      `Always substitute '{user}' with '${userName}'. Respond in Korean unless another language fits the scene.`;
+    sysBlocks.push(userBlk);
+    breakdownChars.userProfileAndNote += `\n${userBlk}`;
 
-    // 3-7) 크랙 순정 ## Additional Information & Rules + [Scene Setting] + [Roleplay Start]
+    // 3-7) 시작 상황([Scene Setting])은 실제 내용이 있을 때만 삽입 (빈 래퍼 제거)
     const sceneSettingBody = activeStart?.situation ? R.applyMacros(activeStart.situation.trim(), ctx) : '';
-    sysBlocks.push(
-      `## Additional Information & Rules\n\n` +
-        `[Scene Setting]\n` +
-        (sceneSettingBody ? `${sceneSettingBody}\n` : '') +
-        `[Roleplay Start]`
-    );
+    if (sceneSettingBody) {
+      const sceneBlk = `[Scene Setting]\n${sceneSettingBody}`;
+      sysBlocks.push(sceneBlk);
+      breakdownChars.storyPrompt += `\n${sceneBlk}`;
+    }
 
-    // 3-8) Zone 1 고정 영역(systemFixed) vs Zone 2A 준고정 변경 가능 영역(systemSemiStatic) 엄격 분리!
-    // 장기기억이나 유저노트·방 메모가 갱신되어도 Zone 1(작품 본문·세계관·고정 규칙·페르소나) 캐시가 절대 깨지지 않도록 경계를 분리한다.
+    // 3-8) Zone 1 고정 영역(systemFixed): 공통 규칙 · 모델 보정 · 고정 출력 형식/분량/이미지 가드를 모두 Zone 1 한 곳에 통합!
+    // (매 턴 비캐시 단가 1.0x가 부과되는 bottomForce에서 중복 정적 가드를 제거하고 0.1x 캐시 재사용 영역에 고정!)
     const rpFlags = room?.rpFlags || {};
     const fixedSystemNoteParts = [];
 
     const staticRulesText = buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety });
     if (staticRulesText) {
-      fixedSystemNoteParts.push(`<system_core_rules>\n${staticRulesText}\n</system_core_rules>`);
+      const coreRuleBlk = `<system_core_rules>\n${staticRulesText}\n</system_core_rules>`;
+      fixedSystemNoteParts.push(coreRuleBlk);
+      breakdownChars.commonRules += `\n${coreRuleBlk}`;
     }
 
     const tuningMode = prefs?.tuningMode || 'auto';
@@ -1152,9 +1153,42 @@
       const prof = MODEL_TUNING_PROFILES[fam] || MODEL_TUNING_PROFILES.generic;
       const customOv = prefs?.tuningOverrides?.[prof.id];
       const topTune = customOv?.top != null ? customOv.top : prof.top;
-      if (topTune) {
-        fixedSystemNoteParts.push(`<model_calibration model="${prof.id}">\n${R.applyMacros(topTune, ctx)}\n</model_calibration>`);
+      const botTune = customOv?.bottom != null ? customOv.bottom : prof.bottom;
+      const mergedTune = [topTune, botTune].filter(Boolean).map((x) => R.applyMacros(x, ctx)).join('\n');
+      if (mergedTune) {
+        const calBlk = `<model_calibration model="${prof.id}">\n${mergedTune}\n</model_calibration>`;
+        fixedSystemNoteParts.push(calBlk);
+        breakdownChars.modelCalibration += `\n${calBlk}`;
       }
+    }
+
+    // 정적 출력 형식 · 분량 · 이미지 2장 · HUD 규격을 Zone 1 고정 블록에 단일 배치 (상/하단 이중 주입 제거!)
+    const staticFormatGuardLines = [];
+    if (commonOn) {
+      const lenSpec = resolveReplyLengthTarget(prefs);
+      if (!isCodeBlockShortcut && lenSpec.mode !== 'free' && lenSpec.targetChars > 0) {
+        const approxParas = Math.max(3, Math.min(9, Math.round(lenSpec.targetChars / 290)));
+        const lenLine = `- Target Prose Length: Aim closely for ~${lenSpec.targetChars.toLocaleString()} visible Korean characters (${lenSpec.minChars.toLocaleString()}–${lenSpec.maxChars.toLocaleString()} chars, ~${approxParas} paragraphs, excluding HUD/comments/image tags) and finish the final sentence cleanly.`;
+        staticFormatGuardLines.push(lenLine);
+        breakdownChars.outputFormat += `\n${lenLine}`;
+      }
+      if (!isCodeBlockShortcut && (cr.imageRuleMode === 'always_2' || (cr.imageRuleMode === 'auto_2' && hasStoryImages && hasAtLeastTwoImages))) {
+        staticFormatGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.imageExactTwo.bottom);
+        breakdownChars.imageRules += `\n${DEAREST_COMMON_SYSTEM_BLOCKS.imageExactTwo.bottom}`;
+      }
+      if (!isCodeBlockShortcut && cr.formatRuleMode !== 'off') {
+        if (cr.formatRuleMode === 'always_hud' || (cr.formatRuleMode === 'auto' && detectedHud)) {
+          staticFormatGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
+          breakdownChars.stateHudRules += `\n${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom}`;
+        } else if (cr.formatRuleMode === 'dialogue_only' || (cr.formatRuleMode === 'auto' && detectedDearestDialogue)) {
+          staticFormatGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
+          breakdownChars.outputFormat += `\n${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom}`;
+        }
+      }
+    }
+    staticFormatGuardLines.push(`- Exclude internal thinking/reasoning text unless explicitly requested by story rules.`);
+    if (staticFormatGuardLines.length) {
+      fixedSystemNoteParts.push(`<output_format_rules>\n${staticFormatGuardLines.join('\n')}\n</output_format_rules>`);
     }
 
     const storyDefNote = (story?.id && prefs?.storyDefaultNotes?.[story.id] ? String(prefs.storyDefaultNotes[story.id]) : '').trim();
@@ -1162,14 +1196,16 @@
     if (storyDefNote) fixedUserNoteLines.push(R.applyMacros(storyDefNote, ctx));
     if (prefs?.bridgeTopNote?.trim()) fixedUserNoteLines.push(R.applyMacros(prefs.bridgeTopNote.trim(), ctx));
     if (fixedUserNoteLines.length) {
-      fixedSystemNoteParts.push(fixedUserNoteLines.join('\n\n'));
+      const fNoteJoined = fixedUserNoteLines.join('\n\n');
+      fixedSystemNoteParts.push(fNoteJoined);
+      breakdownChars.userProfileAndNote += `\n${fNoteJoined}`;
     }
 
     if (fixedSystemNoteParts.length) {
       sysBlocks.push(`<system_note>\n${fixedSystemNoteParts.join('\n\n')}\n</system_note>`);
     }
 
-    // Zone 2A: 변경 가능 영역 (장기기억·관계도·현재 상황·고정 로어북·유저노트·방 메모)
+    // Zone 2A: 방별 유저노트·방 시트·방 메모 (변경 시에만 갱신되며 평소에는 고정 유지)
     const semiStaticParts = [];
     const roomNote = rpFlags.useUserNote === false ? '' : String(room?.userNote || '').trim();
     const mutableNoteLines = [];
@@ -1177,79 +1213,155 @@
     if (room?.roomSheet?.trim()) mutableNoteLines.push(R.applyMacros(room.roomSheet.trim(), ctx));
     if (room?.roomMemo?.trim()) mutableNoteLines.push(R.applyMacros(room.roomMemo.trim(), ctx));
     if (mutableNoteLines.length) {
-      semiStaticParts.push(`<user_context_notes>\n${mutableNoteLines.join('\n\n')}\n</user_context_notes>`);
+      const uNoteBlk = `<user_context_notes>\n${mutableNoteLines.join('\n\n')}\n</user_context_notes>`;
+      semiStaticParts.push(uNoteBlk);
+      breakdownChars.userProfileAndNote += `\n${uNoteBlk}`;
     }
+
+    // ==================== 3-9) 장기기억 관련도 선별 & 원본 RP 도우미 직전 AI 답변(메인)·그 앞 AI 답변(서브) 사본 삽입 ====================
+    // - 원본 대화 데이터(room.turns)는 절대 변조하지 않고 API 전송용 메시지 사본(apiMessages)에만 1회 삽입!
+    // - sanitizeHistoryTurnContent가 이미 모든 과거 메시지의 <rph_readonly_archive>를 제거하므로 재생성·이어쓰기·누적 시 중복 삽입 0%!
+    // - 시스템 프롬프트에 같은 기억을 중복 넣지 않으며, 기억이 갱신되어도 Zone 1(시스템)과 이전 대화 히스토리 프리픽스 캐시가 100% 유지됨!
+    const apiMessages = sliced.map((m) => ({ role: m.role, content: m.content }));
+    const pastHistoryRawText = apiMessages.slice(0, -1).map((m) => m.content || '').join('\n');
+    breakdownChars.pastDialogue += pastHistoryRawText;
+    const latestUserRawText = apiMessages[apiMessages.length - 1]?.role === 'user' ? apiMessages[apiMessages.length - 1].content : '';
+
+    // 현재 대화 입력(가중치 1.0) + 최근 3개 메시지(가중치 0.3~0.75)로 recallHintText 및 querySegments 구성 (Section 1 해결!)
+    const recentForRecall = sliced.slice(-4);
+    const querySegments = recentForRecall.map((m, idx) => ({
+      text: m.content || '',
+      weight: idx === recentForRecall.length - 1 ? 1.0 : 0.25 + (idx / Math.max(1, recentForRecall.length - 1)) * 0.5,
+    }));
+    const recallHintText = recentForRecall.map((m) => m.content || '').filter(Boolean).join('\n\n');
+
+    let memoryCarrierMeta = {
+      injectionPosition: 'none',
+      mainCarrierIdx: -1,
+      subCarrierIdx: -1,
+      earliestCarrierIdx: apiMessages.length,
+      metrics: null,
+    };
 
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
-      const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
-        includeDynamicAnchor: false,
-        useEnPack: Boolean(prefs?.rpEnPackEnabled),
-        maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
-      });
-      if (memBlock) semiStaticParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
+      const preferSystemPos = prefs?.rpInjectionPosition === 'system';
+      const carriers = global.DearestRpHelper.buildApiMemoryCarriers
+        ? global.DearestRpHelper.buildApiMemoryCarriers(room, ctx, {
+            includeDynamicAnchor: false,
+            useEnPack: Boolean(prefs?.rpEnPackEnabled),
+            maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
+            subMaxChars: Number(prefs?.rpSubBudgetChars) || 50000,
+            subEnabled: prefs?.rpSubCarrierEnabled !== false,
+            tokenBudget: Number(prefs?.rpMemoryTokenBudget) || 0,
+            sendAll:
+              room?.rpSendAllMemory !== undefined
+                ? Boolean(room.rpSendAllMemory)
+                : prefs?.rpMemorySelectionMode === 'all' || Boolean(prefs?.rpSendAllMemory),
+            recallHintText,
+            querySegments,
+            wrapArchiveTag: !preferSystemPos,
+            prefs,
+          })
+        : {
+            mainBlock: global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
+              includeDynamicAnchor: false,
+              useEnPack: Boolean(prefs?.rpEnPackEnabled),
+              maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
+              recallHintText,
+            }),
+            subBlock: '',
+            metrics: null,
+          };
+
+      if (carriers.mainBlock) {
+        // 마지막 메시지가 이번 턴 user 입력이면 그 앞 구간에서 직전 assistant(메인)와 그 앞 assistant(서브)를 탐색
+        const searchEnd =
+          apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'user'
+            ? apiMessages.length - 2
+            : apiMessages.length - 1;
+        let mainIdx = -1;
+        let subIdx = -1;
+        if (!preferSystemPos) {
+          for (let i = searchEnd; i >= 0; i--) {
+            if (apiMessages[i]?.role === 'assistant') {
+              if (mainIdx < 0) mainIdx = i;
+              else if (subIdx < 0) {
+                subIdx = i;
+                break;
+              }
+            }
+          }
+        }
+
+        if (!preferSystemPos && mainIdx >= 0) {
+          apiMessages[mainIdx] = {
+            ...apiMessages[mainIdx],
+            content: `${apiMessages[mainIdx].content}\n\n${carriers.mainBlock}`,
+          };
+          breakdownChars.longTermMemory += `\n${carriers.mainBlock}`;
+          let earliest = mainIdx;
+          if (carriers.subBlock && subIdx >= 0) {
+            apiMessages[subIdx] = {
+              ...apiMessages[subIdx],
+              content: `${apiMessages[subIdx].content}\n\n${carriers.subBlock}`,
+            };
+            breakdownChars.longTermMemory += `\n${carriers.subBlock}`;
+            earliest = subIdx;
+          }
+          memoryCarrierMeta = {
+            injectionPosition: subIdx >= 0 && carriers.subBlock ? 'assistant_main_and_sub' : 'assistant_prev_reply',
+            mainCarrierIdx: mainIdx,
+            subCarrierIdx: carriers.subBlock && subIdx >= 0 ? subIdx : -1,
+            earliestCarrierIdx: earliest,
+            metrics: carriers.metrics,
+          };
+        } else {
+          // 이전 assistant 답변이 아예 없는 빈 프롤로그 첫 턴이거나 명시적 system 위치 비교 모드일 때만 Zone 2A 사용 (중복 전송 0%)
+          const sysMemBlk = `<long_term_memory>\n${carriers.mainBlock}\n</long_term_memory>`;
+          semiStaticParts.push(sysMemBlk);
+          breakdownChars.longTermMemory += `\n${sysMemBlk}`;
+          memoryCarrierMeta = {
+            injectionPosition: 'system_fallback',
+            mainCarrierIdx: -1,
+            subCarrierIdx: -1,
+            earliestCarrierIdx: apiMessages.length,
+            metrics: carriers.metrics,
+          };
+        }
+      } else if (carriers.metrics) {
+        memoryCarrierMeta.metrics = carriers.metrics;
+      }
     }
 
-    // ==================== 4) 하단 절취선 이후 동적 블록 (매 턴 바뀌는 가드·분량·반복억제·OOC·키워드북만 배치!) ====================
+    // ==================== 4) 하단 절취선 이후 동적 블록 (매 턴 실제로 달라지는 동적 항목만 최소 배치!) ====================
     const cutoffTailParts = [];
 
     if (room?.storyState?.trim()) {
-      cutoffTailParts.push(
+      const stBlk =
         `[Story State — Reference Only]\n` +
-          `${R.applyMacros(room.storyState.trim(), ctx)}\n\n` +
-          `*Internal reference-only narrative context.\n` +
-          `*[Story State] is externally resolved and not to be inferred, recalculated, or surfaced in [Roleplay Response].`
-      );
+        `${R.applyMacros(room.storyState.trim(), ctx)}\n\n` +
+        `*Internal reference-only narrative context.`;
+      cutoffTailParts.push(stBlk);
+      breakdownChars.stateHudRules += `\n${stBlk}`;
     }
 
     const dynSystemNoteLines = [];
 
-    if (commonOn) {
-      if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
-        dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
-      }
-      if (cr.progressionEnding !== false && !isCodeBlockShortcut) {
-        dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.bottom, ctx));
-      }
-
-      // 목표 답변 분량 지시 (최대 출력 토큰 안전 상한과 별개로 목표 글자 수에 근접하게 유도 + 문장 도중 끊김 방지)
-      const lenSpec = resolveReplyLengthTarget(prefs);
-      if (!isCodeBlockShortcut && lenSpec.mode !== 'free' && lenSpec.targetChars > 0) {
-        const approxParas = Math.max(3, Math.min(9, Math.round(lenSpec.targetChars / 290)));
-        dynSystemNoteLines.push(
-          `- Target Prose Length: Aim closely for ~${lenSpec.targetChars.toLocaleString()} visible Korean characters (range ${lenSpec.minChars.toLocaleString()}–${lenSpec.maxChars.toLocaleString()} chars across ~${approxParas} paragraphs, excluding HUD/comments/image tags). Pace scene detail to land naturally inside this target range and finish the final sentence cleanly.`
-        );
-      }
-
-      if (!isCodeBlockShortcut && (cr.imageRuleMode === 'always_2' || (cr.imageRuleMode === 'auto_2' && hasStoryImages && hasAtLeastTwoImages))) {
-        dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.imageExactTwo.bottom);
-      }
-
-      if (!isCodeBlockShortcut && cr.formatRuleMode !== 'off') {
-        if (cr.formatRuleMode === 'always_hud' || (cr.formatRuleMode === 'auto' && detectedHud)) {
-          dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
-        } else if (cr.formatRuleMode === 'dialogue_only' || (cr.formatRuleMode === 'auto' && detectedDearestDialogue)) {
-          dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
-        }
-      }
-    } else if (room?.preventUserImpersonation !== false) {
-      dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.bottom, ctx));
+    if (isCodeBlockShortcut) {
+      // 코드블록 단축어 실행 시에는 본문 서사 분량 대신 단축어 지시 우선
     }
 
-    if (tuningMode !== 'off') {
-      const fam = tuningMode === 'auto' ? detectModelFamily(spec) : tuningMode;
-      const prof = MODEL_TUNING_PROFILES[fam] || MODEL_TUNING_PROFILES.generic;
-      const customOv = prefs?.tuningOverrides?.[prof.id];
-      const botTune = customOv?.bottom != null ? customOv.bottom : prof.bottom;
-      if (botTune) dynSystemNoteLines.push(R.applyMacros(botTune, ctx));
-    }
-
-    // 원본 크랙 RP 도우미 CrStudioVoice: 최근 8턴 지문 상투구 반복 억제 (클라이언트 0원 계산, 동적 꼬리 배치로 캐시 보호!)
+    // 원본 크랙 RP 도우미 CrStudioVoice: 최근 8턴 지문 상투구 반복 억제 (상투구 감지 시에만 0원 동적 부착)
     if (global.DearestRpHelper?.buildRepeatedPhraseGuard && !isCodeBlockShortcut) {
       const voiceGuard = global.DearestRpHelper.buildRepeatedPhraseGuard(room, story, persona);
-      if (voiceGuard) dynSystemNoteLines.push(`- ${voiceGuard}`);
+      if (voiceGuard) {
+        const vgLine = `- ${voiceGuard}`;
+        dynSystemNoteLines.push(vgLine);
+        breakdownChars.otherAutoPrompts += `\n${vgLine}`;
+      }
     }
 
-    // 원본 크랙 RP 도우미 v3.1.9 「미정리 최근 대화 시점 잇기」 (0원 동적 꼬리 배치 — 정적 캐시 100% 보존!)
+    // 원본 크랙 RP 도우미 v3.1.9 「미정리 최근 대화 시점 잇기」 (창 밖 미요약 턴이 있거나 앵커가 필요할 때만 0원 부착)
     if (
       room?.rpMemoryEnabled !== false &&
       rpFlags.useSituation !== false &&
@@ -1262,27 +1374,45 @@
         const recentHasHud = sliced.slice(-3).some((m) => m.role === 'assistant' && /\[\/\/\]:\s*#|^p\.\s*\d+/im.test(m.content || ''));
         if (sliceStart > 0 || !recentHasHud || bridgeText.includes('미정리 최근 대화 시점 잇기')) {
           dynSystemNoteLines.push(bridgeText);
+          breakdownChars.longTermMemory += `\n${bridgeText}`;
         }
       }
     }
 
-    if (story?.postHistoryPrompt?.trim()) dynSystemNoteLines.push(R.applyMacros(story.postHistoryPrompt.trim(), ctx));
-    if (prefs?.bridgeBottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(prefs.bridgeBottomForce.trim(), ctx));
-    if (room?.bottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(room.bottomForce.trim(), ctx));
+    if (story?.postHistoryPrompt?.trim()) {
+      const php = R.applyMacros(story.postHistoryPrompt.trim(), ctx);
+      dynSystemNoteLines.push(php);
+      breakdownChars.storyPrompt += `\n${php}`;
+    }
+    if (prefs?.bridgeBottomForce?.trim()) {
+      const bbf = R.applyMacros(prefs.bridgeBottomForce.trim(), ctx);
+      dynSystemNoteLines.push(bbf);
+      breakdownChars.userProfileAndNote += `\n${bbf}`;
+    }
+    if (room?.bottomForce?.trim()) {
+      const rbf = R.applyMacros(room.bottomForce.trim(), ctx);
+      dynSystemNoteLines.push(rbf);
+      breakdownChars.userProfileAndNote += `\n${rbf}`;
+    }
     if (room?.pendingOoc?.trim()) {
-      dynSystemNoteLines.push(`<ooc_override>\n${R.applyMacros(room.pendingOoc.trim(), ctx)}\n</ooc_override>`);
+      const oocBlk = `<ooc_override>\n${R.applyMacros(room.pendingOoc.trim(), ctx)}\n</ooc_override>`;
+      dynSystemNoteLines.push(oocBlk);
+      breakdownChars.userProfileAndNote += `\n${oocBlk}`;
     }
     if (shortcutHit) {
-      dynSystemNoteLines.push(
+      const scBlk =
         `[Shortcut /${shortcutHit.shortcut.name || ''}]\n` +
-          R.applyMacros(shortcutHit.shortcut.body, ctx) +
-          (shortcutHit.arg ? `\n적용 인자: ${shortcutHit.arg}` : '')
-      );
+        R.applyMacros(shortcutHit.shortcut.body, ctx) +
+        (shortcutHit.arg ? `\n적용 인자: ${shortcutHit.arg}` : '');
+      dynSystemNoteLines.push(scBlk);
+      breakdownChars.otherAutoPrompts += `\n${scBlk}`;
     }
 
-    cutoffTailParts.push(`<system_note>\n${dynSystemNoteLines.join('\n')}\n</system_note>`);
+    if (dynSystemNoteLines.length) {
+      cutoffTailParts.push(`<system_note>\n${dynSystemNoteLines.join('\n')}\n</system_note>`);
+    }
 
-    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집 + 키워드 트리거 캐릭터 슬롯)
+    // 4-4) 트리거된 키워드북 상위 3개 + 방 자료집 + 조건부 캐릭터 슬롯
     const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
     const allTriggeredKb = [...activeStoryKeywords, ...mergedLore, ...activeDynamicCharSlots];
     if (allTriggeredKb.length) {
@@ -1292,16 +1422,10 @@
           return `[${trig}]\n${R.applyMacros(k.body, ctx)}`;
         })
         .join('\n\n');
-      cutoffTailParts.push(`<knowledge_base>\n${kbBody}\n</knowledge_base>`);
+      const kbBlk = `<knowledge_base>\n${kbBody}\n</knowledge_base>`;
+      cutoffTailParts.push(kbBlk);
+      breakdownChars.storyPrompt += `\n${kbBlk}`;
     }
-
-    // 4-5) 크랙 순정 추론 노출 차단 영문 지침 + [Roleplay Response] 마커
-    cutoffTailParts.push(
-      `---\n` +
-        `Only include a thinking process in Roleplay Response if there is an explicit rule in the current instructions that requires it.\n` +
-        `If there is no explicit rule, exclude the thinking process entirely — even if the previous context or outputs have already included one.\n\n` +
-        `[Roleplay Response]`
-    );
 
     const prefill = R.applyMacros((room?.prefill || prefs?.bridgePrefill || '').trim(), ctx);
     const systemFixed = sysBlocks.filter(Boolean).join('\n\n');
@@ -1309,6 +1433,12 @@
     const systemStatic = [systemFixed, systemSemiStatic].filter(Boolean).join('\n\n');
     const bottomForce = cutoffTailParts.join('\n\n');
     const sessionId = room?.id ? `dc_${String(room.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)}` : '';
+
+    if (latestUserRawText) {
+      breakdownChars.pastDialogue += (breakdownChars.pastDialogue ? '\n' : '') + latestUserRawText;
+    }
+
+    const tokenBreakdown = buildTenCategoryTokenBreakdown(breakdownChars);
 
     return {
       systemFixed,
@@ -1318,21 +1448,53 @@
       systemTop: systemStatic,
       bottomForce,
       prefill,
-      messages: sliced,
+      messages: apiMessages,
+      cleanMessages: sliced,
       sliceStart,
       sessionId,
+      memoryCarrierMeta,
+      roomTurnIntervalMs: Number(room?._avgTurnIntervalMs || room?._lastTurnGapMs) || 0,
       zoneStats: {
         fixedTokens: estimateTextTokens(systemFixed),
-        semiStaticTokens: estimateTextTokens(systemSemiStatic),
-        historyTokens: estimateTextTokens(sliced.slice(0, -1).map((m) => m.content || '').join('\n')),
-        dynamicTailTokens: estimateTextTokens(`${sliced[sliced.length - 1]?.content || ''}\n${bottomForce}`),
+        semiStaticTokens: systemSemiStatic ? estimateTextTokens(systemSemiStatic) : 0,
+        memoryCarrierTokens:
+          (memoryCarrierMeta.metrics?.injectedMainTokens || 0) + (memoryCarrierMeta.metrics?.injectedSubTokens || 0),
+        historyTokens: estimateTextTokens(apiMessages.slice(0, -1).map((m) => m.content || '').join('\n')),
+        cleanHistoryTokens: estimateTextTokens(sliced.slice(0, -1).map((m) => m.content || '').join('\n')),
+        dynamicTailTokens: estimateTextTokens([latestUserRawText, bottomForce].filter(Boolean).join('\n')),
         sliceStart,
-        keptMessages: sliced.length,
+        keptMessages: apiMessages.length,
         totalHistoryMessages: history.length,
       },
+      tokenBreakdown,
       activeKeywordsCount: activeStoryKeywords.length + mergedLore.length,
       shortcutHit,
     };
+  }
+
+  function buildTenCategoryTokenBreakdown(breakdownChars = {}) {
+    const labels = [
+      ['storyPrompt', '작품 프롬프트 (설정·시작상황·키워드북)'],
+      ['commonRules', '공통 시스템 지침'],
+      ['modelCalibration', '모델별 보정 지침'],
+      ['outputFormat', '출력 형식·분량 지침'],
+      ['imageRules', '삽화 및 이미지 관련 지침'],
+      ['stateHudRules', '상태창·HUD 지침'],
+      ['userProfileAndNote', '유저노트 및 프로필'],
+      ['longTermMemory', '장기기억 (메인·서브·시점브리지)'],
+      ['pastDialogue', '과거 대화 및 현재 입력'],
+      ['otherAutoPrompts', '기타 자동 삽입 프롬프트'],
+    ];
+    const items = labels.map(([key, label]) => {
+      const txt = String(breakdownChars[key] || '').trim();
+      const tokens = txt ? estimateTextTokens(txt) : 0;
+      return { key, label, chars: txt.length, tokens, sharePct: 0 };
+    });
+    const totalTokens = items.reduce((s, it) => s + it.tokens, 0);
+    for (const it of items) {
+      it.sharePct = totalTokens > 0 ? Math.round((it.tokens / totalTokens) * 1000) / 10 : 0;
+    }
+    return { totalTokens, items };
   }
 
   // ==================== 4-0. 토큰 사용량 · 공식 단가 · 실제 캐싱 반영 예상 금액 계산기 ====================
@@ -1340,11 +1502,31 @@
 
   function minCacheTokensForModel(modelId = '') {
     const m = String(modelId || '').toLowerCase();
-    if (/claude-opus-4[-.]?[56]|claude-haiku-4[-.]?5/.test(m)) return 4096;
-    if (/claude-opus-4[-.]?7/.test(m)) return 2048;
+    // Claude Opus 4.5/4.6/5.x 및 Haiku 4.5/5.x는 최소 캐싱 가능 프리픽스 4,096 토큰 적용
+    if (/claude-opus-(?:4[-.]?[56]|5)|claude-haiku-(?:4[-.]?5|5)|claude-(?:fable|mythos)-5/.test(m)) return 4096;
+    if (/claude-opus-4[-.]?7|claude-sonnet-5/.test(m)) return 2048;
     if (/claude|anthropic|qwen/.test(m)) return 1024;
-    if (/gemini/.test(m)) return 1024;
+    if (/gemini-(?:4|3\.1-pro|2\.5-pro)/.test(m)) return 2048;
     return 1024;
+  }
+
+  function isMandatoryMinimalThinkGemini(modelId = '') {
+    const m = String(modelId || '').toLowerCase();
+    if (/flash/.test(m)) return false;
+    return /(?:^|\/)gemini-(?:4(?:-neon|-carbon|-hydrogen)?|helium|3\.1-pro|2\.5-pro)/i.test(m);
+  }
+
+  function resolveEffectiveClaudeCacheTtl(prefs = {}, payload = null) {
+    const mode = String(prefs?.claudeCacheTtl || '5m').toLowerCase();
+    if (mode === 'off' || mode === 'none') return 'off';
+    if (mode === '1h') return '1h';
+    if (mode === 'auto') {
+      const gapMs = Number(payload?.roomTurnIntervalMs) || 0;
+      // 장문 독서·집필로 평균 턴 간격이 4분 30초~55분 사이면 5분 캐시 만료 손실을 막기 위해 고정 영역을 1시간 캐시로 자동 승격
+      if (gapMs >= 270000 && gapMs <= 3300000) return '1h';
+      return '5m';
+    }
+    return '5m';
   }
 
   function buildExplicitSystemCacheBlocks(payload, cacheCtrl, minCacheTok = 1024) {
@@ -1392,29 +1574,30 @@
   }
 
   // 매 턴 이동하며 1.25x 캐시 쓰기 과금을 유발하던 rollingIdx를 폐기하고,
-  // 청크 윈도우 기준 고정 2턴(4메시지) 마일스톤에만 브레이크포인트를 찍어 연속 0.1x 캐시 적중을 보장한다.
-  function pickStableHistoryCacheBreakpoints(turns, { prefixTok = 0, minCacheTok = 1024, maxBp = 2 } = {}) {
+  // 기억 캐리어(직전/그 앞 AI 답변) 이전의 순수 불변 2턴(4메시지) 마일스톤에만 브레이크포인트를 찍어
+  // 캐시 미재사용 손실(1.25x 쓰기 할증 낭비)을 원천 차단한다.
+  function pickStableHistoryCacheBreakpoints(
+    turns,
+    { prefixTok = 0, minCacheTok = 1024, maxBp = 1, excludeFromIdx = Infinity, minChunkDeltaTok = 1024 } = {}
+  ) {
     if (!Array.isArray(turns) || turns.length < 3 || maxBp <= 0) return [];
-    const maxCandidateIdx = turns.length - 2; // 마지막 user 턴은 동적 꼬리가 붙으므로 항상 제외
+    const safeCapIdx = Math.min(
+      turns.length - 2,
+      Number.isFinite(excludeFromIdx) ? excludeFromIdx - 1 : turns.length - 2
+    );
+    if (safeCapIdx < 1) return [];
+
     const candidates = [];
     let runningTok = prefixTok;
     let lastBpTok = prefixTok;
 
-    for (let i = 0; i <= maxCandidateIdx; i++) {
+    for (let i = 0; i <= safeCapIdx; i++) {
       const tok = estimateTextTokens(turns[i]?.content || '');
       runningTok += tok;
       const isMilestoneAssistant = turns[i]?.role === 'assistant' && (i + 1) % 4 === 0;
-      if (isMilestoneAssistant && runningTok >= minCacheTok && runningTok - lastBpTok >= 280) {
+      if (isMilestoneAssistant && runningTok >= minCacheTok && runningTok - lastBpTok >= minChunkDeltaTok) {
         candidates.push({ idx: i, tokAt: runningTok });
         lastBpTok = runningTok;
-      }
-    }
-
-    // 대화가 아직 2턴 미만(i=1만 존재)이고 긴 프롤로그/첫 답변이 충분히 큰 경우(>=600 tok)에만 첫 턴 마일스톤 허용
-    if (!candidates.length && maxCandidateIdx >= 1 && turns[1]?.role === 'assistant') {
-      const t01 = estimateTextTokens(`${turns[0]?.content || ''}\n${turns[1]?.content || ''}`);
-      if (prefixTok + t01 >= minCacheTok && t01 >= 600) {
-        candidates.push({ idx: 1, tokAt: prefixTok + t01 });
       }
     }
 
@@ -1572,11 +1755,15 @@
 
     // 실제 추론(Thinking) 출력 토큰 비용까지 투명하게 반영! (추론도 출력 단가로 과금됨)
     const isStrictReasoner = /deepseek-reasoner|deepseek-r1|\bqwq\b|(?:^|\/)o[134](?:-|$)/i.test(m);
+    const mandatoryMinGem = isMandatoryMinimalThinkGemini(m);
     let extraThinkTok = 0;
     if (isStrictReasoner) {
       extraThinkTok = thinkLevel === 'high' ? 2800 : thinkLevel === 'medium' ? 1600 : 850;
     } else if (supportsThinkingLevel(spec) && thinkLevel !== 'off') {
       extraThinkTok = thinkLevel === 'high' ? 3200 : thinkLevel === 'medium' ? 1700 : 650;
+    } else if (mandatoryMinGem && thinkLevel === 'off') {
+      // Gemini 4 Neon 등 추론 완전 비활성화가 불가한 모델은 minimal(~220토큰) 필수 최소 추론 비용을 정직하게 반영
+      extraThinkTok = 220;
     }
 
     const outLow = Math.round(baseOutTok * 0.88) + Math.round(extraThinkTok * 0.75);
@@ -1615,7 +1802,12 @@
       return `${rLo}~${rHi}원`;
     };
     const rangeStr = fmtRange(minKrw, maxKrw);
-    const thinkNote = extraThinkTok > 0 ? ` (추론 ${thinkLevel.toUpperCase()} 포함)` : ' (추론 끄기 기준)';
+    const thinkNote =
+      thinkLevel !== 'off' && extraThinkTok > 0
+        ? ` (추론 ${thinkLevel.toUpperCase()} 포함)`
+        : mandatoryMinGem && extraThinkTok > 0
+        ? ` (필수 최소 추론 ~${extraThinkTok}토큰 포함)`
+        : ' (추론 끄기 기준)';
     return {
       isFree: false,
       minKrw,
@@ -1705,8 +1897,9 @@
       pricing.isFree || costUnknown
         ? 0
         : (totalIn / 1e6) * pricing.inPerM + (outputTokens / 1e6) * pricing.outPerM;
-    const cacheSavedUsd =
-      costUnknown || costUsd === null ? 0 : Math.max(0, uncachedFullUsd - costUsd);
+    const cacheNetDeltaUsd =
+      costUnknown || costUsd === null ? 0 : uncachedFullUsd - costUsd;
+    const cacheSavedUsd = Math.max(0, cacheNetDeltaUsd);
     const cacheHitRate = totalIn > 0 ? Math.min(1, safeCachedRead / totalIn) : 0;
 
     return {
@@ -1731,6 +1924,8 @@
       costKrw: costUsd === null ? null : costUsd * rate,
       cacheSavedUsd,
       cacheSavedKrw: cacheSavedUsd * rate,
+      cacheNetDeltaUsd,
+      cacheNetDeltaKrw: cacheNetDeltaUsd * rate,
       costUnknown,
       exactCost: hasExactCost,
       isFree: Boolean(pricing.isFree) && !costUnknown,
@@ -1823,13 +2018,16 @@
 
     // 1) Anthropic Claude 직접 연결 — 3단 프롬프트 캐싱 + 추론 OFF 시 숨은 추론 토큰 과금 0원 차단!
     if (spec.kind === 'claude') {
-      const isClaude5 = /^claude-(?:(?:opus|sonnet|haiku)-5|fable-5)/i.test(spec.model);
+      const isClaude5 = /^claude-(?:(?:opus|sonnet|haiku)-5|fable-5|mythos-5)/i.test(spec.model);
+      const isClaudeHybridThink = /^claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5|mythos-5|3-7-sonnet)/i.test(spec.model);
       const effectiveClaudeMaxTokens = isProbe
         ? 512
-        : wantThinking && isClaude5
+        : wantThinking && isClaudeHybridThink
         ? Math.max(baseMaxTokens, 8192) + thinkRoom
         : Math.max(baseMaxTokens, 4096);
-      const want1h = prefs?.claudeCacheTtl === '1h';
+      const effTtl = resolveEffectiveClaudeCacheTtl(prefs, payload);
+      const want1h = effTtl === '1h';
+      const cacheOff = effTtl === 'off';
       const makeCacheCtrl = (use1h) => (use1h ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' });
 
       const buildClaudePayload = (usePromptCache, use1h, withPrefill) => {
@@ -1837,21 +2035,28 @@
         const minTok = minCacheTokensForModel(spec.model);
         let sysField = payload.systemTop;
 
-        if (usePromptCache) {
-          const cacheCtrl = makeCacheCtrl(use1h);
-          const sysRes = buildExplicitSystemCacheBlocks(payload, cacheCtrl, minTok);
+        if (usePromptCache && !cacheOff) {
+          const sysCacheCtrl = makeCacheCtrl(use1h);
+          const histCacheCtrl = { type: 'ephemeral' }; // 대화 히스토리 마일스톤은 1.25x 단기 캐시만 사용해 2.0x 과금 방지
+          const sysRes = buildExplicitSystemCacheBlocks(payload, sysCacheCtrl, minTok);
           if (sysRes.blocks.length) sysField = sysRes.blocks;
           const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
+          const detectedCarrierIdx = msgs.findIndex((m) =>
+            /<rph_readonly_archive>|\[이전 기억 보충 아카이브/i.test(String(m?.content || ''))
+          );
+          const earliestCarrier =
+            detectedCarrierIdx >= 0 ? detectedCarrierIdx : msgs.length;
           const bpIndices = pickStableHistoryCacheBreakpoints(msgs, {
             prefixTok: sysRes.prefixTok,
             minCacheTok: minTok,
             maxBp: Math.min(2, maxHistBp),
+            excludeFromIdx: earliestCarrier,
           });
           for (const bpIdx of bpIndices) {
             if (bpIdx >= 0 && typeof msgs[bpIdx]?.content === 'string') {
               msgs[bpIdx] = {
                 role: msgs[bpIdx].role,
-                content: [{ type: 'text', text: msgs[bpIdx].content, cache_control: cacheCtrl }],
+                content: [{ type: 'text', text: msgs[bpIdx].content, cache_control: histCacheCtrl }],
               };
             }
           }
@@ -1964,11 +2169,11 @@
       };
 
       let opt = {
-        withTemp: Boolean(sendTemp && (!isClaude5 || !wantThinking)),
+        withTemp: Boolean(sendTemp && (!isClaudeHybridThink || !wantThinking)),
         withEffort: Boolean(isClaude5 && wantThinking),
-        withDisabledThinking: Boolean(isClaude5 && !wantThinking),
-        withPrefill: Boolean(payload.prefill && (!isClaude5 || !wantThinking)),
-        usePromptCache: !isProbe,
+        withDisabledThinking: Boolean(isClaudeHybridThink && !wantThinking),
+        withPrefill: Boolean(payload.prefill && (!isClaudeHybridThink || !wantThinking)),
+        usePromptCache: !isProbe && !cacheOff,
         use1h: want1h && !isProbe,
       };
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -2092,6 +2297,8 @@
         if (includeTemp) generationConfig.temperature = temperature;
         if (thinkCfgMode === 'level') {
           generationConfig.thinkingConfig = { thinkingLevel: wantThinking ? thinkLevel : 'low' };
+        } else if (thinkCfgMode === 'minimal') {
+          generationConfig.thinkingConfig = { thinkingLevel: 'minimal' };
         } else if (thinkCfgMode === 'zero') {
           generationConfig.thinkingConfig = { thinkingBudget: 0 };
         }
@@ -2184,7 +2391,14 @@
         return gemOutText;
       };
 
-      const initialGemThinkMode = !isGemThinkModel ? 'none' : wantThinking ? 'level' : 'zero';
+      const mandatoryMinGem = isMandatoryMinimalThinkGemini(spec.model);
+      const initialGemThinkMode = !isGemThinkModel
+        ? 'none'
+        : wantThinking
+        ? 'level'
+        : mandatoryMinGem
+        ? 'minimal'
+        : 'zero';
       try {
         return await sendGemini(initialGemThinkMode, sendTemp && !isGemThinkModel);
       } catch (e) {
@@ -2194,11 +2408,11 @@
         ) {
           return sendGeminiInteractionsFallback();
         }
-        if (initialGemThinkMode === 'zero' && e.status === 400 && /thinking|budget|level/i.test(e.message)) {
+        if ((initialGemThinkMode === 'zero' || initialGemThinkMode === 'minimal') && e.status === 400 && /thinking|budget|level/i.test(e.message)) {
           try {
-            return await sendGemini('level', sendTemp && !isGemThinkModel);
+            return await sendGemini(initialGemThinkMode === 'zero' ? 'minimal' : 'level', sendTemp && !isGemThinkModel);
           } catch (e2) {
-            if (e2.status === 400) return sendGemini('none', false);
+            if (e2.status === 400) return sendGemini('level', false);
             throw e2;
           }
         }
@@ -2226,37 +2440,50 @@
     const isDsV4 = isDeepSeek && !isDsV3Chat && !isDsReasonerOnly;
     const isStrictReasoner = isStrictOaReasoner || isDsReasonerOnly || /\bqwq\b/i.test(modelStr);
     const isHybridReasoningCapable =
-      isOaReasoning || isDsV4 || /(?:qwen3|grok-4|gemini-[34]|gemini-helium|claude-.*-[45])/i.test(modelStr);
+      isOaReasoning ||
+      isDsV4 ||
+      /(?:qwen3|grok-4|gemini-(?:3|4|helium)|claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5|mythos-5))/i.test(modelStr);
+    const mandatoryMinGemOr = isMandatoryMinimalThinkGemini(modelStr);
     const activeReasoning = isStrictReasoner || (wantThinking && isHybridReasoningCapable);
 
     let curMaxTokens = isProbe
       ? 512
       : activeReasoning
       ? Math.max(baseMaxTokens, 8192) + (thinkRoom || 4096)
-      : Math.max(baseMaxTokens, 4096);
+      : Math.max(2048, Math.min(baseMaxTokens, 4608));
 
     const useOaPrefill = Boolean(payload.prefill && !activeReasoning && !isOpenRouter);
 
-    // 핵심 수정:
-    // - Anthropic / Qwen 계열은 명시적 3단계(Zone 1 고정 / Zone 2A 준고정 장기기억 / Zone 2B 2턴 마일스톤 히스토리) cache_control 브레이크포인트를 주입해 장기기억 갱신 시에도 고정 프롬프트 캐시 무효화를 원천 차단!
-    // - Gemini / OpenAI / DeepSeek 계열은 1.25x 쓰기 할증 없이 무료 자동 프리픽스 캐싱(Implicit Caching)이 작동하므로 Zone 1 → Zone 2A → Zone 2B 순서만 유지하고 session_id 스티키 라우팅으로 동일 노드에 고정!
+    const effOrTtl = resolveEffectiveClaudeCacheTtl(prefs, payload);
     let useOrExplicitCache = Boolean(
-      isOpenRouter && !isProbe && /(?:^|\/)(?:anthropic|claude|qwen)/i.test(modelStr)
+      isOpenRouter && !isProbe && effOrTtl !== 'off' && /(?:^|\/)(?:anthropic|claude|qwen)/i.test(modelStr)
     );
     let useOrSessionId = Boolean(isOpenRouter && !isProbe && payload?.sessionId);
-    let useOrProviderPrivacy = Boolean(isOpenRouter && prefs?.openrouterZdr !== false);
-    let useOrReasoningParam = Boolean(isOpenRouter && !isProbe && (isHybridReasoningCapable || isStrictReasoner));
+    // 핵심 캐시 수정: OpenRouter에서 data_collection:'deny'(ZDR 강제)는 업스트림 공급자(Anthropic/Bedrock/Vertex) 라우팅을 파편화시켜
+    // sticky cache 재사용을 깨뜨릴 수 있으므로 사용자가 명시적으로 ZDR을 켠 경우(openrouterZdr === true)에만 전달한다!
+    let useOrProviderPrivacy = Boolean(isOpenRouter && prefs?.openrouterZdr === true);
+    let orReasoningMode =
+      !isOpenRouter || isProbe || !(isHybridReasoningCapable || isStrictReasoner)
+        ? 'none'
+        : wantThinking
+        ? 'effort_user'
+        : isStrictReasoner
+        ? 'effort_low'
+        : mandatoryMinGemOr
+        ? 'effort_minimal'
+        : 'disabled';
 
     const buildOaMessages = () => {
       const staticSys = payload.systemStatic || payload.systemTop || '';
       if (useOrExplicitCache) {
         const outMsgs = [];
         const minTok = minCacheTokensForModel(modelStr);
-        const cacheCtrl =
-          /claude/i.test(modelStr) && prefs?.claudeCacheTtl === '1h'
+        const sysCacheCtrl =
+          /claude/i.test(modelStr) && effOrTtl === '1h'
             ? { type: 'ephemeral', ttl: '1h' }
             : { type: 'ephemeral' };
-        const sysRes = buildExplicitSystemCacheBlocks(payload, cacheCtrl, minTok);
+        const histCacheCtrl = { type: 'ephemeral' };
+        const sysRes = buildExplicitSystemCacheBlocks(payload, sysCacheCtrl, minTok);
         if (sysRes.blocks.length) {
           outMsgs.push({
             role: 'system',
@@ -2265,16 +2492,22 @@
         }
         const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
         const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
+        const detectedCarrierIdx = turnCopies.findIndex((m) =>
+          /<rph_readonly_archive>|\[이전 기억 보충 아카이브/i.test(String(m?.content || ''))
+        );
+        const earliestCarrier =
+          detectedCarrierIdx >= 0 ? detectedCarrierIdx : turnCopies.length;
         const bpIndices = pickStableHistoryCacheBreakpoints(turnCopies, {
           prefixTok: sysRes.prefixTok,
           minCacheTok: minTok,
           maxBp: Math.min(2, maxHistBp),
+          excludeFromIdx: earliestCarrier,
         });
         for (const bpIdx of bpIndices) {
           if (bpIdx >= 0 && typeof turnCopies[bpIdx]?.content === 'string') {
             turnCopies[bpIdx] = {
               role: turnCopies[bpIdx].role,
-              content: [{ type: 'text', text: turnCopies[bpIdx].content, cache_control: cacheCtrl }],
+              content: [{ type: 'text', text: turnCopies[bpIdx].content, cache_control: histCacheCtrl }],
             };
           }
         }
@@ -2353,16 +2586,23 @@
       if (isOpenRouter) {
         if (useOrSessionId && payload?.sessionId) {
           body.session_id = payload.sessionId;
+          body.user = payload.sessionId;
         }
         if (useOrProviderPrivacy) {
           body.provider = { data_collection: 'deny', allow_fallbacks: true };
         }
-        if (useOrReasoningParam) {
-          if (!wantThinking && !isStrictReasoner) {
-            body.reasoning = { enabled: false };
-          } else {
-            body.reasoning = { effort: wantThinking ? thinkLevel : 'low' };
-          }
+        if (orReasoningMode === 'disabled') {
+          body.reasoning = { enabled: false };
+        } else if (orReasoningMode === 'effort_none') {
+          body.reasoning = { effort: 'none' };
+        } else if (orReasoningMode === 'effort_minimal') {
+          body.reasoning = { effort: 'minimal' };
+        } else if (orReasoningMode === 'effort_low') {
+          body.reasoning = { effort: 'low' };
+        } else if (orReasoningMode === 'budget_min') {
+          body.reasoning = { max_tokens: 256 };
+        } else if (orReasoningMode === 'effort_user') {
+          body.reasoning = { effort: thinkLevel };
         }
       } else {
         if (useOaEffort) body.reasoning_effort = thinkLevel;
@@ -2476,6 +2716,7 @@
         oaInTok > 0 ? Math.max(0, oaInTok - safeOaCached) : oaCacheWriteTok
       );
       const discountRatio = /claude|deepseek/i.test(modelStr) ? 0.1 : /gemini/i.test(modelStr) ? 0.25 : 0.5;
+      const orWriteMul = /claude/i.test(modelStr) ? (effOrTtl === '1h' ? 2.0 : 1.25) : 1.0;
       streamLlmCall.lastUsage = computeCallUsageSummary({
         spec,
         payload,
@@ -2484,6 +2725,7 @@
         cachedReadTok: safeOaCached,
         cacheWriteTok: safeOaWrite,
         cacheDiscountRatio: discountRatio,
+        cacheWriteMultiplier: orWriteMul,
         rawOutTok: oaOutTok,
         thoughtTok: oaReasoningTok,
         thoughtChars: totalThoughtChars,
@@ -2510,8 +2752,13 @@
           useOrProviderPrivacy = false;
           continue;
         }
-        if (useOrReasoningParam && e.status === 400 && /reasoning/i.test(e.message)) {
-          useOrReasoningParam = false;
+        if (orReasoningMode !== 'none' && e.status === 400 && /reasoning|effort|thinking/i.test(e.message)) {
+          // Gemini 4 Neon 등 필수 추론 모델에서 minimal이나 enabled:false 거부 시 무제한 기본 추론(1,618토큰)으로 풀지 않고 최소 추론(low -> 256토큰)으로 단계적 폴백!
+          if (orReasoningMode === 'disabled') orReasoningMode = isOaReasoning ? 'effort_none' : 'effort_minimal';
+          else if (orReasoningMode === 'effort_none') orReasoningMode = 'effort_low';
+          else if (orReasoningMode === 'effort_minimal') orReasoningMode = 'effort_low';
+          else if (orReasoningMode === 'effort_low') orReasoningMode = 'budget_min';
+          else orReasoningMode = 'none';
           continue;
         }
         if (useOrExplicitCache && e.status === 400 && /cache_control|content/i.test(e.message)) {
@@ -2581,6 +2828,9 @@
     streamLlmCall,
     estimateTextTokens,
     minCacheTokensForModel,
+    isMandatoryMinimalThinkGemini,
+    resolveEffectiveClaudeCacheTtl,
+    buildTenCategoryTokenBreakdown,
     buildExplicitSystemCacheBlocks,
     pickStableHistoryCacheBreakpoints,
     lookupModelPricingPerM,

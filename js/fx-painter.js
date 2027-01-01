@@ -333,89 +333,24 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     let canvas = null;
     let ctx = null;
     let rafId = 0;
+    let loopGen = 0;
+    let configuredMode = 'off'; // off | auto | petals | rain | snow | fireflies
     let activeKind = 'off'; // off | rain | snow | petal | firefly | leaf | bokeh
+    let cssW = 0;
+    let cssH = 0;
+    let dpr = 1;
     let particles = [];
+    let resizeObs = null;
+    let observedParent = null;
 
     function detectWeatherFromText(text) {
-      const t = String(text || '').slice(0, 600);
-      if (/폭설|진눈깨비|눈보라|첫눈|함박눈|\(눈\)/.test(t)) return 'snow';
-      if (/폭우|소나기|장대비|빗줄기|빗소리|\(비\)/.test(t)) return 'rain';
-      if (/벚꽃|꽃잎/.test(t)) return 'petal';
+      const t = String(text || '').slice(0, 900);
+      if (/폭설|진눈깨비|눈보라|첫눈|함박눈|눈송이|\(눈\)/.test(t)) return 'snow';
+      if (/폭우|소나기|장대비|빗줄기|빗방울|빗소리|가랑비|\(비\)/.test(t)) return 'rain';
+      if (/벚꽃|꽃잎|꽃비/.test(t)) return 'petal';
       if (/단풍|낙엽/.test(t)) return 'leaf';
       if (/반딧불|별빛|심야|한밤/.test(t)) return 'firefly';
       return 'off';
-    }
-
-    function spawnParticles(w, h, kind) {
-      const count = kind === 'rain' ? 75 : kind === 'snow' ? 55 : 34;
-      particles = Array.from({ length: count }, () => ({
-        x: Math.random() * w,
-        y: Math.random() * h,
-        r: kind === 'bokeh' ? 10 + Math.random() * 24 : 1.8 + Math.random() * 3.5,
-        vx: kind === 'rain' ? -1.2 : (Math.random() - 0.5) * 0.8,
-        vy: kind === 'rain' ? 11 + Math.random() * 6 : kind === 'firefly' || kind === 'bokeh' ? -0.35 - Math.random() * 0.5 : 0.9 + Math.random() * 1.4,
-        phase: Math.random() * Math.PI * 2,
-      }));
-    }
-
-    function loop() {
-      if (!canvas || !ctx || activeKind === 'off') return;
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      for (const p of particles) {
-        p.phase += 0.025;
-        p.x += p.vx + (activeKind !== 'rain' ? Math.sin(p.phase) * 0.45 : 0);
-        p.y += p.vy;
-
-        if (p.y > h + 24) { p.y = -16; p.x = Math.random() * w; }
-        if (p.y < -24) { p.y = h + 16; p.x = Math.random() * w; }
-        if (p.x > w + 24) p.x = -16;
-        if (p.x < -24) p.x = w + 16;
-
-        ctx.save();
-        if (activeKind === 'rain') {
-          ctx.strokeStyle = 'rgba(150, 195, 255, 0.28)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x + p.vx * 1.6, p.y + p.vy * 1.3);
-          ctx.stroke();
-        } else if (activeKind === 'snow') {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'petal') {
-          ctx.fillStyle = 'rgba(255, 183, 205, 0.52)';
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.phase);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.r * 1.6, p.r * 0.9, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'leaf') {
-          ctx.fillStyle = 'rgba(226, 125, 62, 0.46)';
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.phase);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.r * 1.7, p.r, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'firefly') {
-          const alpha = 0.2 + ((Math.sin(p.phase * 1.8) + 1) / 2) * 0.55;
-          ctx.fillStyle = `rgba(255, 236, 145, ${alpha.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'bokeh') {
-          ctx.fillStyle = 'rgba(130, 180, 255, 0.08)';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-      rafId = requestAnimationFrame(loop);
     }
 
     function normalizeWeatherKind(k) {
@@ -425,49 +360,283 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       return k || 'off';
     }
 
-    function setEffect(canvasEl, kind, latestSceneText = '') {
-      canvas = canvasEl;
-      if (!canvas) return;
-      cancelAnimationFrame(rafId);
-      const resolved = kind === 'auto' ? detectWeatherFromText(latestSceneText) : normalizeWeatherKind(kind);
-      activeKind = resolved || 'off';
-      ctx = canvas.getContext('2d');
-      const rect = canvas.parentElement?.getBoundingClientRect() || { width: window.innerWidth, height: window.innerHeight };
-      canvas.width = Math.max(320, Math.floor(rect.width));
-      canvas.height = Math.max(320, Math.floor(rect.height));
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (activeKind === 'off') return;
-      spawnParticles(canvas.width, canvas.height, activeKind);
-      rafId = requestAnimationFrame(loop);
+    function spawnParticles(w, h, kind) {
+      const count = kind === 'rain' ? 88 : kind === 'snow' ? 68 : kind === 'firefly' ? 42 : 44;
+      particles = Array.from({ length: count }, (_, idx) => ({
+        x: ((idx + Math.random()) / count) * w,
+        y: Math.random() * h,
+        r:
+          kind === 'bokeh'
+            ? 12 + Math.random() * 22
+            : kind === 'snow'
+            ? 2.2 + Math.random() * 3.4
+            : kind === 'petal' || kind === 'leaf'
+            ? 2.8 + Math.random() * 3.4
+            : 2.0 + Math.random() * 2.8,
+        vx: kind === 'rain' ? -1.4 : (Math.random() - 0.5) * 0.85,
+        vy:
+          kind === 'rain'
+            ? 10.5 + Math.random() * 5.5
+            : kind === 'firefly' || kind === 'bokeh'
+            ? -0.35 - Math.random() * 0.45
+            : 0.95 + Math.random() * 1.45,
+        phase: Math.random() * Math.PI * 2,
+      }));
     }
 
-    return { setEffect, detectWeatherFromText };
+    function syncCanvasMetrics(reseedIfNeeded = false) {
+      if (!canvas) return;
+      const parent = canvas.parentElement;
+      const rect = parent?.getBoundingClientRect() || { width: window.innerWidth, height: window.innerHeight };
+      const nextW = Math.max(240, Math.floor(rect.width || window.innerWidth || 800));
+      const nextH = Math.max(240, Math.floor(rect.height || window.innerHeight || 600));
+      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
+      const changed = nextW !== cssW || nextH !== cssH || nextDpr !== dpr;
+      if (!changed) return;
+      const prevW = cssW || nextW;
+      const prevH = cssH || nextH;
+      cssW = nextW;
+      cssH = nextH;
+      dpr = nextDpr;
+      canvas.width = Math.floor(cssW * dpr);
+      canvas.height = Math.floor(cssH * dpr);
+      ctx = canvas.getContext('2d');
+      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (particles.length && !reseedIfNeeded) {
+        const sx = cssW / Math.max(1, prevW);
+        const sy = cssH / Math.max(1, prevH);
+        for (const p of particles) {
+          p.x = Math.min(cssW, Math.max(0, p.x * sx));
+          p.y = Math.min(cssH, Math.max(0, p.y * sy));
+        }
+      } else if (activeKind !== 'off') {
+        spawnParticles(cssW, cssH, activeKind);
+      }
+    }
+
+    function ensureResizeWatch(canvasEl) {
+      const parent = canvasEl?.parentElement || null;
+      if (observedParent === parent) return;
+      if (resizeObs) {
+        try { resizeObs.disconnect(); } catch (_) {}
+      }
+      observedParent = parent;
+      if (parent && typeof ResizeObserver !== 'undefined') {
+        resizeObs = new ResizeObserver(() => {
+          if (!canvas || activeKind === 'off') {
+            syncCanvasMetrics(false);
+            if (ctx && activeKind === 'off') ctx.clearRect(0, 0, cssW, cssH);
+            return;
+          }
+          syncCanvasMetrics(false);
+        });
+        resizeObs.observe(parent);
+      }
+    }
+
+    function drawFrame(myGen) {
+      if (myGen !== loopGen || !canvas || !ctx || activeKind === 'off') return;
+      const w = cssW;
+      const h = cssH;
+      if (w <= 0 || h <= 0) {
+        rafId = requestAnimationFrame(() => drawFrame(myGen));
+        return;
+      }
+      const isDark = document.documentElement.getAttribute('data-color-mode') === 'dark';
+      ctx.clearRect(0, 0, w, h);
+
+      for (const p of particles) {
+        p.phase += 0.026;
+        p.x += p.vx + (activeKind !== 'rain' ? Math.sin(p.phase) * 0.5 : 0);
+        p.y += p.vy;
+
+        if (p.y > h + 24) { p.y = -16; p.x = Math.random() * w; }
+        if (p.y < -24) { p.y = h + 16; p.x = Math.random() * w; }
+        if (p.x > w + 24) p.x = -16;
+        if (p.x < -24) p.x = w + 16;
+
+        ctx.save();
+        if (activeKind === 'rain') {
+          ctx.strokeStyle = isDark ? 'rgba(155, 200, 255, 0.46)' : 'rgba(84, 136, 214, 0.44)';
+          ctx.lineWidth = isDark ? 1.25 : 1.35;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x + p.vx * 1.8, p.y + p.vy * 1.45);
+          ctx.stroke();
+        } else if (activeKind === 'snow') {
+          if (isDark) {
+            ctx.fillStyle = 'rgba(242, 247, 255, 0.80)';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            // 밝은(#ffffff) 배경에서도 흰 눈이 묻히지 않도록 은은한 아이스 블루-슬레이트 톤 + 외곽선 적용
+            ctx.fillStyle = 'rgba(162, 188, 226, 0.78)';
+            ctx.strokeStyle = 'rgba(120, 152, 202, 0.48)';
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        } else if (activeKind === 'petal') {
+          ctx.fillStyle = isDark ? 'rgba(255, 176, 206, 0.70)' : 'rgba(244, 134, 176, 0.66)';
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.phase);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.65, p.r * 0.95, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (activeKind === 'leaf') {
+          ctx.fillStyle = isDark ? 'rgba(232, 132, 68, 0.62)' : 'rgba(216, 108, 46, 0.60)';
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.phase);
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.r * 1.7, p.r, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (activeKind === 'firefly') {
+          const pulse = (Math.sin(p.phase * 1.8) + 1) / 2;
+          const alpha = 0.28 + pulse * 0.56;
+          const haloR = p.r * 2.5;
+          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
+          if (isDark) {
+            grad.addColorStop(0, `rgba(255, 240, 140, ${alpha.toFixed(2)})`);
+            grad.addColorStop(1, 'rgba(255, 224, 96, 0)');
+          } else {
+            grad.addColorStop(0, `rgba(234, 168, 22, ${Math.min(0.92, alpha + 0.1).toFixed(2)})`);
+            grad.addColorStop(1, 'rgba(234, 168, 22, 0)');
+          }
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (activeKind === 'bokeh') {
+          ctx.fillStyle = isDark ? 'rgba(130, 180, 255, 0.11)' : 'rgba(120, 165, 235, 0.14)';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      rafId = requestAnimationFrame(() => drawFrame(myGen));
+    }
+
+    function setEffect(canvasEl, kind, latestSceneText = '') {
+      canvas = canvasEl;
+      configuredMode = kind || 'off';
+      if (!canvas) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        activeKind = 'off';
+        return;
+      }
+      ensureResizeWatch(canvas);
+      const nextResolved =
+        configuredMode === 'auto'
+          ? detectWeatherFromText(latestSceneText)
+          : normalizeWeatherKind(configuredMode);
+      const nextKind = nextResolved || 'off';
+
+      const wasRunningSameKind = activeKind === nextKind && nextKind !== 'off' && rafId !== 0;
+      activeKind = nextKind;
+      canvas.parentElement?.setAttribute('data-weather-active', activeKind !== 'off' ? activeKind : 'off');
+      syncCanvasMetrics(false);
+
+      if (activeKind === 'off') {
+        loopGen++;
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+        particles = [];
+        if (ctx) ctx.clearRect(0, 0, cssW || canvas.width, cssH || canvas.height);
+        return;
+      }
+
+      if (wasRunningSameKind && particles.length > 0) {
+        return;
+      }
+
+      loopGen++;
+      const myGen = loopGen;
+      cancelAnimationFrame(rafId);
+      spawnParticles(cssW, cssH, activeKind);
+      // 첫 프레임을 즉시 그려 설정창을 닫자마자 빈 프레임 없이 배경 효과가 보이게 함
+      drawFrame(myGen);
+    }
+
+    function getState() {
+      return {
+        mode: configuredMode,
+        activeKind,
+        running: Boolean(activeKind !== 'off' && rafId !== 0),
+        particleCount: particles.length,
+        width: cssW,
+        height: cssH,
+      };
+    }
+
+    return { setEffect, detectWeatherFromText, getState };
   })();
 
-  // 순수 WebAudio 환경 효과음 + 커스텀 오디오 BGM 플레이어 (외부 링크 깨짐 0%, iOS 완벽 호환)
+  // 순수 WebAudio 환경 효과음 + 실시간 출력 신호(AnalyserNode) 계측 + 저장 선택/실제 재생 상태 분리 엔진
   const SoundEngine = (() => {
     let audioCtx = null;
-    let noiseNode = null;
+    let analyserNode = null;
+    let masterOutGain = null;
+    let activeNodes = [];
     let gainNode = null;
     let htmlAudio = null;
-    let currentPreset = 'off';
+    let playToken = 0;
 
-    function stopAll() {
-      currentPreset = 'off';
-      if (noiseNode) {
-        try { noiseNode.stop(); noiseNode.disconnect(); } catch (_) {}
-        noiseNode = null;
+    let selectedPreset = 'off';
+    let playingPreset = 'off';
+    let status = 'off'; // 'off' | 'playing' | 'waiting' | 'error'
+    let currentVolume = 0.35;
+    let errorMessage = '';
+    const listeners = new Set();
+
+    function emit() {
+      const snap = getState();
+      listeners.forEach((fn) => {
+        try { fn(snap); } catch (_) {}
+      });
+    }
+
+    function onStateChange(fn) {
+      if (typeof fn !== 'function') return () => {};
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    }
+
+    function stopNodesOnly() {
+      for (const n of activeNodes) {
+        try { if (typeof n.stop === 'function') n.stop(); } catch (_) {}
+        try { n.disconnect(); } catch (_) {}
+      }
+      activeNodes = [];
+      if (gainNode) {
+        try { gainNode.disconnect(); } catch (_) {}
+        gainNode = null;
       }
       if (htmlAudio) {
         try { htmlAudio.pause(); } catch (_) {}
       }
     }
 
+    function stopAll() {
+      playToken++;
+      stopNodesOnly();
+      selectedPreset = 'off';
+      playingPreset = 'off';
+      status = 'off';
+      errorMessage = '';
+      emit();
+    }
+
     function setVolume(volume = 0.35) {
       const clamped = Math.min(1, Math.max(0.02, Number(volume) || 0.35));
+      currentVolume = clamped;
       if (gainNode && audioCtx) {
         try {
-          gainNode.gain.setTargetAtTime(Math.min(0.85, clamped), audioCtx.currentTime, 0.04);
+          gainNode.gain.setTargetAtTime(Math.min(0.85, clamped), audioCtx.currentTime, 0.03);
         } catch (_) {
           gainNode.gain.value = Math.min(0.85, clamped);
         }
@@ -475,13 +644,87 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       if (htmlAudio) {
         htmlAudio.volume = clamped;
       }
+      emit();
     }
 
-    function playAmbientPreset(preset, volume = 0.25, customUrl = '') {
-      stopAll();
-      if (!preset || preset === 'off') return;
+    function ensureAudioGraphSync() {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      if (!audioCtx || audioCtx.state === 'closed') {
+        audioCtx = new AC();
+        analyserNode = audioCtx.createAnalyser();
+        analyserNode.fftSize = 2048;
+        masterOutGain = audioCtx.createGain();
+        masterOutGain.gain.value = 1.0;
+        masterOutGain.connect(analyserNode);
+        analyserNode.connect(audioCtx.destination);
+      }
+      return audioCtx;
+    }
+
+    function buildPresetBuffer(ac, normPreset) {
+      const sr = ac.sampleRate;
+      const seconds = 4;
+      const bufferSize = sr * seconds;
+      const buffer = ac.createBuffer(1, bufferSize, sr);
+      const out = buffer.getChannelData(0);
+
+      let b0 = 0, b1 = 0, b2 = 0;
+      let crackleEnv = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        // 부드러운 핑크/브라운 노이즈 합성
+        b0 = 0.99765 * b0 + white * 0.099046;
+        b1 = 0.96300 * b1 + white * 0.2965164;
+        b2 = 0.57000 * b2 + white * 1.0526913;
+        const pink = (b0 + b1 + b2 + white * 0.1848) * 0.13;
+
+        if (normPreset === 'rain') {
+          // 창가 빗소리: 촘촘한 빗줄기 + 간헐적 창유리 빗방울 맺힘
+          if (Math.random() < 0.0045) crackleEnv = 0.42 + Math.random() * 0.35;
+          crackleEnv *= 0.985;
+          out[i] = pink * 0.95 + white * crackleEnv * 0.45;
+        } else if (normPreset === 'fire') {
+          // 벽난로 장작 소리: 따뜻한 저역 잉걸불 + 자연스러운 장작 타닥거림
+          if (Math.random() < 0.0018) crackleEnv = 0.65 + Math.random() * 0.55;
+          crackleEnv *= 0.965;
+          out[i] = b0 * 0.42 + white * crackleEnv * 0.72;
+        } else if (normPreset === 'cafe') {
+          // 조용한 심야 실내: 포근하고 낮은 실내 공기음과 잔잔한 공간 울림
+          const t = i / sr;
+          const hum = Math.sin(2 * Math.PI * 110 * t) * 0.018 + Math.sin(2 * Math.PI * 165 * t) * 0.01;
+          out[i] = b0 * 0.36 + pink * 0.28 + hum;
+        } else {
+          // 새벽 숲 바람: 부드러운 공기 결 (LFO 필터 스윕과 결합)
+          out[i] = pink * 0.88 + b0 * 0.24;
+        }
+      }
+      // 루프 경계 클릭 방지 크로스페이드 (32ms)
+      const fadeSamples = Math.min(2048, Math.floor(sr * 0.032));
+      for (let i = 0; i < fadeSamples; i++) {
+        const k = i / fadeSamples;
+        out[i] *= k;
+        out[bufferSize - 1 - i] *= k;
+      }
+      return buffer;
+    }
+
+    async function playAmbientPreset(preset, volume = 0.35, customUrl = '') {
+      const myToken = ++playToken;
+      stopNodesOnly();
+
+      if (!preset || preset === 'off') {
+        selectedPreset = 'off';
+        playingPreset = 'off';
+        status = 'off';
+        errorMessage = '';
+        emit();
+        return { ok: true, status: 'off' };
+      }
+
+      selectedPreset = preset;
+      currentVolume = Math.min(1, Math.max(0.02, Number(volume) || 0.35));
       const normPreset = preset === 'fireplace' ? 'fire' : preset;
-      currentPreset = preset;
 
       if (normPreset === 'custom' && customUrl) {
         if (!htmlAudio) {
@@ -489,73 +732,204 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
           htmlAudio.loop = true;
         }
         htmlAudio.src = customUrl;
-        htmlAudio.volume = Math.min(1, Math.max(0.02, volume));
-        htmlAudio.play().catch(() => {});
-        return;
-      }
-
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-
-      const bufferSize = audioCtx.sampleRate * 3;
-      const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-      const out = buffer.getChannelData(0);
-      let lastOut = 0;
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        // 부드러운 브라운/핑크 노이즈 합성
-        out[i] = (lastOut + 0.03 * white) / 1.03;
-        lastOut = out[i];
-        out[i] *= 3.2;
-        if (normPreset === 'fire' && Math.random() < 0.0012) {
-          out[i] += (Math.random() * 2 - 1) * 0.9; // 장작 타닥거림
-        } else if (normPreset === 'cafe' && Math.random() < 0.0005) {
-          out[i] += (Math.random() * 2 - 1) * 0.35; // 잔잔한 실내 잔향
+        htmlAudio.volume = currentVolume;
+        try {
+          await htmlAudio.play();
+          if (myToken !== playToken) return { ok: false, status };
+          playingPreset = preset;
+          status = 'playing';
+          errorMessage = '';
+          emit();
+          return { ok: true, status: 'playing' };
+        } catch (err) {
+          if (myToken !== playToken) return { ok: false, status };
+          playingPreset = 'off';
+          status = 'waiting';
+          errorMessage = '브라우저 자동 재생 제한으로 대기 중입니다. 재생 버튼을 한 번 눌러 주세요.';
+          emit();
+          return { ok: false, status: 'waiting', error: errorMessage };
         }
       }
 
-      const src = audioCtx.createBufferSource();
-      src.buffer = buffer;
-      src.loop = true;
-
-      const filter = audioCtx.createBiquadFilter();
-      if (normPreset === 'rain') {
-        filter.type = 'bandpass';
-        filter.frequency.value = 950;
-        filter.Q.value = 0.55;
-      } else if (normPreset === 'fire') {
-        filter.type = 'lowpass';
-        filter.frequency.value = 520;
-      } else if (normPreset === 'cafe') {
-        filter.type = 'bandpass';
-        filter.frequency.value = 460;
-        filter.Q.value = 0.7;
-      } else {
-        // 밤바람 / 실내 정적
-        filter.type = 'lowpass';
-        filter.frequency.value = 340;
+      // 사용자 클릭 제스처 스택 안에서 즉시 AudioContext 생성 및 resume() 동기 호출!
+      const ac = ensureAudioGraphSync();
+      if (!ac) {
+        playingPreset = 'off';
+        status = 'error';
+        errorMessage = '이 브라우저에서 WebAudio 오디오 출력을 지원하지 않습니다.';
+        emit();
+        return { ok: false, status: 'error', error: errorMessage };
       }
 
-      gainNode = audioCtx.createGain();
-      gainNode.gain.value = Math.min(0.85, Math.max(0.02, Number(volume) || 0.25));
+      let resumePromise = null;
+      if (ac.state === 'suspended') {
+        try {
+          resumePromise = ac.resume();
+        } catch (_) {}
+      }
 
-      src.connect(filter);
-      filter.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-      src.start();
-      noiseNode = src;
+      if (resumePromise) {
+        await Promise.race([
+          resumePromise.catch(() => {}),
+          new Promise((r) => setTimeout(r, 320)),
+        ]);
+      }
+
+      if (myToken !== playToken) return { ok: false, status };
+
+      if (ac.state !== 'running') {
+        playingPreset = 'off';
+        status = 'waiting';
+        errorMessage = '자동 재생이 차단되어 대기 중입니다. 한 번 눌러 소리를 켜 주세요.';
+        emit();
+        return { ok: false, status: 'waiting', error: errorMessage };
+      }
+
+      try {
+        const buffer = buildPresetBuffer(ac, normPreset);
+        const src = ac.createBufferSource();
+        src.buffer = buffer;
+        src.loop = true;
+
+        const filter = ac.createBiquadFilter();
+        if (normPreset === 'rain') {
+          filter.type = 'bandpass';
+          filter.frequency.value = 1050;
+          filter.Q.value = 0.62;
+        } else if (normPreset === 'fire') {
+          filter.type = 'lowpass';
+          filter.frequency.value = 680;
+          filter.Q.value = 0.7;
+        } else if (normPreset === 'cafe') {
+          filter.type = 'lowpass';
+          filter.frequency.value = 430;
+          filter.Q.value = 0.65;
+        } else {
+          // 새벽 숲 바람: 느린 LFO로 필터 중심 주파수가 바람결처럼 오르내림
+          filter.type = 'bandpass';
+          filter.frequency.value = 520;
+          filter.Q.value = 1.25;
+          const lfo = ac.createOscillator();
+          const lfoGain = ac.createGain();
+          lfo.type = 'sine';
+          lfo.frequency.value = 0.14;
+          lfoGain.gain.value = 190;
+          lfo.connect(lfoGain);
+          lfoGain.connect(filter.frequency);
+          lfo.start();
+          activeNodes.push(lfo, lfoGain);
+        }
+
+        gainNode = ac.createGain();
+        gainNode.gain.value = Math.min(0.85, Math.max(0.02, currentVolume));
+
+        src.connect(filter);
+        filter.connect(gainNode);
+        gainNode.connect(masterOutGain);
+        src.start();
+        activeNodes.push(src, filter);
+
+        playingPreset = preset;
+        status = 'playing';
+        errorMessage = '';
+        emit();
+        return { ok: true, status: 'playing' };
+      } catch (err) {
+        stopNodesOnly();
+        playingPreset = 'off';
+        status = 'error';
+        errorMessage = String(err?.message || '오디오 재생 중 오류가 발생했습니다.');
+        emit();
+        return { ok: false, status: 'error', error: errorMessage };
+      }
     }
 
-    return { playAmbientPreset, stopAll, setVolume, getCurrent: () => currentPreset };
+    function getState() {
+      const ctxRunning = Boolean(audioCtx && audioCtx.state === 'running');
+      const effectiveStatus =
+        status === 'playing' && !ctxRunning
+          ? 'waiting'
+          : status;
+      return {
+        status: effectiveStatus,
+        selectedPreset,
+        playingPreset: effectiveStatus === 'playing' ? playingPreset : 'off',
+        volume: currentVolume,
+        contextState: audioCtx ? audioCtx.state : 'uninitialized',
+        activeStreamCount: activeNodes.filter((n) => typeof n.loop === 'boolean').length + (htmlAudio && !htmlAudio.paused ? 1 : 0),
+        errorMessage,
+      };
+    }
+
+    function measureOutputSignal() {
+      const st = getState();
+      if (!analyserNode || !audioCtx || audioCtx.state !== 'running') {
+        return { ...st, rms: 0, peak: 0 };
+      }
+      const buf = new Float32Array(analyserNode.fftSize);
+      analyserNode.getFloatTimeDomainData(buf);
+      let sumSq = 0;
+      let peak = 0;
+      for (let i = 0; i < buf.length; i++) {
+        const v = Math.abs(buf[i]);
+        sumSq += v * v;
+        if (v > peak) peak = v;
+      }
+      const rms = Math.sqrt(sumSq / buf.length);
+      return {
+        ...st,
+        rms: Math.round(rms * 100000) / 100000,
+        peak: Math.round(peak * 100000) / 100000,
+      };
+    }
+
+    // 테스트 및 브라우저 자동재생 정책 재현 검증용 컨텍스트 일시정지 헬퍼
+    async function suspendForAutoplayCheck(savedPreset = 'rain', volume = 0.35) {
+      stopNodesOnly();
+      if (audioCtx && audioCtx.state === 'running') {
+        try { await audioCtx.suspend(); } catch (_) {}
+      }
+      selectedPreset = savedPreset;
+      playingPreset = 'off';
+      currentVolume = volume;
+      status = savedPreset && savedPreset !== 'off' ? 'waiting' : 'off';
+      errorMessage = status === 'waiting' ? '자동 재생이 차단되어 대기 중입니다. 한 번 눌러 소리를 켜 주세요.' : '';
+      emit();
+      return getState();
+    }
+
+    return {
+      playAmbientPreset,
+      stopAll,
+      setVolume,
+      getCurrent: () => (getState().status === 'playing' ? playingPreset : 'off'),
+      getState,
+      measureOutputSignal,
+      onStateChange,
+      suspendForAutoplayCheck,
+    };
   })();
 
   const AmbientAudio = {
     play: (preset, volume = 0.35, customUrl = '') => SoundEngine.playAmbientPreset(preset, volume, customUrl),
+    restoreForRoom: (preset, volume = 0.35, customUrl = '') => {
+      if (!preset || preset === 'off') {
+        SoundEngine.stopAll();
+        return Promise.resolve({ ok: true, status: 'off' });
+      }
+      const st = SoundEngine.getState();
+      if (st.status === 'playing' && st.playingPreset === preset) {
+        SoundEngine.setVolume(volume);
+        return Promise.resolve({ ok: true, status: 'playing' });
+      }
+      return SoundEngine.playAmbientPreset(preset, volume, customUrl);
+    },
     stop: () => SoundEngine.stopAll(),
     setVolume: (volume) => SoundEngine.setVolume(volume),
     getCurrent: () => SoundEngine.getCurrent(),
+    getState: () => SoundEngine.getState(),
+    measureOutputSignal: () => SoundEngine.measureOutputSignal(),
+    onStateChange: (fn) => SoundEngine.onStateChange(fn),
   };
 
   async function checkNovelAiAccountStatus(opts = {}) {
@@ -830,26 +1204,636 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     return { mode: 'direct' };
   }
 
-  // 대화 카드 이미지 캡처 (html2canvas 지연 로드)
+  async function ensureHtml2CanvasLoaded() {
+    if (typeof global.html2canvas === 'function') return global.html2canvas;
+    await new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[data-h2c-loader="1"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => reject(new Error('캡처 라이브러리를 불러오지 못했어요.')), { once: true });
+        return;
+      }
+      const s = document.createElement('script');
+      s.dataset.h2cLoader = '1';
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      s.onload = () => resolve();
+      s.onerror = () => {
+        s.remove();
+        reject(new Error('캡처 라이브러리(html2canvas)를 불러오지 못했어요. 네트워크 연결을 확인해 주세요.'));
+      };
+      document.head.appendChild(s);
+    });
+    return global.html2canvas;
+  }
+
+  // 대화 카드 단일 이미지 캡처 (기존 '장면 이미지로 저장' 보존 + 웹폰트 로드 완료 보장)
   async function captureElementAsPng(targetEl, filename = '디어리스트챗_캡처.png') {
-    if (!global.html2canvas) {
-      await new Promise((resolve, reject) => {
-        const s = document.createElement('script');
-        s.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
-        s.onload = resolve;
-        s.onerror = () => reject(new Error('캡처 라이브러리를 불러오지 못했어요.'));
-        document.head.appendChild(s);
-      });
+    if (document.fonts?.ready) {
+      try { await document.fonts.ready; } catch (_) {}
     }
-    const canvas = await global.html2canvas(targetEl, {
-      backgroundColor: getComputedStyle(document.documentElement).getPropertyValue('--chat-bg').trim() || '#161618',
+    const h2c = await ensureHtml2CanvasLoaded();
+    const layoutEl = document.querySelector('#viewChatRoom .chat-layout');
+    const bg =
+      (layoutEl && getComputedStyle(layoutEl).backgroundColor) ||
+      getComputedStyle(document.documentElement).getPropertyValue('--chat-bg').trim() ||
+      '#161618';
+    const canvas = await h2c(targetEl, {
+      backgroundColor: bg,
       scale: Math.min(2, window.devicePixelRatio || 2),
       useCORS: true,
+      logging: false,
+      ignoreElements: (el) =>
+        el.nodeType === 1 &&
+        el.matches('button, [role="button"], .msg-footer, .msg-actions, .hidden-comment-box, .kp-bar, .kp-msg-btn'),
     });
     const blob = await new Promise((r) => canvas.toBlob(r, 'image/png'));
     if (!blob) throw new Error('캡처 이미지를 생성하지 못했어요.');
     await shareOrDownloadBlob(blob, filename, '대화 캡처');
+    return blob;
   }
+
+  // ==================== 5. 선택형 대화 캡처 (원본 크랙 채팅 편의 기능 v2.2.1 startCapture 1:1 이식) ====================
+  const SelectiveCapture = (() => {
+    const GROUP = '#chatMessages > .msg-row';
+    const SKIP_SELECTOR = [
+      'button',
+      '[role="button"]',
+      '.msg-footer',
+      '.msg-actions',
+      '.act-btn',
+      '.msg-badge',
+      '.hidden-comment-box',
+      '.cm-illust-cap',
+      '.kp-msg-btn',
+      '.kp-bar',
+      '.kp-nav',
+      '.kp-dots',
+      '#dc-capbar',
+      '#btnResumeAmbientHeader',
+      '#pendingOocStrip',
+    ].join(',');
+    const MAX_CSS_HEIGHT = 12000;
+
+    let styleEl = null;
+    let bar = null;
+    let lastPickedEl = null;
+    let busy = false;
+    let activeRoomSnapshot = '';
+    const picked = new Set();
+
+    function ensureStyle() {
+      if (styleEl && styleEl.isConnected) return;
+      styleEl = document.createElement('style');
+      styleEl.dataset.dcCap = '1';
+      styleEl.textContent = `
+        html.dc-cap-picking ${GROUP} {
+          cursor: pointer !important;
+          -webkit-user-select: none !important;
+          user-select: none !important;
+          border-radius: 10px;
+          transition: outline-color 0.12s ease, background-color 0.12s ease;
+        }
+        html.dc-cap-picking ${GROUP} * {
+          pointer-events: none !important;
+        }
+        html.dc-cap-picking ${GROUP}:hover {
+          outline: 2px dashed var(--accent, #7f5cc9);
+          outline-offset: 6px;
+        }
+        html.dc-cap-picking ${GROUP}.dc-cap-picked {
+          outline: 2px solid var(--accent, #7f5cc9);
+          outline-offset: 6px;
+          background: rgba(127, 92, 201, 0.08);
+        }
+        #dc-capbar {
+          position: fixed;
+          left: 50%;
+          top: 62px;
+          transform: translateX(-50%);
+          z-index: 2147482500;
+          display: flex;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 7px;
+          max-width: calc(100vw - 20px);
+          padding: 8px 10px 8px 14px;
+          border-radius: 12px;
+          background: var(--panel, rgba(255, 255, 255, 0.96));
+          color: var(--label, #1f1c29);
+          border: 1px solid var(--win-border, rgba(127, 92, 201, 0.28));
+          font: 13px/1.38 var(--font, sans-serif);
+          -webkit-backdrop-filter: blur(20px) saturate(1.4);
+          backdrop-filter: blur(20px) saturate(1.4);
+          box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+        }
+        #dc-capbar .dc-cap-msg {
+          min-width: 140px;
+          margin-right: 4px;
+          line-height: 1.35;
+        }
+        #dc-capbar .dc-cap-msg b { font-weight: 700; color: var(--accent, #7f5cc9); }
+        #dc-capbar .dc-cap-msg small {
+          display: block;
+          font-size: 11.5px;
+          color: var(--label-2, #6f6a82);
+          margin-top: 1px;
+        }
+        #dc-capbar .dc-cap-acts {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        #dc-capbar .dc-cap-btn {
+          appearance: none;
+          height: 28px;
+          padding: 0 11px;
+          border-radius: 7px;
+          border: 1px solid var(--btn-border, rgba(127, 92, 201, 0.28));
+          background: var(--btn-bg, #ffffff);
+          color: var(--label, #1f1c29);
+          font: 600 12.5px/1 var(--font, sans-serif);
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        #dc-capbar .dc-cap-btn:hover:not(:disabled) {
+          background: var(--btn-hover, #f5f0ff);
+        }
+        #dc-capbar .dc-cap-btn.key {
+          background: #7f5cc9;
+          border-color: #6b48b5;
+          color: #ffffff;
+        }
+        #dc-capbar .dc-cap-btn.key:hover:not(:disabled) {
+          background: #6f4cb9;
+        }
+        #dc-capbar .dc-cap-btn:disabled {
+          opacity: 0.44;
+          cursor: default;
+        }
+        #dc-capbar .dc-cap-sep {
+          width: 1px;
+          height: 18px;
+          background: var(--border-subtle, rgba(127, 127, 127, 0.25));
+          margin: 0 2px;
+        }
+      `;
+      document.head.appendChild(styleEl);
+    }
+
+    const groups = () => Array.from(document.querySelectorAll(GROUP));
+    function inConversationOrder(list) {
+      const all = groups();
+      return list
+        .filter((g) => g && g.isConnected)
+        .sort((a, b) => all.indexOf(a) - all.indexOf(b));
+    }
+
+    function setMsg(mainHtml, subText = '') {
+      if (!bar) return;
+      const msgEl = bar.querySelector('.dc-cap-msg');
+      if (msgEl) {
+        msgEl.innerHTML = `${mainHtml}${subText ? `<small>${R.escHtml(subText)}</small>` : ''}`;
+      }
+    }
+
+    function renderBar() {
+      if (!bar) return;
+      const n = Array.from(picked).filter((g) => g.isConnected).length;
+      if (!busy) {
+        setMsg(
+          n ? `<b>${n}개</b> 골랐어요` : '찍을 메시지를 누르세요',
+          '내 메시지와 AI 답변을 각각 고를 수 있어요 · Shift 클릭은 범위 선택'
+        );
+      }
+      bar.querySelectorAll('[data-need]').forEach((b) => {
+        b.disabled = busy || n === 0;
+      });
+      bar.querySelectorAll('[data-a="visible"]').forEach((b) => {
+        b.disabled = busy;
+      });
+    }
+
+    function toggleRow(g, useRange) {
+      if (useRange && lastPickedEl && lastPickedEl !== g && lastPickedEl.isConnected) {
+        const all = groups();
+        const i = all.indexOf(lastPickedEl);
+        const j = all.indexOf(g);
+        if (i >= 0 && j >= 0) {
+          for (let k = Math.min(i, j); k <= Math.max(i, j); k++) {
+            picked.add(all[k]);
+            all[k].classList.add('dc-cap-picked');
+          }
+          lastPickedEl = g;
+          renderBar();
+          return;
+        }
+      }
+      if (picked.has(g)) {
+        picked.delete(g);
+        g.classList.remove('dc-cap-picked');
+      } else {
+        picked.add(g);
+        g.classList.add('dc-cap-picked');
+      }
+      lastPickedEl = g;
+      renderBar();
+    }
+
+    function onClickCapture(e) {
+      if (!bar) return;
+      if (e.target.closest('#dc-capbar')) return;
+      const g = e.target.closest(GROUP);
+      if (!g) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      if (busy) return;
+      toggleRow(g, Boolean(e.shiftKey));
+    }
+
+    function onMouseDownCapture(e) {
+      if (bar && !busy && e.shiftKey && e.target.closest(GROUP)) {
+        e.preventDefault();
+      }
+    }
+
+    function onKeyDownCapture(e) {
+      if (e.key === 'Escape' && bar && !busy) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        stop();
+      }
+    }
+
+    function pickVisible() {
+      const scroller = document.getElementById('chatScrollArea');
+      const vr = scroller
+        ? scroller.getBoundingClientRect()
+        : { top: 0, bottom: window.innerHeight };
+      for (const g of groups()) {
+        const r = g.getBoundingClientRect();
+        if (r.bottom > vr.top + 8 && r.top < vr.bottom - 8 && r.height > 0) {
+          picked.add(g);
+          g.classList.add('dc-cap-picked');
+        }
+      }
+      renderBar();
+    }
+
+    async function fetchAsDataUrl(url) {
+      if (!url || url.startsWith('data:')) return url || null;
+      try {
+        if (global.__DEAREST_WEB_BRIDGE__?.gmFetchBuffer && /^https?:\/\//i.test(url)) {
+          const buf = await global.__DEAREST_WEB_BRIDGE__.gmFetchBuffer(url, { method: 'GET' });
+          const blob = new Blob([buf]);
+          return await new Promise((res) => {
+            const fr = new FileReader();
+            fr.onload = () => res(fr.result || null);
+            fr.onerror = () => res(null);
+            fr.readAsDataURL(blob);
+          });
+        }
+        const resp = await fetch(url, { mode: 'cors', credentials: 'omit' });
+        if (!resp.ok) return null;
+        const blob = await resp.blob();
+        return await new Promise((res) => {
+          const fr = new FileReader();
+          fr.onload = () => res(fr.result || null);
+          fr.onerror = () => res(null);
+          fr.readAsDataURL(blob);
+        });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    async function prepareFontsAndImages(list) {
+      if (document.fonts?.ready) {
+        try { await document.fonts.ready; } catch (_) {}
+      }
+      const imgEls = [];
+      const urls = new Set();
+      for (const g of list) {
+        g.querySelectorAll('img').forEach((img) => {
+          if (img.closest(SKIP_SELECTOR)) return;
+          imgEls.push(img);
+          const u = img.currentSrc || img.src;
+          if (u) urls.add(u);
+        });
+      }
+      await Promise.all(
+        imgEls.map((img) =>
+          img.complete
+            ? (img.decode ? img.decode().catch(() => {}) : Promise.resolve())
+            : new Promise((res) => {
+                img.addEventListener('load', () => res(), { once: true });
+                img.addEventListener('error', () => res(), { once: true });
+                setTimeout(res, 4000);
+              })
+        )
+      );
+      const inlinedMap = new Map();
+      let failedExternal = 0;
+      await Promise.all(
+        Array.from(urls).map(async (u) => {
+          const d = await fetchAsDataUrl(u);
+          if (d) inlinedMap.set(u, d);
+          else if (/^https?:\/\//i.test(u) && !u.startsWith(location.origin)) failedExternal++;
+        })
+      );
+      return { inlinedMap, failedExternal };
+    }
+
+    function resolveChatBackground() {
+      const layout = document.querySelector('#viewChatRoom .chat-layout');
+      if (layout) {
+        const c = getComputedStyle(layout).backgroundColor;
+        if (c && !/rgba\(0,\s*0,\s*0,\s*0\)|transparent/i.test(c)) return c;
+      }
+      return document.documentElement.getAttribute('data-color-mode') === 'dark' ? '#18171f' : '#ffffff';
+    }
+
+    async function renderRowCanvas(h2c, g, scale, bg, inlinedMap, stripUninlined = false) {
+      const capId = 'dc_cap_' + Math.random().toString(36).slice(2, 9);
+      g.setAttribute('data-dc-cap', capId);
+      const rowWidth = Math.max(280, Math.round(g.getBoundingClientRect().width));
+      const computedFont = getComputedStyle(document.documentElement).getPropertyValue('--chat-font-family').trim();
+      const computedWeight = getComputedStyle(document.documentElement).getPropertyValue('--chat-font-weight').trim() || '400';
+      const dlgTint = getComputedStyle(document.documentElement).getPropertyValue('--dlg-hl').trim();
+      const dlgInk = getComputedStyle(document.documentElement).getPropertyValue('--dlg-hl-ink').trim();
+      const dlgLine = getComputedStyle(document.documentElement).getPropertyValue('--dlg-hl-line').trim();
+      try {
+        return await h2c(g, {
+          backgroundColor: bg,
+          scale,
+          width: rowWidth,
+          useCORS: true,
+          logging: false,
+          ignoreElements: (el) => el.nodeType === 1 && el.matches(SKIP_SELECTOR),
+          onclone: (doc) => {
+            doc.documentElement.classList.remove('dc-cap-picking');
+            doc.querySelectorAll('.dc-cap-picked').forEach((x) => x.classList.remove('dc-cap-picked'));
+            const root = doc.querySelector(`[data-dc-cap="${capId}"]`);
+            if (!root) return;
+            root.classList.add('dc-capture-stage');
+            root.style.width = `${rowWidth}px`;
+            root.style.margin = '0';
+            if (computedFont) root.style.fontFamily = computedFont;
+            root.style.fontWeight = computedWeight;
+            if (dlgTint && dlgTint !== 'transparent') {
+              root.querySelectorAll('.dlg-quote').forEach((q) => {
+                q.style.backgroundColor = dlgTint;
+                if (dlgInk) q.style.color = dlgInk;
+                q.style.boxShadow = 'none';
+              });
+            }
+            root.querySelectorAll(SKIP_SELECTOR).forEach((el) => el.remove());
+            root.querySelectorAll('img').forEach((img) => {
+              const src = img.currentSrc || img.src;
+              const dataUrl = inlinedMap.get(src);
+              if (dataUrl) {
+                img.removeAttribute('srcset');
+                img.src = dataUrl;
+              } else if (stripUninlined && /^https?:\/\//i.test(src) && !src.startsWith(location.origin)) {
+                img.remove();
+              }
+            });
+          },
+        });
+      } finally {
+        g.removeAttribute('data-dc-cap');
+      }
+    }
+
+    function chunkRows(list, maxCssH = MAX_CSS_HEIGHT) {
+      const out = [];
+      let cur = [];
+      let h = 0;
+      for (const g of list) {
+        const gh = Math.max(40, g.getBoundingClientRect().height);
+        if (cur.length && h + gh > maxCssH) {
+          out.push(cur);
+          cur = [];
+          h = 0;
+        }
+        cur.push(g);
+        h += gh;
+      }
+      if (cur.length) out.push(cur);
+      return out;
+    }
+
+    async function shoot(mode = 'save', opts = {}) {
+      if (busy) return null;
+      const ordered = inConversationOrder(Array.from(picked));
+      if (!ordered.length) return null;
+
+      let h2c;
+      try {
+        h2c = await ensureHtml2CanvasLoaded();
+      } catch (err) {
+        setMsg('캡처 도구를 불러오지 못했어요', err.message || '네트워크 연결을 확인해 주세요');
+        return { ok: false, error: err.message };
+      }
+
+      busy = true;
+      renderBar();
+      document.documentElement.classList.remove('dc-cap-picking');
+
+      try {
+        const bg = resolveChatBackground();
+        const scale = Math.min(2, Math.max(1.5, window.devicePixelRatio || 2));
+        const PAD = 28;
+        const GAP = 22;
+        setMsg('글꼴과 이미지를 준비하고 있어요…');
+        const { inlinedMap } = await prepareFontsAndImages(ordered);
+        const parts = chunkRows(ordered, Number(opts.maxCssHeight) || MAX_CSS_HEIGHT);
+
+        if (mode === 'copy' && parts.length > 1) {
+          setMsg(
+            `길이가 길어 <b>${parts.length}장</b>으로 나뉘어요`,
+            '클립보드에는 1장만 복사할 수 있어요 · 오른쪽 「이미지 저장」으로 나눠 받아 주세요'
+          );
+          return { ok: false, reason: 'multi_page_copy', pageCount: parts.length };
+        }
+
+        const blobs = [];
+        const pageMeta = [];
+        let done = 0;
+        for (const part of parts) {
+          const buildPartBlob = async (stripUninlined) => {
+            const canvases = [];
+            for (const g of part) {
+              if (!stripUninlined) setMsg(`이미지 그리는 중 (${++done}/${ordered.length})`);
+              canvases.push(await renderRowCanvas(h2c, g, scale, bg, inlinedMap, stripUninlined));
+            }
+            const maxW = Math.max(...canvases.map((c) => c.width));
+            const outW = Math.round(maxW + PAD * 2 * scale);
+            const outH = Math.round(
+              canvases.reduce((acc, c) => acc + c.height, 0) + (PAD * 2 + GAP * Math.max(0, canvases.length - 1)) * scale
+            );
+            const out = document.createElement('canvas');
+            out.width = outW;
+            out.height = outH;
+            const cx = out.getContext('2d');
+            cx.fillStyle = bg;
+            cx.fillRect(0, 0, outW, outH);
+            let y = Math.round(PAD * scale);
+            for (const c of canvases) {
+              // 각 메시지 행이 원래 전체 폭으로 찍히므로 좌측 패딩 기준으로 정렬 (우측 사용자 말풍선은 내부 우측 정렬 유지)
+              cx.drawImage(c, Math.round(PAD * scale), y);
+              y += c.height + Math.round(GAP * scale);
+            }
+            const blob = await new Promise((res, rej) => {
+              try {
+                out.toBlob((b) => (b ? res(b) : rej(new Error('PNG 변환 실패'))), 'image/png');
+              } catch (taintErr) {
+                rej(taintErr);
+              }
+            });
+            return { blob, width: outW, height: outH };
+          };
+
+          let built;
+          try {
+            built = await buildPartBlob(false);
+          } catch (_) {
+            // 외부 CORS 차단 이미지로 캔버스 오염 시 해당 외부 이미지만 제외하고 재시도
+            built = await buildPartBlob(true);
+          }
+          blobs.push(built.blob);
+          pageMeta.push({ width: built.width, height: built.height, bytes: built.blob.size });
+        }
+
+        const resultInfo = {
+          ok: true,
+          mode,
+          selectedCount: ordered.length,
+          orderedTurnRoles: ordered.map((g) => `${g.dataset.turnIdx}:${g.classList.contains('user') ? 'user' : 'assistant'}`),
+          pageCount: blobs.length,
+          pages: pageMeta,
+          blobs,
+        };
+        api.lastResult = resultInfo;
+
+        if (mode === 'copy') {
+          if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
+            setMsg('이 브라우저에서 이미지 클립보드 복사가 제한되어 있어요', '오른쪽 「이미지 저장」을 눌러 PNG 파일로 저장해 주세요');
+            return { ...resultInfo, ok: false, reason: 'clipboard_unsupported' };
+          }
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobs[0] })]);
+            setMsg('<b>클립보드에 복사했어요</b>', '붙여 넣을 곳에서 Ctrl+V (또는 붙여넣기)');
+          } catch (clipErr) {
+            setMsg(
+              '클립보드 복사 권한이 차단되었어요',
+              `원인: ${String(clipErr?.message || '브라우저 권한 제한').slice(0, 48)} · 「이미지 저장」을 이용해 주세요`
+            );
+            return { ...resultInfo, ok: false, reason: 'clipboard_denied' };
+          }
+        } else if (!opts.skipDownload) {
+          const rawTitle = (document.getElementById('chatRoomStoryTitle')?.textContent || document.title || '디어리스트챗')
+            .replace(/[\\/:*?"<>|]/g, ' ')
+            .trim() || '디어리스트챗';
+          const d = new Date();
+          const pad2 = (n) => String(n).padStart(2, '0');
+          const stamp = `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`;
+          for (let i = 0; i < blobs.length; i++) {
+            if (i > 0) await new Promise((r) => setTimeout(r, 360));
+            const fname = `${rawTitle} ${stamp}${blobs.length > 1 ? ` (${i + 1})` : ''}.png`;
+            downloadBlob(blobs[i], fname);
+          }
+          setMsg(`<b>이미지 저장 완료</b>${blobs.length > 1 ? ` (${blobs.length}장)` : ''}`, '다운로드 폴더를 확인해 주세요');
+        }
+        return resultInfo;
+      } catch (err) {
+        setMsg('캡처하지 못했어요', String(err?.message || err).slice(0, 76));
+        return { ok: false, error: String(err?.message || err) };
+      } finally {
+        busy = false;
+        if (bar) {
+          document.documentElement.classList.add('dc-cap-picking');
+          const n = Array.from(picked).filter((g) => g.isConnected).length;
+          bar.querySelectorAll('[data-need]').forEach((b) => { b.disabled = n === 0; });
+          bar.querySelectorAll('[data-a="visible"]').forEach((b) => { b.disabled = false; });
+        }
+      }
+    }
+
+    function start(roomId = '') {
+      if (bar) {
+        renderBar();
+        return true;
+      }
+      const rows = groups();
+      if (!rows.length) return false;
+      ensureStyle();
+      activeRoomSnapshot = String(roomId || '');
+      bar = document.createElement('div');
+      bar.id = 'dc-capbar';
+      bar.innerHTML = `
+        <div class="dc-cap-msg"></div>
+        <div class="dc-cap-acts">
+          <button type="button" class="dc-cap-btn" data-a="visible">보이는 것 모두</button>
+          <span class="dc-cap-sep"></span>
+          <button type="button" class="dc-cap-btn" data-a="cancel">닫기</button>
+          <button type="button" class="dc-cap-btn" data-a="copy" data-need>복사</button>
+          <button type="button" class="dc-cap-btn key" data-a="save" data-need>이미지 저장</button>
+        </div>`;
+      bar.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-a]')?.dataset.a;
+        if (act === 'cancel') stop();
+        else if (act === 'visible') pickVisible();
+        else if (act === 'copy') shoot('copy');
+        else if (act === 'save') shoot('save');
+      });
+      document.body.appendChild(bar);
+      document.documentElement.classList.add('dc-cap-picking');
+      document.addEventListener('click', onClickCapture, true);
+      document.addEventListener('mousedown', onMouseDownCapture, true);
+      window.addEventListener('keydown', onKeyDownCapture, true);
+      renderBar();
+      return true;
+    }
+
+    function stop() {
+      document.removeEventListener('click', onClickCapture, true);
+      document.removeEventListener('mousedown', onMouseDownCapture, true);
+      window.removeEventListener('keydown', onKeyDownCapture, true);
+      try { window.getSelection()?.removeAllRanges(); } catch (_) {}
+      document.documentElement.classList.remove('dc-cap-picking');
+      picked.forEach((g) => g.classList.remove('dc-cap-picked'));
+      picked.clear();
+      lastPickedEl = null;
+      busy = false;
+      activeRoomSnapshot = '';
+      if (bar) {
+        bar.remove();
+        bar = null;
+      }
+    }
+
+    function stopIfRoomChanged(nextRoomId = '') {
+      if (!bar) return;
+      if (!nextRoomId || (activeRoomSnapshot && activeRoomSnapshot !== String(nextRoomId))) {
+        stop();
+      }
+    }
+
+    const api = {
+      start,
+      stop,
+      stopIfRoomChanged,
+      isActive: () => Boolean(bar),
+      getPickedCount: () => Array.from(picked).filter((g) => g.isConnected).length,
+      pickVisible,
+      shoot,
+      lastResult: null,
+    };
+    return api;
+  })();
 
   global.DearestFxPainter = {
     checkNaiStatus,
@@ -866,5 +1850,6 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     exportRoomLog,
     sendToCrackLibrary,
     captureElementAsPng,
+    SelectiveCapture,
   };
 })(window);

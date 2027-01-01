@@ -76,6 +76,7 @@
   --font-serif: "Gowun Batang", "RIDIBatang", Georgia, serif;
   --font-dodum: "Gowun Dodum", "Pretendard Variable", sans-serif;
   --font-mono: "NeoDunggeunmo", ui-monospace, "SF Mono", Consolas, monospace;
+  --chat-font-weight: 400;
 
   /* 기본 파스텔 라벤더-핑크 (쿠로미 파스텔 기본값 · 쨍한 진한색 0%!) */
   --win-frame: #8a74c9;

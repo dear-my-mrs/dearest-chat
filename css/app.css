@@ -1722,7 +1722,33 @@ button.poster-meta-chip:hover {
 .crack-md em.nar { color: var(--chat-ink); opacity: 0.88; font-style: normal; }
 [data-italic-nar="on"] .crack-md em.nar { font-style: italic; }
 
-.dlg-quote { background: var(--dlg-hl); padding: 1px 4px; }
+.dlg-quote {
+  background: var(--dlg-hl, transparent);
+  color: var(--dlg-hl-ink, inherit);
+  padding: 1px 4px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+mark,
+.crack-md mark,
+.hl-mark {
+  background: rgba(253, 224, 71, 0.56);
+  color: #18181b;
+  padding: 1px 4px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+html[data-color-mode="dark"] mark,
+html[data-color-mode="dark"] .crack-md mark,
+html[data-color-mode="dark"] .hl-mark,
+html[data-theme="dark"] mark,
+html[data-theme="dark"] .crack-md mark,
+html[data-theme="dark"] .hl-mark {
+  background: rgba(234, 179, 8, 0.30);
+  color: #ffffff;
+}
 .cm-hud-bar {
   font-family: var(--font);
   font-weight: 600;
@@ -2764,7 +2790,6 @@ button.poster-meta-chip:hover {
   --input-border: #dbdad5;
   --hud-bg: #f7f7f5;
   --hud-ink: #61605a;
-  --dlg-hl: transparent;
   --user-bubble: #f7f7f5;
   --user-bubble-ink: #1a1918;
   --user-bubble-border: #e5e5e1;
@@ -2810,7 +2835,6 @@ button.poster-meta-chip:hover {
   --input-border: #383733;
   --hud-bg: #242321;
   --hud-ink: #a8a69d;
-  --dlg-hl: transparent;
   --user-bubble: #242321;
   --user-bubble-ink: #f0efeb;
   --user-bubble-border: #383733;
@@ -2834,15 +2858,17 @@ button.poster-meta-chip:hover {
   color: #f0efeb;
 }
 
-#viewChatRoom[data-chat-mode="crack_light"] .chat-layout,
-#viewChatRoom[data-chat-mode="crack_light"] .chat-center,
-#viewChatRoom[data-chat-mode="crack_light"] .chat-stream {
+#viewChatRoom[data-chat-mode="crack_light"] .chat-layout {
   background: #ffffff;
 }
-#viewChatRoom[data-chat-mode="crack_dark"] .chat-layout,
+#viewChatRoom[data-chat-mode="crack_dark"] .chat-layout {
+  background: #141413;
+}
+#viewChatRoom[data-chat-mode="crack_light"] .chat-center,
+#viewChatRoom[data-chat-mode="crack_light"] .chat-stream,
 #viewChatRoom[data-chat-mode="crack_dark"] .chat-center,
 #viewChatRoom[data-chat-mode="crack_dark"] .chat-stream {
-  background: #141413;
+  background: transparent;
 }
 
 #viewChatRoom .chat-header {

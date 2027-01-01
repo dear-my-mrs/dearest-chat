@@ -101,7 +101,6 @@ html[data-shell="crack"][data-crack-theme="light"] {
   --user-bubble: #61605a;
   --user-bubble-border: transparent;
   --user-bubble-ink: #ffffff;
-  --dlg-hl: transparent;
   --hud-bg: #f7f7f5;
   --hud-ink: #61605a;
 }
@@ -200,7 +199,6 @@ html[data-shell="crack"][data-crack-theme="dark"] {
   --user-bubble: #61605a;
   --user-bubble-border: transparent;
   --user-bubble-ink: #ffffff;
-  --dlg-hl: transparent;
   --hud-bg: #242321;
   --hud-ink: #a8a69d;
 }
@@ -233,7 +231,6 @@ html:not([data-shell="crack"]):not([data-theme="dark"]):not([data-color-mode="da
   --input-border: #dbdad5;
   --hud-bg: #f7f7f5;
   --hud-ink: #61605a;
-  --dlg-hl: transparent;
   --rph-mon-bg: #ffffff;
   --rph-mon-ink: #1a1918;
   --rph-mon-border: #dbdad5;
@@ -241,7 +238,8 @@ html:not([data-shell="crack"]):not([data-theme="dark"]):not([data-color-mode="da
   background: #ffffff !important;
   color: #1a1918 !important;
 }
-html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom {
+html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom,
+html:not([data-shell="crack"])[data-color-mode="dark"] #viewChatRoom {
   --window: #141413;
   --toolbar: #141413;
   --panel: #1e1e1c;
@@ -262,7 +260,6 @@ html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom {
   --input-border: #383733;
   --hud-bg: #242321;
   --hud-ink: #a8a69d;
-  --dlg-hl: transparent;
   --rph-mon-bg: #1e1e1c;
   --rph-mon-ink: #f0efeb;
   --rph-mon-border: #383733;
@@ -270,10 +267,13 @@ html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom {
   background: #141413 !important;
   color: #f0efeb !important;
 }
-html:not([data-shell="crack"]) #viewChatRoom .chat-layout,
+html:not([data-shell="crack"]) #viewChatRoom .chat-layout {
+  background: var(--chat-bg) !important;
+  color: var(--chat-ink) !important;
+}
 html:not([data-shell="crack"]) #viewChatRoom .chat-center,
 html:not([data-shell="crack"]) #viewChatRoom .chat-stream {
-  background: var(--chat-bg) !important;
+  background: transparent !important;
   color: var(--chat-ink) !important;
 }
 html:not([data-shell="crack"]) #viewChatRoom .chat-header {
@@ -295,8 +295,140 @@ html:not([data-shell="crack"]) #viewChatRoom .crack-md em.nar {
 }
 html:not([data-shell="crack"]) #viewChatRoom .dlg-quote {
   background: var(--dlg-hl, transparent);
-  padding: 0 2px;
-  border-radius: 3px;
+  color: var(--dlg-hl-ink, inherit);
+  padding: 1px 4px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+/* RP 도우미 원본(v3.1.12) 빠른 제어창(vQuick) · 지금 정리 범위 메뉴 · PC 창 이동/크기 조절 */
+.rph-quick-pop {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(352px, calc(100vw - 24px));
+  font-size: 12.5px;
+  color: var(--label);
+}
+.rph-quick-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.rph-quick-ctrl {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--panel-2);
+}
+.rph-quick-lvseg {
+  display: inline-flex;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.rph-quick-lvseg button {
+  border: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--label-2);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rph-quick-lvseg button.is-on {
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  border-color: var(--cta-bg);
+}
+.rph-quick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+.rph-quick-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--panel-2);
+  cursor: pointer;
+}
+.rph-quick-item.is-off {
+  opacity: 0.58;
+}
+.rph-quick-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.rph-run-menu {
+  position: absolute;
+  top: 46px;
+  right: 54px;
+  z-index: 60;
+  min-width: 178px;
+  padding: 5px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--win-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rph-run-menu button {
+  text-align: left;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--label);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.rph-run-menu button:hover {
+  background: var(--panel-2);
+}
+@media (min-width: 769px) {
+  .rph-sw-shell {
+    position: relative;
+  }
+  .rph-sw-tb[data-rph-drag] {
+    cursor: move;
+    user-select: none;
+  }
+  .rph-resize-grip {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    width: 16px;
+    height: 16px;
+    cursor: nwse-resize;
+    z-index: 30;
+    opacity: 0.55;
+    background: linear-gradient(135deg, transparent 50%, currentColor 50%, currentColor 60%, transparent 60%, transparent 74%, currentColor 74%, currentColor 84%, transparent 84%);
+  }
+}
+@media (max-width: 768px) {
+  .rph-resize-grip {
+    display: none !important;
+  }
 }
 html:not([data-shell="crack"]) #viewChatRoom .msg-row.user {
   align-items: flex-end !important;
@@ -1333,10 +1465,13 @@ html[data-shell="crack"] .toast {
 
 /* ==================== 7. 크랙 채팅방 내부 1:1 (소설형 UI & 채팅형 UI · 하단 입력창 · 우측 260px 설정 패널) ==================== */
 html[data-shell="crack"] #viewChatRoom,
-html[data-shell="crack"] #viewChatRoom .chat-layout,
+html[data-shell="crack"] #viewChatRoom .chat-layout {
+  background: var(--cr-bg-screen) !important;
+  color: var(--cr-text-primary) !important;
+}
 html[data-shell="crack"] #viewChatRoom .chat-center,
 html[data-shell="crack"] #viewChatRoom .chat-stream {
-  background: var(--cr-bg-screen) !important;
+  background: transparent !important;
   color: var(--cr-text-primary) !important;
 }
 
