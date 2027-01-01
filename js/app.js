@@ -303,7 +303,7 @@
     sidebarCollapsed: false,
     winMaximized: false,
     showSituationImages: true,
-    userNoteExpanded: false,
+    userNoteExpanded: true,
     roomFolders: [
       { id: 'fld_story', name: '서사' },
       { id: 'fld_fav', name: '애정작' },
@@ -413,11 +413,18 @@
     builderTab: 'meta',
     builderStartIdx: 0,
     builderReturnTarget: null,
+    builderShowAllMedia: false,
+    _lastMediaUploadReport: null,
     _initialBuilderSnap: '',
     _lastBoundUid: '',
+    _windowedRoomId: null,
+    roomWinStart: 0,
+    roomWinEnd: null,
+    _histScrollLock: false,
+    searchResultLimit: 60,
   };
 
-  // ==================== 토스트 & 4인 파스텔 테마 엔진 ====================
+  // ==================== 토스트 · 실시간 업로드 진행률 HUD & 4인 파스텔 테마 엔진 ====================
   let toastTimer = 0;
   function toast(msg, kind = 'ok', ms = 2800) {
     const el = $('toast');
@@ -428,6 +435,102 @@
     el.onclick = () => { el.hidden = true; };
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  let uploadHudTimer = 0;
+  function hideUploadProgress() {
+    clearTimeout(uploadHudTimer);
+    const el = $('uploadProgressHud');
+    if (el) {
+      el.hidden = true;
+      el.classList.remove('is-done', 'is-error');
+    }
+  }
+
+  function showUploadProgress({ title = '파일 업로드 중…', current = 0, total = 0, detail = '' } = {}) {
+    const el = $('uploadProgressHud');
+    if (!el) return;
+    clearTimeout(uploadHudTimer);
+    el.classList.remove('is-done', 'is-error');
+    const hasTotal = Number(total) > 0;
+    const safeCur = Math.max(0, Math.min(hasTotal ? Number(total) : 0, Number(current) || 0));
+    const pct = hasTotal ? Math.min(100, Math.round((safeCur / Number(total)) * 100)) : 0;
+    const countTxt = hasTotal ? `${safeCur.toLocaleString()} / ${Number(total).toLocaleString()} (${pct}%)` : '처리 중…';
+    el.innerHTML = `
+      <div class="up-hud-top">
+        <span class="up-hud-spin" aria-hidden="true"></span>
+        <span class="up-hud-title">${esc(title)}</span>
+        <span class="up-hud-pct">${esc(countTxt)}</span>
+        <button type="button" class="up-hud-close" data-close-up-hud="1" title="닫기" aria-label="닫기">✕</button>
+      </div>
+      <div class="up-hud-bar">
+        <div class="up-hud-fill ${hasTotal ? '' : 'is-indeterminate'}" style="width:${hasTotal ? pct : 42}%"></div>
+      </div>
+      ${detail ? `<div class="up-hud-sub">${esc(detail)}</div>` : ''}`;
+    el.hidden = false;
+    const closeBtn = el.querySelector('[data-close-up-hud]');
+    if (closeBtn) closeBtn.onclick = hideUploadProgress;
+  }
+
+  function finishUploadProgress(title = '업로드 완료', detail = '', ms = 4600) {
+    const el = $('uploadProgressHud');
+    if (!el) return;
+    clearTimeout(uploadHudTimer);
+    el.classList.remove('is-error');
+    el.classList.add('is-done');
+    el.innerHTML = `
+      <div class="up-hud-top">
+        <span class="up-hud-mark" aria-hidden="true">✓</span>
+        <span class="up-hud-title">${esc(title)}</span>
+        <span class="up-hud-pct">완료</span>
+        <button type="button" class="up-hud-close" data-close-up-hud="1" title="닫기" aria-label="닫기">✕</button>
+      </div>
+      <div class="up-hud-bar">
+        <div class="up-hud-fill" style="width:100%"></div>
+      </div>
+      ${detail ? `<div class="up-hud-sub">${esc(detail)}</div>` : ''}`;
+    el.hidden = false;
+    const closeBtn = el.querySelector('[data-close-up-hud]');
+    if (closeBtn) closeBtn.onclick = hideUploadProgress;
+    if (ms > 0) uploadHudTimer = setTimeout(hideUploadProgress, ms);
+  }
+
+  function failUploadProgress(title = '업로드 실패', detail = '', ms = 6800) {
+    const el = $('uploadProgressHud');
+    if (!el) return;
+    clearTimeout(uploadHudTimer);
+    el.classList.remove('is-done');
+    el.classList.add('is-error');
+    el.innerHTML = `
+      <div class="up-hud-top">
+        <span class="up-hud-mark" aria-hidden="true">!</span>
+        <span class="up-hud-title">${esc(title)}</span>
+        <span class="up-hud-pct" style="color:var(--down,#d6456b)">확인 필요</span>
+        <button type="button" class="up-hud-close" data-close-up-hud="1" title="닫기" aria-label="닫기">✕</button>
+      </div>
+      <div class="up-hud-bar">
+        <div class="up-hud-fill" style="width:100%"></div>
+      </div>
+      ${detail ? `<div class="up-hud-sub">${esc(detail)}</div>` : ''}`;
+    el.hidden = false;
+    const closeBtn = el.querySelector('[data-close-up-hud]');
+    if (closeBtn) closeBtn.onclick = hideUploadProgress;
+    if (ms > 0) uploadHudTimer = setTimeout(hideUploadProgress, ms);
+  }
+
+  window.__dearestUploadHud = {
+    show: showUploadProgress,
+    finish: finishUploadProgress,
+    fail: failUploadProgress,
+    hide: hideUploadProgress,
+  };
+
+  function upsertRoomInState(savedRoom) {
+    if (!savedRoom?.id) return;
+    const idx = state.rooms.findIndex((r) => r.id === savedRoom.id);
+    if (idx >= 0) state.rooms[idx] = savedRoom;
+    else state.rooms.unshift(savedRoom);
+    state.rooms.sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
   }
 
   function getThemeMascotKey(themeVal = state.prefs.theme) {
@@ -758,6 +861,11 @@
       state.prefs._v534EnPackDefaultOn = true;
       prefsMigrated = true;
     }
+    if (!state.prefs._v538UserNoteDefaultOn) {
+      state.prefs.userNoteExpanded = true;
+      state.prefs._v538UserNoteDefaultOn = true;
+      prefsMigrated = true;
+    }
     // v4.3 비용 절감 마이그레이션: 추론 기본 OFF 전환(숨은 추론 과금 제거), 보조 AI 저비용 분리, 스마트 규칙 중복 생략, 16메시지 윈도우
     if (!state.prefs._v43CostMigrated) {
       if (!savedPrefs || state.prefs.thinkLevel === 'medium') state.prefs.thinkLevel = 'off';
@@ -860,17 +968,30 @@
     state.rooms = await S.listRoomsForCurrentUser();
     state.personas = await S.listPersonasForCurrentUser();
 
-    // 기존 대화방 제목에 자동 부착되어 있던 ' · 시작설정' 및 '(분기 N턴~)' 문자열을 깔끔한 작품 제목으로 자동 정리
+    // 기존 대화방 제목에 자동 부착되어 있던 ' · 시작설정' 및 '(분기 N턴~)' 문자열을 깔끔한 작품 제목으로 자동 정리 + 유저노트 반영 기본값 보장
+    const needUserNoteFlagMigration = !state.prefs._v538RoomNoteFlagChecked;
     for (const rm of state.rooms) {
       const st = state.stories.find((s) => s.id === rm.storyId);
       const info = getCleanRoomTitleInfo(rm, st);
+      let roomTouched = false;
       if (info.isBranched && !rm.branchedFromRoomId) {
         rm.branchedFromRoomId = 'legacy_branch';
       }
       if (rm.title && info.title && rm.title !== info.title) {
         rm.title = info.title;
+        roomTouched = true;
+      }
+      if (needUserNoteFlagMigration && rm.rpFlags && rm.rpFlags.useUserNote === false && !rm._userNoteExplicitlyMuted) {
+        rm.rpFlags.useUserNote = true;
+        roomTouched = true;
+      }
+      if (roomTouched) {
         S.saveRoom(rm, { skipCloud: true }).catch(() => {});
       }
+    }
+    if (needUserNoteFlagMigration) {
+      state.prefs._v538RoomNoteFlagChecked = true;
+      S.setKv(`appPrefs:${uidNow}`, state.prefs).catch(() => {});
     }
 
     if (!state.personas.length) {
@@ -2745,11 +2866,40 @@
       toast('표지 파일(.png, .jpg, .webp, .gif, .mp4, .webm)을 선택해 주세요!', 'warn');
       return;
     }
-    const d = state.builderDraft || (state.builderDraft = makeEmptyStoryDraft());
-    const isAnim = await isAnimatedImageFile(file);
-    d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
-    renderBuilderView();
-    toast(isAnim ? '움직이는 표지 썸네일을 원본 프레임 그대로 등록했어요!' : '표지 이미지를 등록했어요!');
+    const browseBtn = $('btnBrowseCoverFile');
+    const prevBtnTxt = browseBtn ? browseBtn.textContent : '';
+    if (browseBtn) {
+      browseBtn.disabled = true;
+      browseBtn.textContent = '표지 불러오는 중…';
+    }
+    showUploadProgress({
+      title: '표지 썸네일 불러오는 중…',
+      current: 0,
+      total: 1,
+      detail: file.name || '',
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    try {
+      const d = state.builderDraft || (state.builderDraft = makeEmptyStoryDraft());
+      const isAnim = await isAnimatedImageFile(file);
+      d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
+      renderBuilderView();
+      const doneMsg = isAnim ? '움직이는 표지 썸네일 등록 완료!' : '표지 이미지 등록 완료!';
+      finishUploadProgress(
+        doneMsg,
+        S.isGDriveConfigured() ? `${file.name} · 상단 [저장하기] 클릭 시 드라이브에 저장됩니다.` : file.name
+      );
+      toast(doneMsg);
+    } catch (err) {
+      failUploadProgress('표지 불러오기 실패', err?.message || String(err));
+      toast('표지 불러오기 실패: ' + (err?.message || err), 'err');
+    } finally {
+      const btnAfter = $('btnBrowseCoverFile');
+      if (btnAfter && btnAfter.disabled) {
+        btnAfter.disabled = false;
+        if (prevBtnTxt) btnAfter.textContent = prevBtnTxt;
+      }
+    }
   }
 
   // 크랙 작품 TXT/MD 세트(main·start·keyword·shortcut·event·플레이가이드·추천답변·댓글세트) + 움직이는 표지 원클릭 자동 채우기
@@ -2761,175 +2911,292 @@
     let pendingGuides = null;
     let mediaAdded = 0;
 
-    for (const file of files) {
-      const fn = file.name || '';
-      if (/\.png$/i.test(fn)) {
-        const cardJson = await P.extractPngCardJson(file).catch(() => null);
-        if (cardJson) {
-          const coverData = await compressImageToDataUrl(file, 960, 0.86);
-          const conv = P.convertCharacterCardToStory(cardJson, coverData);
-          if (conv) {
-            Object.assign(d, {
-              title: conv.title || d.title,
-              summary: conv.summary || d.summary,
-              description: conv.description || d.description,
-              tags: conv.tags?.length ? conv.tags : d.tags,
-              coverUrl: conv.coverUrl || d.coverUrl,
-              mainPrompt: conv.mainPrompt || d.mainPrompt,
-              postHistoryPrompt: conv.postHistoryPrompt || d.postHistoryPrompt,
-              startingSets: conv.startingSets?.length ? conv.startingSets : d.startingSets,
-              keywordBook: conv.keywordBook?.length ? conv.keywordBook : d.keywordBook,
-            });
-            loadedSections.push('캐릭터 카드');
-            continue;
-          }
-        }
-      }
+    const batchBtn = $('btnPickPromptBatch');
+    if (batchBtn) {
+      batchBtn.disabled = true;
+      batchBtn.textContent = `불러오는 중 (0/${files.length})…`;
+    }
+    showUploadProgress({
+      title: '작품 파일 일괄 불러오는 중…',
+      current: 0,
+      total: files.length,
+      detail: files[0]?.name || '',
+    });
+    await new Promise((r) => setTimeout(r, 0));
 
-      if (/\.(?:png|jpe?g|webp|gif|avif|mp4|webm)$/i.test(fn) || /^(?:image|video)\//i.test(file.type || '')) {
-        if (/썸네일|표지|cover|thumb/i.test(fn) || (files.length === 1 && !d.coverUrl)) {
-          const isAnim = await isAnimatedImageFile(file);
-          d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
-          loadedSections.push(isAnim ? '움직이는 표지' : '표지');
-        } else if (!/^video\//i.test(file.type || '') && !/\.(?:mp4|webm)$/i.test(fn)) {
-          d.mediaMap = d.mediaMap || {};
-          const dataUrl = await compressImageToDataUrl(file, 1280, 0.85);
-          const key = P.imageFilenameToMediaKey(fn) || fn.replace(/\.[^.]+$/, '').trim();
-          if (key) {
-            d.mediaMap[key] = dataUrl;
-            mediaAdded++;
-          }
-        }
-        continue;
-      }
+    try {
+      for (let fIdx = 0; fIdx < files.length; fIdx++) {
+        const file = files[fIdx];
+        const fn = file.name || '';
+        showUploadProgress({
+          title: '작품 파일 일괄 불러오는 중…',
+          current: fIdx,
+          total: files.length,
+          detail: fn,
+        });
+        if (batchBtn) batchBtn.textContent = `불러오는 중 (${fIdx + 1}/${files.length})…`;
+        if (fIdx % 3 === 0) await new Promise((r) => setTimeout(r, 0));
 
-      if (!/\.(?:txt|md|json)$/i.test(fn)) continue;
-      const text = await file.text().catch(() => '');
-      if (!text.trim()) continue;
-
-      if (/\.json$/i.test(fn)) {
-        try {
-          const j = JSON.parse(text);
-          const conv = P.convertCharacterCardToStory(j, d.coverUrl);
-          if (conv) {
-            if (!d.title && conv.title) d.title = conv.title;
-            if (conv.mainPrompt) d.mainPrompt = conv.mainPrompt;
-            if (conv.startingSets?.length) d.startingSets = conv.startingSets;
-            if (conv.keywordBook?.length) d.keywordBook = conv.keywordBook;
-            loadedSections.push('JSON 카드');
-            continue;
-          }
-        } catch (_) {}
-      }
-
-      const cls = P.classifyFilename(fn);
-      if (cls.kind === 'ignore') continue;
-      if (!d.title && cls.storyTitle) d.title = cls.storyTitle;
-
-      const applyKind = (kind, bodyText) => {
-        if (kind === 'main') {
-          d.mainPrompt = P.clean(bodyText);
-          loadedSections.push('스토리 설정');
-        } else if (kind === 'start') {
-          const res = P.parseStartDetailed(bodyText);
-          if (res.items?.length) {
-            d.startingSets = res.items;
-            state.builderStartIdx = 0;
-            loadedSections.push(`시작 설정 ${res.items.length}개`);
-          }
-        } else if (kind === 'keyword') {
-          const kws = P.parseNumbered(bodyText, true);
-          if (kws.length) {
-            d.keywordBook = kws;
-            loadedSections.push(`키워드북 ${kws.length}개`);
-          }
-        } else if (kind === 'shortcut') {
-          const scs = P.parseShortcuts(bodyText);
-          if (scs.length) {
-            d.shortcuts = scs;
-            loadedSections.push(`단축어 ${scs.length}개`);
-          }
-        } else if (kind === 'guide') {
-          pendingGuides = P.parseGuideDetailed(bodyText).items;
-        } else if (kind === 'recs') {
-          // 추천답변 파일은 사용하지 않으므로 무시
-        } else if (kind === 'comments') {
-          const lines = bodyText.replace(/\r\n?/g, '\n').split('\n');
-          const startIdx = lines.findIndex((l) => /INTRO\s*[-–—]\s*작품\s*소개/i.test(l));
-          const bodyLines = [];
-          for (let i = startIdx >= 0 ? startIdx + 1 : 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (/^—○———○/.test(line.trim())) break;
-            if (/^\(대댓\d+\)/.test(line.trim())) {
-              if (bodyLines.length > 3) break;
+        if (/\.png$/i.test(fn)) {
+          const cardJson = await P.extractPngCardJson(file).catch(() => null);
+          if (cardJson) {
+            const coverData = await compressImageToDataUrl(file, 960, 0.86);
+            const conv = P.convertCharacterCardToStory(cardJson, coverData);
+            if (conv) {
+              Object.assign(d, {
+                title: conv.title || d.title,
+                summary: conv.summary || d.summary,
+                description: conv.description || d.description,
+                tags: conv.tags?.length ? conv.tags : d.tags,
+                coverUrl: conv.coverUrl || d.coverUrl,
+                mainPrompt: conv.mainPrompt || d.mainPrompt,
+                postHistoryPrompt: conv.postHistoryPrompt || d.postHistoryPrompt,
+                startingSets: conv.startingSets?.length ? conv.startingSets : d.startingSets,
+                keywordBook: conv.keywordBook?.length ? conv.keywordBook : d.keywordBook,
+              });
+              loadedSections.push('캐릭터 카드');
               continue;
             }
-            bodyLines.push(line);
-          }
-          const cleaned = bodyLines.join('\n').replace(/^안녕하세요![^\n]*\n+/m, '').trim();
-          if (cleaned) {
-            d.description = cleaned.slice(0, 2600);
-            const firstPara = cleaned.split('\n').map((x) => x.trim()).find((x) => x && !x.startsWith('[') && !x.startsWith('#'));
-            if (firstPara && !d.summary) d.summary = firstPara.replace(/^·\s*/, '').slice(0, 125);
-            loadedSections.push('작품 소개');
           }
         }
-      };
 
-      if (cls.kind) {
-        applyKind(cls.kind, text);
-      } else {
-        const comb = P.splitCombined(text);
-        if (comb.marked) {
-          for (const [k, v] of Object.entries(comb.sections)) applyKind(k, v);
-        } else if (/프\s*롤\s*로\s*그|시\s*작\s*상\s*황/.test(text)) {
-          applyKind('start', text);
+        if (/\.(?:png|jpe?g|webp|gif|avif|mp4|webm)$/i.test(fn) || /^(?:image|video)\//i.test(file.type || '')) {
+          if (/썸네일|표지|cover|thumb/i.test(fn) || (files.length === 1 && !d.coverUrl)) {
+            const isAnim = await isAnimatedImageFile(file);
+            d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
+            loadedSections.push(isAnim ? '움직이는 표지' : '표지');
+          } else if (!/^video\//i.test(file.type || '') && !/\.(?:mp4|webm)$/i.test(fn)) {
+            d.mediaMap = d.mediaMap || {};
+            const dataUrl = await compressImageToDataUrl(file, 1280, 0.85);
+            const key = P.imageFilenameToMediaKey(fn) || fn.replace(/\.[^.]+$/, '').trim();
+            if (key) {
+              d.mediaMap[key] = dataUrl;
+              mediaAdded++;
+              updateBuilderCounters();
+            }
+          }
+          continue;
+        }
+
+        if (!/\.(?:txt|md|json)$/i.test(fn)) continue;
+        const text = await file.text().catch(() => '');
+        if (!text.trim()) continue;
+
+        if (/\.json$/i.test(fn)) {
+          try {
+            const j = JSON.parse(text);
+            const conv = P.convertCharacterCardToStory(j, d.coverUrl);
+            if (conv) {
+              if (!d.title && conv.title) d.title = conv.title;
+              if (conv.mainPrompt) d.mainPrompt = conv.mainPrompt;
+              if (conv.startingSets?.length) d.startingSets = conv.startingSets;
+              if (conv.keywordBook?.length) d.keywordBook = conv.keywordBook;
+              loadedSections.push('JSON 카드');
+              continue;
+            }
+          } catch (_) {}
+        }
+
+        const cls = P.classifyFilename(fn);
+        if (cls.kind === 'ignore') continue;
+        if (!d.title && cls.storyTitle) d.title = cls.storyTitle;
+
+        const applyKind = (kind, bodyText) => {
+          if (kind === 'main') {
+            d.mainPrompt = P.clean(bodyText);
+            loadedSections.push('스토리 설정');
+          } else if (kind === 'start') {
+            const res = P.parseStartDetailed(bodyText);
+            if (res.items?.length) {
+              d.startingSets = res.items;
+              state.builderStartIdx = 0;
+              loadedSections.push(`시작 설정 ${res.items.length}개`);
+            }
+          } else if (kind === 'keyword') {
+            const kws = P.parseNumbered(bodyText, true);
+            if (kws.length) {
+              d.keywordBook = kws;
+              loadedSections.push(`키워드북 ${kws.length}개`);
+            }
+          } else if (kind === 'shortcut') {
+            const scs = P.parseShortcuts(bodyText);
+            if (scs.length) {
+              d.shortcuts = scs;
+              loadedSections.push(`단축어 ${scs.length}개`);
+            }
+          } else if (kind === 'guide') {
+            pendingGuides = P.parseGuideDetailed(bodyText).items;
+          } else if (kind === 'recs') {
+            // 추천답변 파일은 사용하지 않으므로 무시
+          } else if (kind === 'comments') {
+            const lines = bodyText.replace(/\r\n?/g, '\n').split('\n');
+            const startIdx = lines.findIndex((l) => /INTRO\s*[-–—]\s*작품\s*소개/i.test(l));
+            const bodyLines = [];
+            for (let i = startIdx >= 0 ? startIdx + 1 : 0; i < lines.length; i++) {
+              const line = lines[i];
+              if (/^—○———○/.test(line.trim())) break;
+              if (/^\(대댓\d+\)/.test(line.trim())) {
+                if (bodyLines.length > 3) break;
+                continue;
+              }
+              bodyLines.push(line);
+            }
+            const cleaned = bodyLines.join('\n').replace(/^안녕하세요![^\n]*\n+/m, '').trim();
+            if (cleaned) {
+              d.description = cleaned.slice(0, 2600);
+              const firstPara = cleaned.split('\n').map((x) => x.trim()).find((x) => x && !x.startsWith('[') && !x.startsWith('#'));
+              if (firstPara && !d.summary) d.summary = firstPara.replace(/^·\s*/, '').slice(0, 125);
+              loadedSections.push('작품 소개');
+            }
+          }
+        };
+
+        if (cls.kind) {
+          applyKind(cls.kind, text);
         } else {
-          applyKind('main', text);
+          const comb = P.splitCombined(text);
+          if (comb.marked) {
+            for (const [k, v] of Object.entries(comb.sections)) applyKind(k, v);
+          } else if (/프\s*롤\s*로\s*그|시\s*작\s*상\s*황/.test(text)) {
+            applyKind('start', text);
+          } else {
+            applyKind('main', text);
+          }
         }
       }
-    }
 
-    if (pendingGuides?.length && d.startingSets?.length) {
-      const aligned = P.alignExtras(d.startingSets.map((s) => s.name), pendingGuides);
-      aligned.forEach((g, idx) => {
-        if (g?.body) d.startingSets[idx].playGuide = g.body;
-      });
-    }
-    if (mediaAdded > 0) loadedSections.push(`상황 이미지 ${mediaAdded}장`);
+      if (pendingGuides?.length && d.startingSets?.length) {
+        const aligned = P.alignExtras(d.startingSets.map((s) => s.name), pendingGuides);
+        aligned.forEach((g, idx) => {
+          if (g?.body) d.startingSets[idx].playGuide = g.body;
+        });
+      }
+      if (mediaAdded > 0) loadedSections.push(`상황 이미지 ${mediaAdded}장`);
 
-    renderBuilderView();
-    if (loadedSections.length) {
-      toast(`자동 반영 완료: ${Array.from(new Set(loadedSections)).join(' / ')}`);
-    } else {
-      toast('인식된 작품 파일이 없습니다. 파일 이름을 확인해 주세요.', 'warn');
+      renderBuilderView();
+      if (loadedSections.length) {
+        const sumTxt = Array.from(new Set(loadedSections)).join(' / ');
+        finishUploadProgress('작품 파일 불러오기 완료!', sumTxt);
+        toast(`자동 반영 완료: ${sumTxt}`);
+      } else {
+        failUploadProgress('인식된 작품 파일이 없습니다', '파일 확장자(.txt, .md, 이미지)와 파일 이름을 확인해 주세요.');
+        toast('인식된 작품 파일이 없습니다. 파일 이름을 확인해 주세요.', 'warn');
+      }
+    } catch (err) {
+      failUploadProgress('파일 일괄 불러오기 실패', err?.message || String(err));
+      toast('파일 불러오기 오류: ' + (err?.message || err), 'err');
+    } finally {
+      const btnAfter = $('btnPickPromptBatch');
+      if (btnAfter) {
+        btnAfter.disabled = false;
+        btnAfter.textContent = '파일 일괄 불러오기';
+      }
     }
   }
 
   async function importMediaImagesOnly(fileList) {
-    const files = Array.from(fileList || []);
-    if (!files.length) return;
+    const rawFiles = Array.from(fileList || []);
+    if (!rawFiles.length) return;
+    const validFiles = rawFiles.filter(
+      (f) => /\.(?:png|jpe?g|webp|gif|avif)$/i.test(f.name || '') || /^image\//i.test(f.type || '')
+    );
+    const skippedCount = rawFiles.length - validFiles.length;
+    if (!validFiles.length) {
+      failUploadProgress('선택한 파일에 이미지가 없습니다', '.png, .jpg, .webp, .gif, .avif 이미지를 선택해 주세요.');
+      toast('선택한 파일에서 이미지를 찾지 못했어요.', 'warn');
+      return;
+    }
+
     const d = state.builderDraft || (state.builderDraft = makeEmptyStoryDraft());
     d.mediaMap = d.mediaMap || {};
     d.mediaNotes = d.mediaNotes || {};
     let added = 0;
+    let newCount = 0;
+    let updatedCount = 0;
+    let failedCount = 0;
+    let processed = 0;
 
-    for (const file of files) {
-      if (!/\.(?:png|jpe?g|webp|gif|avif)$/i.test(file.name) && !/^image\//i.test(file.type || '')) continue;
-      const dataUrl = await compressImageToDataUrl(file, 1280, 0.85);
-      const key = P.imageFilenameToMediaKey(file.name) || file.name.replace(/\.[^.]+$/, '').trim();
-      if (key) {
-        d.mediaMap[key] = dataUrl;
-        added++;
+    const pickBtn = $('btnPickMediaImgs');
+    if (pickBtn) {
+      pickBtn.disabled = true;
+      pickBtn.textContent = `이미지 등록 중 (0/${validFiles.length.toLocaleString()})…`;
+    }
+    showUploadProgress({
+      title: '상황 이미지 등록 중…',
+      current: 0,
+      total: validFiles.length,
+      detail: validFiles[0]?.name || '',
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const CHUNK = 4;
+    for (let i = 0; i < validFiles.length; i += CHUNK) {
+      const slice = validFiles.slice(i, i + CHUNK);
+      const results = await Promise.all(
+        slice.map(async (file) => {
+          try {
+            const dataUrl = await compressImageToDataUrl(file, 1280, 0.85);
+            const key = P.imageFilenameToMediaKey(file.name) || file.name.replace(/\.[^.]+$/, '').trim();
+            return { ok: Boolean(key && dataUrl), key, dataUrl, name: file.name };
+          } catch (_) {
+            return { ok: false, key: '', dataUrl: '', name: file.name };
+          }
+        })
+      );
+      let lastName = '';
+      for (const r of results) {
+        processed++;
+        lastName = r.name || lastName;
+        if (r.ok) {
+          if (Object.prototype.hasOwnProperty.call(d.mediaMap, r.key)) updatedCount++;
+          else newCount++;
+          d.mediaMap[r.key] = r.dataUrl;
+          added++;
+        } else {
+          failedCount++;
+        }
       }
+      updateBuilderCounters();
+      showUploadProgress({
+        title: '상황 이미지 등록 중…',
+        current: processed,
+        total: validFiles.length,
+        detail: lastName,
+      });
+      if (pickBtn) {
+        pickBtn.textContent = `이미지 등록 중 (${processed.toLocaleString()}/${validFiles.length.toLocaleString()})…`;
+      }
+      await new Promise((r) => setTimeout(r, 0));
     }
 
     if (!added) {
-      toast('선택한 파일에서 이미지를 찾지 못했어요.', 'warn');
+      if (pickBtn) {
+        pickBtn.disabled = false;
+        pickBtn.textContent = '내 기기에서 이미지 찾아보기';
+      }
+      failUploadProgress('이미지 등록 실패', '파일을 읽을 수 없습니다.');
+      toast('선택한 이미지를 등록하지 못했어요.', 'err');
       return;
     }
+
+    state._lastMediaUploadReport = {
+      draftKey: d.id || '__new__',
+      added,
+      newCount,
+      updatedCount,
+      failedCount: failedCount + skippedCount,
+      totalNow: Object.keys(d.mediaMap || {}).length,
+      at: Date.now(),
+    };
     renderBuilderView();
-    toast(`상황 이미지 ${added.toLocaleString()}장을 올렸어요! (저장하기를 누르면 구글 드라이브에 함께 저장돼요)`);
+    const detailParts = [
+      `신규 ${newCount.toLocaleString()}장`,
+      updatedCount > 0 ? `교체 ${updatedCount.toLocaleString()}장` : '',
+      failedCount > 0 ? `실패 ${failedCount}장` : '',
+      S.isGDriveConfigured() ? '상단 [저장하기] 클릭 시 드라이브에 최종 업로드됩니다.' : '[저장하기]를 누르면 최종 저장됩니다.',
+    ].filter(Boolean);
+    finishUploadProgress(`상황 이미지 ${added.toLocaleString()}장 등록 완료!`, detailParts.join(' · '), 5500);
+    toast(`상황 이미지 ${added.toLocaleString()}장 등록 완료! (총 ${Object.keys(d.mediaMap).length.toLocaleString()}장)`);
   }
 
   function updateBuilderCounters() {
@@ -3084,7 +3351,18 @@
                     <div style="width:68px;height:102px;position:relative;overflow:hidden;border:2px solid var(--win-border);flex:none">
                       ${renderCoverMediaHtml(previewCoverUrl, d.title || '표지 미리보기')}
                     </div>
-                    <span class="sub small">현재 등록된 표지 미리보기 (움직이는 표지도 그대로 재생됩니다)</span>
+                    <div style="display:flex;flex-direction:column;gap:4px">
+                      <span class="media-status-badge ${
+                        /^https?:\/\//i.test(d.coverUrl || '') ? 'is-cloud' : 'is-draft'
+                      }" style="width:fit-content">${
+                        /^https?:\/\//i.test(d.coverUrl || '')
+                          ? '☁ 클라우드 업로드 완료 ✓'
+                          : S.isGDriveConfigured()
+                          ? '✓ 표지 등록됨 ([저장하기] 클릭 시 드라이브 저장)'
+                          : '✓ 표지 등록됨'
+                      }</span>
+                      <span class="sub small">현재 등록된 표지 미리보기 (움직이는 표지도 그대로 재생됩니다)</span>
+                    </div>
                   </div>`
                 : ''
             }
@@ -3357,6 +3635,18 @@
     if (tab === 'media') {
       d.mediaNotes = d.mediaNotes || {};
       const entries = Object.entries(d.mediaMap || {});
+      let cloudCnt = 0;
+      for (const [, u] of entries) {
+        if (/^https?:\/\//i.test(u || '') || (u && !/^data:/i.test(u))) cloudCnt++;
+      }
+      const draftCnt = entries.length - cloudCnt;
+      const gdriveOn = S.isGDriveConfigured();
+      const rep =
+        state._lastMediaUploadReport && state._lastMediaUploadReport.draftKey === (d.id || '__new__')
+          ? state._lastMediaUploadReport
+          : null;
+      const shownEntries = state.builderShowAllMedia ? entries : entries.slice(0, 120);
+
       pane.innerHTML = `
         <div class="drop-banner" id="mediaUploadDropZone" style="flex-direction:column;align-items:center;text-align:center;padding:24px 18px;gap:12px">
           <img src="${pxIcon('px_palette.png')}" alt="" width="40" height="40" class="px-img">
@@ -3373,39 +3663,91 @@
           </div>
         </div>
 
+        ${
+          rep
+            ? `<div class="media-upload-summary-banner">
+                <span>✓ 방금 상황 이미지 ${rep.added.toLocaleString()}장이 정상 등록되었습니다 (신규 ${rep.newCount.toLocaleString()}장${
+                rep.updatedCount > 0 ? ` · 교체 ${rep.updatedCount.toLocaleString()}장` : ''
+              }${rep.failedCount > 0 ? ` · 제외/실패 ${rep.failedCount}개` : ''})</span>
+                <span class="sub small">${
+                  gdriveOn && draftCnt > 0 ? '우측 상단 [저장하기]를 누르면 구글 드라이브에 업로드됩니다.' : '현재 총 ' + entries.length.toLocaleString() + '장 등록됨'
+                }</span>
+              </div>`
+            : ''
+        }
+
         <div class="sub-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
             <div>
-              <strong>올라온 상황 이미지 (${entries.length}장)</strong>
-              <div class="sub small">${
+              <strong>올라온 상황 이미지 (${entries.length.toLocaleString()}장)</strong>
+              ${
+                entries.length
+                  ? `<div class="media-status-badges">
+                      ${
+                        cloudCnt > 0
+                          ? `<span class="media-status-badge is-cloud">☁ 클라우드 업로드 완료 ${cloudCnt.toLocaleString()}장 ✓</span>`
+                          : ''
+                      }
+                      ${
+                        draftCnt > 0
+                          ? `<span class="media-status-badge is-draft">${
+                              gdriveOn
+                                ? `⏳ 드라이브 저장 대기 ${draftCnt.toLocaleString()}장 (상단 [저장하기] 클릭 시 업로드)`
+                                : `✓ 기기 등록 완료 ${draftCnt.toLocaleString()}장 ([저장하기] 클릭 시 저장)`
+                            }</span>`
+                          : ''
+                      }
+                    </div>`
+                  : ''
+              }
+              <div class="sub small" style="margin-top:4px">${
                 entries.length
                   ? '폰 사진첩(IMG_1234 등)에서 올렸다면 아래 이름 칸을 "인물_기쁨"처럼 고쳐 주면 AI가 더 정확히 불러와요!'
                   : '아직 등록된 상황 이미지가 없어요. 위 [내 기기에서 이미지 찾아보기] 버튼으로 올려 보세요!'
               }</div>
             </div>
-            <div style="display:flex;gap:6px">
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${
+                entries.length > 120
+                  ? `<button type="button" class="btn sm soft" id="btnToggleShowAllMedia">${
+                      state.builderShowAllMedia ? '120장만 접어 보기' : `전체 ${entries.length.toLocaleString()}장 모두 보기`
+                    }</button>`
+                  : ''
+              }
               ${entries.length ? `<button type="button" class="btn sm danger" id="btnClearMedia">전체 비우기</button>` : ''}
             </div>
           </div>
           ${
             entries.length
               ? `<div class="media-grid">
-                  ${entries
-                    .slice(0, 120)
-                    .map(
-                      ([k, url], mIdx) => `
+                  ${shownEntries
+                    .map(([k, url], mIdx) => {
+                      const isCloud = /^https?:\/\//i.test(url || '') || (url && !/^data:/i.test(url));
+                      return `
                     <div class="media-tile" style="padding:8px;gap:6px;display:flex;flex-direction:column">
-                      <img src="${esc(url)}" alt="${esc(k)}" loading="lazy">
+                      <div class="media-tile-head">
+                        <img src="${esc(url)}" alt="${esc(k)}" loading="lazy" data-media-tile-img="1">
+                        <span class="media-state-pill ${isCloud ? 'cloud' : 'draft'}">${
+                        isCloud ? '업로드됨 ✓' : gdriveOn ? '저장 대기' : '등록됨 ✓'
+                      }</span>
+                      </div>
                       <input class="inp" data-media-ren="${mIdx}" data-old-key="${esc(k)}" value="${esc(k.replace(/::/g, '_'))}" placeholder="이름 (예: 백야_기쁨)" style="padding:4px 7px;font-size:12px">
                       <input class="inp" data-media-note="${mIdx}" data-note-key="${esc(k)}" value="${esc(d.mediaNotes[k] || '')}" placeholder="언제 띄울지 설명 (선택)" style="padding:4px 7px;font-size:12px">
                       <button type="button" class="btn sm danger" data-del-media="${esc(k)}" style="width:100%">삭제</button>
-                    </div>`
-                    )
+                    </div>`;
+                    })
                     .join('')}
                 </div>`
               : ''
           }
-          ${entries.length > 120 ? `<div class="sub small">외 ${entries.length - 120}장 더 등록되어 있어요.</div>` : ''}
+          ${
+            !state.builderShowAllMedia && entries.length > 120
+              ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px">
+                  <span class="sub small">화면 속도를 위해 먼저 120장만 표시 중입니다 (외 ${(entries.length - 120).toLocaleString()}장 더 정상 등록됨).</span>
+                  <button type="button" class="btn sm soft" id="btnShowAllMediaBottom">나머지 ${(entries.length - 120).toLocaleString()}장 모두 펼치기</button>
+                </div>`
+              : ''
+          }
 
           <details style="margin-top:4px">
             <summary class="small sub" style="cursor:pointer;font-weight:650">이 작품의 실시간 삽화(NovelAI) 기본 외형 태그 (선택)</summary>
@@ -3473,7 +3815,27 @@
         if (!confirm('등록된 상황 이미지를 모두 비울까요?')) return;
         d.mediaMap = {};
         d.mediaNotes = {};
+        state._lastMediaUploadReport = null;
         renderBuilderView();
+      });
+      const toggleAllMedia = () => {
+        state.builderShowAllMedia = !state.builderShowAllMedia;
+        renderBuilderView();
+      };
+      $('btnToggleShowAllMedia')?.addEventListener('click', toggleAllMedia);
+      $('btnShowAllMediaBottom')?.addEventListener('click', toggleAllMedia);
+      pane.querySelectorAll('img[data-media-tile-img]').forEach((imgEl) => {
+        imgEl.addEventListener(
+          'error',
+          () => {
+            const pill = imgEl.parentElement?.querySelector('.media-state-pill');
+            if (pill) {
+              pill.className = 'media-state-pill broken';
+              pill.textContent = '로드 실패';
+            }
+          },
+          { once: true }
+        );
       });
       pane.querySelectorAll('[data-del-media]').forEach((b) => {
         b.onclick = () => {
@@ -3783,15 +4145,119 @@
     streamEl.classList.toggle('hide-sit-images', state.prefs.showSituationImages === false);
     const findQ = (state.roomMsgSearch || '').trim().toLowerCase();
     const useDlgHl = Boolean(state.prefs.dialogueHighlight);
-    let hitCnt = 0;
+    const allTurns = room.turns || [];
+    const totalTurns = allTurns.length;
+    const INIT_WIN = 36;
+    const MAX_DOM_WIN = 160;
 
-    streamEl.innerHTML = (room.turns || [])
-      .map((turn, tIdx) => {
+    if (state._windowedRoomId !== room.id) {
+      state._windowedRoomId = room.id;
+      state.roomWinEnd = null;
+      state.roomWinStart = Math.max(0, totalTurns - INIT_WIN);
+      state.searchResultLimit = 60;
+    }
+    if (scrollToBottom) {
+      state.roomWinEnd = null;
+      if (totalTurns - (state.roomWinStart || 0) > MAX_DOM_WIN || state.roomWinStart >= totalTurns) {
+        state.roomWinStart = Math.max(0, totalTurns - INIT_WIN);
+      }
+    }
+
+    let winEnd = state.roomWinEnd === null ? totalTurns : Math.min(totalTurns, Math.max(1, Number(state.roomWinEnd) || totalTurns));
+    if (winEnd >= totalTurns) {
+      winEnd = totalTurns;
+      state.roomWinEnd = null;
+    }
+    let winStart =
+      totalTurns === 0
+        ? 0
+        : Math.max(
+            0,
+            Math.min(winEnd - 1, Number.isInteger(state.roomWinStart) ? state.roomWinStart : Math.max(0, totalTurns - INIT_WIN))
+          );
+    if (totalTurns > 0 && state.roomWinEnd === null && winEnd - winStart < Math.min(INIT_WIN, totalTurns)) {
+      winStart = Math.max(0, winEnd - INIT_WIN);
+    }
+    if (state.editingMsg?.roomId === room.id && Number.isInteger(state.editingMsg.turnIdx)) {
+      const eti = state.editingMsg.turnIdx;
+      if (eti < winStart) winStart = Math.max(0, eti - 4);
+      if (eti >= winEnd) winEnd = Math.min(totalTurns, eti + 6);
+    }
+    if (state.liveGenStatus?.roomId === room.id && Number.isInteger(state.liveGenStatus.turnIdx)) {
+      const lti = state.liveGenStatus.turnIdx;
+      if (lti < winStart) winStart = Math.max(0, lti - 4);
+      if (lti >= winEnd) {
+        winEnd = totalTurns;
+        state.roomWinEnd = null;
+      }
+    }
+    state.roomWinStart = winStart;
+
+    let hitCnt = 0;
+    let renderIndices = [];
+    let topWindowBarHtml = '';
+    let bottomWindowBarHtml = '';
+
+    if (findQ) {
+      const matchedTurns = [];
+      for (let ti = 0; ti < totalTurns; ti++) {
+        const trn = allTurns[ti];
+        const uHit = Boolean(trn?.user?.content && trn.user.content.toLowerCase().includes(findQ));
+        const reps = trn?.replies || [];
+        const rIdx = reps.length ? Math.min(reps.length - 1, Math.max(0, Number(trn.activeIdx) || 0)) : 0;
+        const aHit = Boolean(reps[rIdx]?.content && reps[rIdx].content.toLowerCase().includes(findQ));
+        if (uHit) hitCnt++;
+        if (aHit) hitCnt++;
+        if (uHit || aHit) matchedTurns.push(ti);
+      }
+      const lim = Math.max(20, Number(state.searchResultLimit) || 60);
+      renderIndices = matchedTurns.slice(-lim);
+      if (matchedTurns.length > renderIndices.length) {
+        topWindowBarHtml = `
+          <div class="chat-hist-window-bar" id="chatSearchMoreBar">
+            <span>검색 일치 총 <strong>${hitCnt.toLocaleString()}건</strong> (${matchedTurns.length.toLocaleString()}개 턴 중 최신 ${renderIndices.length}개 표시 중)</span>
+            <div class="chat-hist-window-actions">
+              <button type="button" class="btn sm soft" data-search-more="80">이전 검색 결과 더 보기</button>
+            </div>
+          </div>`;
+      } else if (matchedTurns.length === 0) {
+        topWindowBarHtml = `<div class="chat-hist-window-bar"><span>「${esc(state.roomMsgSearch.trim())}」 검색 결과가 없습니다 (전체 ${totalTurns.toLocaleString()}턴 검색 완료).</span></div>`;
+      }
+    } else {
+      for (let ti = winStart; ti < winEnd; ti++) renderIndices.push(ti);
+      if (winStart > 0) {
+        topWindowBarHtml = `
+          <div class="chat-hist-window-bar" id="chatHistoryLoadBar">
+            <span>이전 대화 <strong>${winStart.toLocaleString()}개 턴</strong> 접힘 · 현재 ${(winStart + 1).toLocaleString()}~${winEnd.toLocaleString()}턴 표시 중 (전체 ${totalTurns.toLocaleString()}턴)</span>
+            <div class="chat-hist-window-actions">
+              <button type="button" class="btn sm soft" data-hist-prev="60">↑ 이전 60턴 더 보기</button>
+              <button type="button" class="btn sm" data-hist-first="1">프롤로그 · 1턴</button>
+              <button type="button" class="btn sm" data-hist-jump="1">턴 번호 이동…</button>
+            </div>
+          </div>`;
+      }
+      if (winEnd < totalTurns) {
+        bottomWindowBarHtml = `
+          <div class="chat-hist-window-bar is-bottom" id="chatHistoryNextBar">
+            <span>이후 대화 <strong>${(totalTurns - winEnd).toLocaleString()}개 턴</strong> 더 있음 (현재 ${(winStart + 1).toLocaleString()}~${winEnd.toLocaleString()}턴)</span>
+            <div class="chat-hist-window-actions">
+              <button type="button" class="btn sm soft" data-hist-next="60">↓ 다음 60턴 더 보기</button>
+              <button type="button" class="btn sm primary" data-hist-latest="1">⚡ 최신 대화(${totalTurns.toLocaleString()}턴)로 이동</button>
+            </div>
+          </div>`;
+      }
+    }
+
+    const cvCutoffIdx = renderIndices.length > 8 ? renderIndices[renderIndices.length - 6] : -1;
+    const rowsHtml = renderIndices
+      .map((tIdx) => {
+        const turn = allTurns[tIdx];
+        if (!turn) return '';
         const parts = [];
-        const isLastTurn = tIdx === (room.turns || []).length - 1;
+        const isLastTurn = tIdx === totalTurns - 1;
+        const cvCls = !findQ && tIdx < cvCutoffIdx ? 'is-cv-auto' : '';
         if (turn.user && turn.user.content) {
-          const uHit = findQ && turn.user.content.toLowerCase().includes(findQ);
-          if (uHit) hitCnt++;
+          const uHit = Boolean(findQ && turn.user.content.toLowerCase().includes(findQ));
           const isEditingUser = state.editingMsg?.roomId === room.id && state.editingMsg?.turnIdx === tIdx && state.editingMsg?.role === 'user';
           if (isEditingUser) {
             parts.push(`
@@ -3814,7 +4280,7 @@
               story,
             });
             parts.push(`
-              <div class="msg-row user ${uHit ? 'search-hit' : ''}" data-turn-idx="${tIdx}">
+              <div class="msg-row user ${cvCls} ${uHit ? 'search-hit' : ''}" data-turn-idx="${tIdx}">
                 <div class="user-msg-line">
                   <div class="user-bubble">${uRes.html}</div>
                   ${
@@ -3825,6 +4291,7 @@
                 </div>
                 <div class="msg-footer">
                   <div class="msg-actions">
+                    ${findQ ? `<button type="button" class="act-btn" data-jump-turn-ctx="${tIdx}"><span>#${tIdx}턴 문맥 열기</span></button>` : ''}
                     <button type="button" class="act-btn ico-only" data-edit-user="${tIdx}" title="메시지 수정" aria-label="메시지 수정">${UI_ICONS.edit}</button>
                     <button type="button" class="act-btn ico-only" data-copy-user="${tIdx}" title="메시지 복사" aria-label="메시지 복사">${UI_ICONS.copy}</button>
                     <button type="button" class="act-btn ico-only" data-user-more="${tIdx}" title="더보기" aria-label="더보기">${UI_ICONS.more}</button>
@@ -3838,8 +4305,7 @@
         if (replies.length) {
           const rIdx = Math.min(replies.length - 1, Math.max(0, Number(turn.activeIdx) || 0));
           const rep = replies[rIdx];
-          const aHit = findQ && (rep.content || '').toLowerCase().includes(findQ);
-          if (aHit) hitCnt++;
+          const aHit = Boolean(findQ && (rep.content || '').toLowerCase().includes(findQ));
           const isEditingAi = state.editingMsg?.roomId === room.id && state.editingMsg?.turnIdx === tIdx && state.editingMsg?.role === 'assistant';
           const aRes = R.renderMarkdown(rep.content || '', {
             mode: state.prefs.renderMode,
@@ -3880,6 +4346,9 @@
             : '이번 턴 사용량 및 금액 확인';
 
           const leftActionsHtml = `${
+            findQ ? `<button type="button" class="act-btn" data-jump-turn-ctx="${tIdx}"><span>#${tIdx}턴 문맥 열기</span></button>` : ''
+          }
+          ${
             !inCrack && !turn.prologue
               ? `<button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
                   costBadgeText
@@ -3905,7 +4374,7 @@
           }`;
 
           parts.push(`
-            <div class="msg-row assistant ${aHit ? 'search-hit' : ''}" id="aiTurnCard_${tIdx}" data-turn-idx="${tIdx}" data-message-key="dc_${esc(
+            <div class="msg-row assistant ${cvCls} ${aHit ? 'search-hit' : ''}" id="aiTurnCard_${tIdx}" data-turn-idx="${tIdx}" data-message-key="dc_${esc(
             turn.id || `t${tIdx}`
           )}_${esc(rep.id || `r${rIdx}`)}">
               <div class="ai-card" id="aiCardBody_${tIdx}">
@@ -3939,6 +4408,8 @@
         return parts.join('\n');
       })
       .join('\n');
+
+    streamEl.innerHTML = [topWindowBarHtml, rowsHtml, bottomWindowBarHtml].filter(Boolean).join('\n');
 
     const searchCntLbl = $('lblRoomSearchCnt');
     if (searchCntLbl) searchCntLbl.textContent = findQ ? `${hitCnt}건` : '';
@@ -4036,7 +4507,7 @@
       userText = targetTurn.user?.content || '';
       isContinue = !userText;
     } else {
-      payloadRoomSnap = JSON.parse(JSON.stringify(room));
+      payloadRoomSnap = { ...room, turns: (room.turns || []).slice() };
       const newTurn = {
         id: S.uid('turn'),
         prologue: false,
@@ -4046,6 +4517,10 @@
       };
       room.turns.push(newTurn);
       targetTurnIndex = room.turns.length - 1;
+      state.roomWinEnd = null;
+      if (targetTurnIndex - (state.roomWinStart || 0) > 160) {
+        state.roomWinStart = Math.max(0, room.turns.length - 36);
+      }
     }
 
     const repObj = {
@@ -4166,8 +4641,9 @@
           roomTitle: room.title || '',
         }).catch(() => {});
       }
-      await S.saveRoom(room);
-      state.rooms = await S.listRoomsForCurrentUser();
+      const savedAfterTurn = await S.saveRoom(room);
+      upsertRoomInState(savedAfterTurn);
+      renderSidebarAndCounts();
       state.liveGenStatus = null;
       renderActiveChatRoom();
 
@@ -4413,8 +4889,14 @@
           e.target.value = '';
           if (!f) return;
           syncDraft();
-          ep.avatarUrl = await compressImageToDataUrl(f, 360, 0.88);
-          paintPersonaModal();
+          showUploadProgress({ title: '프로필 이미지 적용 중…', current: 0, total: 1, detail: f.name });
+          try {
+            ep.avatarUrl = await compressImageToDataUrl(f, 360, 0.88);
+            paintPersonaModal();
+            finishUploadProgress('프로필 이미지 적용 완료!', f.name, 3200);
+          } catch (err) {
+            failUploadProgress('프로필 이미지 적용 실패', err?.message || String(err));
+          }
         };
         const backToList = () => {
           if (directEditOnly) {
@@ -4661,16 +5143,18 @@
     paintPersonaModal();
   }
 
-  // 실제 크랙 511px 유저노트 모달 (0/500 카운터 + 유저노트 확장 토글 + 등록)
+  // 실제 크랙 511px 유저노트 모달 (유저노트 확장 및 대화 반영 모두 기본 ON)
   function openCrackUserNoteModal(room, story) {
     ensureRoomMemoryAndFlags(room);
-    let expanded = Boolean(state.prefs.userNoteExpanded || (room.userNote || '').length > 500);
+    let expanded = state.prefs.userNoteExpanded !== false || (room.userNote || '').length > 500;
     let noteVal = room.userNote || '';
+    const hadNoteInitially = Boolean(noteVal.trim());
     let useNote = room.rpFlags.useUserNote !== false;
+    let explicitlyToggledActiveInSession = false;
     let saveAsStoryDef = false;
 
     const paintNoteModal = () => {
-      const limit = expanded ? 12000 : 500;
+      const limit = expanded ? 50000 : 500;
       openModal(`
         <div class="modal-sheet" style="max-width:511px">
           <div class="modal-header">
@@ -4685,7 +5169,7 @@
                 expanded ? noteVal : noteVal.slice(0, 500)
               )}</textarea>
               <div style="display:flex;justify-content:space-between;align-items:center">
-                <span class="sub small">${useNote ? '매 턴 상단 고정 노트로 전달 중' : '현재 전달 꺼짐'}</span>
+                <span class="sub small" id="lblCrNoteActiveState">${useNote ? '매 턴 상단 고정 노트로 전달 중' : '현재 전달 꺼짐'}</span>
                 <span class="char-counter" id="lblCrUserNoteCnt">${
                   expanded ? `${noteVal.length.toLocaleString()}자 (확장)` : `${Math.min(500, noteVal.length)}/500`
                 }</span>
@@ -4695,7 +5179,7 @@
             <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:var(--panel-2);cursor:pointer">
               <div>
                 <div style="font-weight:600;font-size:13px">유저노트 확장</div>
-                <div class="sub small">500자 제한을 풀고 긴 세계관·규칙 노트를 자유롭게 입력합니다.</div>
+                <div class="sub small">500자 제한 없이 긴 세계관·규칙 노트를 자유롭게 입력합니다 (기본 켜짐).</div>
               </div>
               <input type="checkbox" class="switch" id="chkCrNoteExpand" ${expanded ? 'checked' : ''}>
             </label>
@@ -4732,6 +5216,11 @@
         $('lblCrUserNoteCnt').textContent = expanded
           ? `${noteVal.length.toLocaleString()}자 (확장)`
           : `${Math.min(limit, noteVal.length)}/500`;
+        if (!hadNoteInitially && noteVal.trim() && !explicitlyToggledActiveInSession && !useNote) {
+          useNote = true;
+          if ($('chkCrNoteActive')) $('chkCrNoteActive').checked = true;
+          if ($('lblCrNoteActiveState')) $('lblCrNoteActiveState').textContent = '매 턴 상단 고정 노트로 전달 중';
+        }
       };
       $('chkCrNoteExpand').onchange = (e) => {
         noteVal = $('inpCrUserNote').value;
@@ -4742,11 +5231,16 @@
       };
       $('chkCrNoteActive').onchange = (e) => {
         useNote = e.target.checked;
+        explicitlyToggledActiveInSession = true;
+        if ($('lblCrNoteActiveState')) {
+          $('lblCrNoteActiveState').textContent = useNote ? '매 턴 상단 고정 노트로 전달 중' : '현재 전달 꺼짐';
+        }
       };
       $('btnCrSaveUserNote').onclick = async () => {
         state.prefs.userNoteExpanded = expanded;
         room.userNote = $('inpCrUserNote').value;
         room.rpFlags.useUserNote = $('chkCrNoteActive').checked;
+        room._userNoteExplicitlyMuted = !room.rpFlags.useUserNote;
         if ($('inpCrSceneMemo')) room.roomMemo = $('inpCrSceneMemo').value;
         if ($('inpCrBottomForce')) room.bottomForce = $('inpCrBottomForce').value;
         if (story?.id && $('chkCrSaveStoryDefNote')?.checked) {
@@ -6339,6 +6833,9 @@
         chk.onchange = async () => {
           room.rpFlags = room.rpFlags || {};
           room.rpFlags[chk.dataset.qFlag] = Boolean(chk.checked);
+          if (chk.dataset.qFlag === 'useUserNote') {
+            room._userNoteExplicitlyMuted = !chk.checked;
+          }
           await S.saveRoom(room);
           renderActiveChatRoom();
           renderQuickPop();
@@ -9109,7 +9606,10 @@
           if ($('rphSwRecentBridge')) room.rpFlags.useRecentBridge = $('rphSwRecentBridge').checked;
           if ($('rphSwRel')) room.rpFlags.useRelations = $('rphSwRel').checked;
           if ($('rphSwLore')) room.rpFlags.useLorebook = $('rphSwLore').checked;
-          if ($('rphSwNote')) room.rpFlags.useUserNote = $('rphSwNote').checked;
+          if ($('rphSwNote')) {
+            room.rpFlags.useUserNote = $('rphSwNote').checked;
+            room._userNoteExplicitlyMuted = !$('rphSwNote').checked;
+          }
           if ($('rphSwRoomAuto')) {
             const on = $('rphSwRoomAuto').checked;
             room.rpAutoPaused = !on;
@@ -12369,11 +12869,29 @@
         $('inpRestoreBackup')?.addEventListener('change', async (e) => {
           const f = e.target.files?.[0];
           if (!f) return;
+          showUploadProgress({ title: '전체 서재 백업 복원 중…', current: 0, total: 0, detail: f.name });
           try {
             const j = JSON.parse(await f.text());
-            for (const st of j.stories || []) await S.saveStory(st);
-            for (const rm of j.rooms || []) await S.saveRoom(rm);
-            for (const ps of j.personas || []) await S.savePersona(ps);
+            const stList = j.stories || [];
+            const rmList = j.rooms || [];
+            const psList = j.personas || [];
+            const totalItems = stList.length + rmList.length + psList.length;
+            let doneItems = 0;
+            for (const st of stList) {
+              await S.saveStory(st);
+              doneItems++;
+              showUploadProgress({ title: '전체 서재 백업 복원 중…', current: doneItems, total: totalItems, detail: st.title || '스토리' });
+            }
+            for (const rm of rmList) {
+              await S.saveRoom(rm);
+              doneItems++;
+              showUploadProgress({ title: '전체 서재 백업 복원 중…', current: doneItems, total: totalItems, detail: rm.title || '대화방' });
+            }
+            for (const ps of psList) {
+              await S.savePersona(ps);
+              doneItems++;
+              showUploadProgress({ title: '전체 서재 백업 복원 중…', current: doneItems, total: totalItems, detail: ps.name || '프로필' });
+            }
             if (j.usageLedger && typeof j.usageLedger === 'object') {
               await S.setKv(`usageLedger:${S.currentUserId()}`, j.usageLedger);
             }
@@ -12384,8 +12902,10 @@
             await reloadAllData();
             switchNav(state.nav);
             renderSettings();
+            finishUploadProgress('서재 백업 복원 완료!', `스토리 ${stList.length}개 · 대화방 ${rmList.length}개 · 프로필 ${psList.length}개`);
             toast('백업 복원이 완료되었어요!');
           } catch (err) {
+            failUploadProgress('백업 파일 복원 실패', err?.message || String(err));
             toast('백업 파일을 읽지 못했어요: ' + err.message, 'err');
           }
         });
@@ -13082,8 +13602,15 @@
 
       const handlePicked = async (fileList) => {
         if (!fileList?.length) return;
+        const names = Array.from(fileList).map((f) => f.name).join(', ');
+        const pickBtn = $('btnPickLogFiles');
+        if (pickBtn) {
+          pickBtn.disabled = true;
+          pickBtn.textContent = '파일 분석 중…';
+        }
+        showUploadProgress({ title: '대화 로그 / RP 도우미 백업 분석 중…', current: 0, total: 0, detail: names });
+        await new Promise((r) => setTimeout(r, 0));
         try {
-          toast('파일을 분석하고 있습니다…');
           const bundle = window.DearestLogImporter.parseMigrationBundle
             ? await window.DearestLogImporter.parseMigrationBundle(fileList)
             : { rooms: await window.DearestLogImporter.parseLogFiles(fileList), unmatchedRphRooms: [] };
@@ -13093,6 +13620,7 @@
             if (bundle.extraLoreCards?.length) {
               await applyParsedRpHelperRoom(null, null, bundle.extraLoreCards);
               closeModal();
+              finishUploadProgress('공통 자료집 가져오기 완료!', `카드 ${bundle.extraLoreCards.length}장`);
               toast(`공통 자료집에 카드 ${bundle.extraLoreCards.length}장을 가져왔습니다.`);
               return;
             }
@@ -13102,13 +13630,18 @@
           storyAssign = candidates.map((c) => findMatchingStoryId(c.title));
           targetRoomAssign = candidates.map((c) => findMatchingExistingRoom(c)?.id || '__new__');
           renderImportSheet();
-          toast(
-            candidates.length
-              ? `대화방 ${candidates.length}개를 불러왔습니다.`
-              : `RP 도우미 백업 ${unmatchedRphRooms.length}개를 불러왔습니다.`
-          );
+          const doneSummary = candidates.length
+            ? `대화방 ${candidates.length}개 분석 완료`
+            : `RP 도우미 백업 ${unmatchedRphRooms.length}개 분석 완료`;
+          finishUploadProgress(doneSummary, '하단 [대화 이어하기] 버튼을 눌러 적용하세요.', 4200);
+          toast(doneSummary);
         } catch (err) {
+          failUploadProgress('파일 분석 실패', err.message || String(err));
           toast('파일 읽기 실패: ' + (err.message || err), 'err', 4200);
+          if (pickBtn) {
+            pickBtn.disabled = false;
+            pickBtn.textContent = '파일 선택하기';
+          }
         }
       };
 
@@ -13217,9 +13750,28 @@
           toast('가져올 대화를 하나 이상 선택해 주세요.', 'warn');
           return;
         }
+        const confirmBtn = $('btnConfirmLogImport');
+        if (confirmBtn) {
+          confirmBtn.disabled = true;
+          confirmBtn.textContent = '대화방 저장 중…';
+        }
+        showUploadProgress({
+          title: '대화방 저장 및 열기 준비 중…',
+          current: 0,
+          total: indices.length,
+          detail: candidates[indices[0]]?.title || '',
+        });
+        await new Promise((r) => setTimeout(r, 0));
         let lastCreatedId = '';
+        let doneImportCnt = 0;
         for (const i of indices) {
           const c = candidates[i];
+          showUploadProgress({
+            title: '대화방 저장 및 열기 준비 중…',
+            current: doneImportCnt,
+            total: indices.length,
+            detail: `${c.title || '대화방'} (${(c.turns || []).length.toLocaleString()}턴)`,
+          });
           const linkedStoryId = storyAssign[i] || '';
           const linkedStory = state.stories.find((s) => s.id === linkedStoryId);
           const targetId = targetRoomAssign[i] || '__new__';
@@ -13307,10 +13859,16 @@
             const saved = await S.saveRoom(newRoomPayload);
             lastCreatedId = saved.id;
           }
+          doneImportCnt++;
         }
 
         state.rooms = await S.listRoomsForCurrentUser();
         closeModal();
+        finishUploadProgress(
+          `대화방 ${indices.length}개 가져오기 완료!`,
+          indices.length === 1 ? '최신 대화 지점으로 바로 열었습니다.' : `총 ${indices.length}개의 대화방이 서재에 반영되었습니다.`,
+          3800
+        );
         if (indices.length === 1 && lastCreatedId) {
           state.activeRoomId = lastCreatedId;
           switchNav('chatroom');
@@ -13996,9 +14554,15 @@
         return;
       }
       const saveBtn = $('btnBuilderSave');
-      if (saveBtn) saveBtn.disabled = true;
+      const origSaveBtnTxt = saveBtn ? saveBtn.textContent : '저장하기';
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '저장 준비 중…';
+      }
       try {
         if (!d.id) d.id = S.uid('story');
+        let driveUploadTotal = 0;
+        let driveUploadedOk = 0;
         // 구글 드라이브 연결 상태면 표지·상황 이미지(data:image|video/...)를 별도 드라이브 파일로 업로드해 JSON 비대화를 방지하고 움짤 원본 바이트를 보존!
         if (S.isGDriveConfigured()) {
           const extFromMime = (m) => {
@@ -14034,24 +14598,76 @@
             }
           }
           if (pendingUploads.length) {
-            toast(`구글 드라이브에 미디어 ${pendingUploads.length}개 저장 중…`, 'ok', 6000);
-            const uploaded = await S.uploadStoryMediaBatchToGDrive(d.id, pendingUploads);
+            driveUploadTotal = pendingUploads.length;
+            showUploadProgress({
+              title: '구글 드라이브에 이미지 업로드 중…',
+              current: 0,
+              total: pendingUploads.length,
+              detail: pendingUploads[0]?.fileName || '',
+            });
+            if (saveBtn) saveBtn.textContent = `드라이브 업로드 (0/${pendingUploads.length.toLocaleString()})…`;
+            const uploaded = await S.uploadStoryMediaBatchToGDrive(d.id, pendingUploads, {
+              onProgress: ({ done, total, lastFileName }) => {
+                showUploadProgress({
+                  title: '구글 드라이브에 이미지 업로드 중…',
+                  current: done,
+                  total,
+                  detail: lastFileName || '',
+                });
+                if (saveBtn) {
+                  saveBtn.textContent = `드라이브 업로드 (${done.toLocaleString()}/${total.toLocaleString()})…`;
+                }
+              },
+            });
             for (const item of uploaded) {
               const finalUrl = toDirectDriveMediaUrl(item, animatedKeys.has(item.key));
-              if (item.key === '__cover__' && finalUrl) d.coverUrl = finalUrl;
-              else if (item.key && finalUrl) d.mediaMap[item.key] = finalUrl;
+              if (item.key === '__cover__' && finalUrl) {
+                d.coverUrl = finalUrl;
+                driveUploadedOk++;
+              } else if (item.key && finalUrl) {
+                d.mediaMap[item.key] = finalUrl;
+                driveUploadedOk++;
+              }
             }
           }
+        }
+        if (saveBtn) saveBtn.textContent = '스토리 저장 중…';
+        if (driveUploadTotal > 0) {
+          showUploadProgress({
+            title: '스토리 데이터 저장 마무리 중…',
+            current: driveUploadTotal,
+            total: driveUploadTotal,
+            detail: d.title || '',
+          });
         }
         await S.saveStory(d);
         state.stories = await S.listStoriesForCurrentUser();
         state._initialBuilderSnap = JSON.stringify(d);
+        state._lastMediaUploadReport = null;
         navigateBackFromBuilder(d.id);
+        if (driveUploadTotal > 0) {
+          const missed = driveUploadTotal - driveUploadedOk;
+          if (missed > 0) {
+            failUploadProgress(
+              `스토리 저장 완료 (${driveUploadedOk}/${driveUploadTotal}개 클라우드 업로드)`,
+              `${missed}개 이미지는 로컬 데이터로 보존되었으며 다시 저장하면 재시도됩니다.`
+            );
+          } else {
+            finishUploadProgress(
+              `스토리 「${d.title}」 저장 완료!`,
+              `이미지 ${driveUploadedOk.toLocaleString()}개 구글 드라이브 업로드 완료 ✓`
+            );
+          }
+        }
         toast(`스토리 「${d.title}」을(를) 저장했어요!`);
       } catch (err) {
+        failUploadProgress('스토리 저장 실패', err.message || String(err));
         toast('저장 실패: ' + (err.message || err), 'err', 4200);
       } finally {
-        if (saveBtn) saveBtn.disabled = false;
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = origSaveBtnTxt;
+        }
       }
     };
 
@@ -14122,12 +14738,81 @@
 
     const scArea = $('chatScrollArea');
     const scFab = $('btnScrollBottom');
+    const preserveAnchorAndRender = (anchorEl, mutateWindowFn) => {
+      if (!scArea) {
+        mutateWindowFn();
+        renderActiveChatRoom();
+        return;
+      }
+      const stream = $('chatMessages');
+      const targetRow = anchorEl || stream?.querySelector('.msg-row[data-turn-idx]');
+      const anchorTurnIdx = targetRow ? targetRow.getAttribute('data-turn-idx') : null;
+      const prevRelTop = targetRow ? targetRow.getBoundingClientRect().top - scArea.getBoundingClientRect().top : 0;
+      state._histScrollLock = true;
+      mutateWindowFn();
+      renderActiveChatRoom();
+      const afterRow =
+        anchorTurnIdx !== null ? stream?.querySelector(`.msg-row[data-turn-idx="${anchorTurnIdx}"]`) : null;
+      if (afterRow) {
+        const nextRelTop = afterRow.getBoundingClientRect().top - scArea.getBoundingClientRect().top;
+        scArea.scrollTop += nextRelTop - prevRelTop;
+      }
+      requestAnimationFrame(() => {
+        state._histScrollLock = false;
+      });
+    };
+
     scArea?.addEventListener('scroll', () => {
-      if (!scFab) return;
       const dist = scArea.scrollHeight - scArea.scrollTop - scArea.clientHeight;
-      scFab.hidden = dist < 240;
+      if (scFab) scFab.hidden = dist < 240 && state.roomWinEnd === null;
+      if (
+        state._histScrollLock ||
+        state.nav !== 'chatroom' ||
+        state.roomMsgSearch?.trim() ||
+        state.editingMsg ||
+        state.busyAbort
+      ) {
+        return;
+      }
+      const ctxNow = getCurrentChatContext();
+      const totalTurns = (ctxNow?.room?.turns || []).length;
+      if (totalTurns <= 36) return;
+
+      // 상단 근처 스크롤 시 이전 대화 40턴 자동 로드 (시선 위치 0px 오차 유지)
+      if (scArea.scrollTop < 150 && state.roomWinStart > 0) {
+        const firstRow = $('chatMessages')?.querySelector('.msg-row[data-turn-idx]');
+        preserveAnchorAndRender(firstRow, () => {
+          const curEnd = state.roomWinEnd === null ? totalTurns : state.roomWinEnd;
+          const nextStart = Math.max(0, state.roomWinStart - 40);
+          state.roomWinStart = nextStart;
+          if (curEnd - nextStart > 160) {
+            state.roomWinEnd = nextStart + 160;
+          }
+        });
+        return;
+      }
+      // 과거 구간 열람 중 하단 근처 스크롤 시 다음 대화 40턴 자동 로드
+      if (dist < 150 && state.roomWinEnd !== null && state.roomWinEnd < totalTurns) {
+        const rows = $('chatMessages')?.querySelectorAll('.msg-row[data-turn-idx]');
+        const lastRow = rows?.length ? rows[rows.length - 1] : null;
+        preserveAnchorAndRender(lastRow, () => {
+          const nextEnd = Math.min(totalTurns, state.roomWinEnd + 40);
+          state.roomWinEnd = nextEnd >= totalTurns ? null : nextEnd;
+          if (nextEnd - state.roomWinStart > 160) {
+            state.roomWinStart = Math.max(0, nextEnd - 160);
+          }
+        });
+      }
     });
     scFab?.addEventListener('click', () => {
+      const ctxNow = getCurrentChatContext();
+      const totalTurns = (ctxNow?.room?.turns || []).length;
+      if (state.roomWinEnd !== null && state.roomWinEnd < totalTurns) {
+        state.roomWinEnd = null;
+        state.roomWinStart = Math.max(0, totalTurns - 36);
+        renderActiveChatRoom({ scrollToBottom: true });
+        return;
+      }
       scArea.scrollTo({ top: scArea.scrollHeight, behavior: 'smooth' });
     });
 
@@ -14671,6 +15356,97 @@
       if (!ctxObj) return;
       const { room, story, persona } = ctxObj;
       const macroCtx = { userName: persona?.name || '유저', charName: story?.title || '캐릭터' };
+      const totalRoomTurns = (room.turns || []).length;
+
+      const histPrevBtn = e.target.closest('[data-hist-prev]');
+      if (histPrevBtn) {
+        const step = Math.max(20, Number(histPrevBtn.dataset.histPrev) || 60);
+        const firstRow = $('chatMessages')?.querySelector('.msg-row[data-turn-idx]');
+        preserveAnchorAndRender(firstRow, () => {
+          const curEnd = state.roomWinEnd === null ? totalRoomTurns : state.roomWinEnd;
+          const nextStart = Math.max(0, state.roomWinStart - step);
+          state.roomWinStart = nextStart;
+          if (curEnd - nextStart > 160) {
+            state.roomWinEnd = nextStart + 160;
+          }
+        });
+        return;
+      }
+      const histNextBtn = e.target.closest('[data-hist-next]');
+      if (histNextBtn) {
+        const step = Math.max(20, Number(histNextBtn.dataset.histNext) || 60);
+        const rows = $('chatMessages')?.querySelectorAll('.msg-row[data-turn-idx]');
+        const lastRow = rows?.length ? rows[rows.length - 1] : null;
+        preserveAnchorAndRender(lastRow, () => {
+          const baseEnd = state.roomWinEnd === null ? totalRoomTurns : state.roomWinEnd;
+          const nextEnd = Math.min(totalRoomTurns, baseEnd + step);
+          state.roomWinEnd = nextEnd >= totalRoomTurns ? null : nextEnd;
+          if (nextEnd - state.roomWinStart > 160) {
+            state.roomWinStart = Math.max(0, nextEnd - 160);
+          }
+        });
+        return;
+      }
+      const histFirstBtn = e.target.closest('[data-hist-first]');
+      if (histFirstBtn) {
+        state.roomWinStart = 0;
+        state.roomWinEnd = totalRoomTurns > 45 ? 45 : null;
+        renderActiveChatRoom();
+        if (scArea) scArea.scrollTop = 0;
+        return;
+      }
+      const histLatestBtn = e.target.closest('[data-hist-latest]');
+      if (histLatestBtn) {
+        state.roomWinEnd = null;
+        state.roomWinStart = Math.max(0, totalRoomTurns - 36);
+        renderActiveChatRoom({ scrollToBottom: true });
+        return;
+      }
+      const histJumpBtn = e.target.closest('[data-hist-jump]');
+      if (histJumpBtn) {
+        openTextInputModal({
+          title: `원하는 턴으로 이동 (0 ~ ${Math.max(0, totalRoomTurns - 1).toLocaleString()}턴)`,
+          label: '이동할 턴 번호 (0 = 프롤로그, 1 = 첫 대화)',
+          initialValue: String(Math.max(1, state.roomWinStart)),
+          confirmText: '이동',
+          onConfirm: (rawVal) => {
+            const targetIdx = Math.max(0, Math.min(totalRoomTurns - 1, Math.round(Number(rawVal) || 0)));
+            const wStart = Math.max(0, targetIdx - 12);
+            const wEnd = Math.min(totalRoomTurns, wStart + 45);
+            state.roomWinStart = wStart;
+            state.roomWinEnd = wEnd >= totalRoomTurns ? null : wEnd;
+            renderActiveChatRoom();
+            document.querySelector(`#chatMessages .msg-row[data-turn-idx="${targetIdx}"]`)?.scrollIntoView({
+              behavior: 'auto',
+              block: 'start',
+            });
+          },
+        });
+        return;
+      }
+      const searchMoreBtn = e.target.closest('[data-search-more]');
+      if (searchMoreBtn) {
+        state.searchResultLimit = (Number(state.searchResultLimit) || 60) + (Number(searchMoreBtn.dataset.searchMore) || 80);
+        renderActiveChatRoom();
+        return;
+      }
+      const jumpCtxBtn = e.target.closest('[data-jump-turn-ctx]');
+      if (jumpCtxBtn) {
+        const targetIdx = Math.max(0, Math.min(totalRoomTurns - 1, Number(jumpCtxBtn.dataset.jumpTurnCtx) || 0));
+        state.roomMsgSearch = '';
+        if ($('inpRoomMsgSearch')) $('inpRoomMsgSearch').value = '';
+        if ($('chatFindBar')) $('chatFindBar').hidden = true;
+        const wStart = Math.max(0, targetIdx - 14);
+        const wEnd = Math.min(totalRoomTurns, wStart + 45);
+        state.roomWinStart = wStart;
+        state.roomWinEnd = wEnd >= totalRoomTurns ? null : wEnd;
+        renderActiveChatRoom();
+        document.querySelector(`#chatMessages .msg-row[data-turn-idx="${targetIdx}"]`)?.scrollIntoView({
+          behavior: 'auto',
+          block: 'center',
+        });
+        return;
+      }
 
       const startInlineMessageEdit = (ti, role) => {
         const t = room.turns[ti];
@@ -15634,6 +16410,7 @@
           toast('이미지 파일을 선택해 주세요!', 'warn');
           return;
         }
+        showUploadProgress({ title: '앱 아이콘 이미지 변환 중…', current: 0, total: 1, detail: file.name });
         const reader = new FileReader();
         reader.onload = async () => {
           try {
@@ -15646,9 +16423,14 @@
               silent: false,
             });
             paintPane();
+            finishUploadProgress('앱 아이콘 이미지 적용 완료!', file.name, 3200);
           } catch (err) {
+            failUploadProgress('아이콘 변환 실패', err.message || String(err));
             toast(err.message || '아이콘 변환에 실패했어요.', 'err');
           }
+        };
+        reader.onerror = () => {
+          failUploadProgress('아이콘 파일 읽기 실패', file.name);
         };
         reader.readAsDataURL(file);
       };
@@ -16142,7 +16924,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.2.0')
+        .register('./sw.js?v=5.3.8')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

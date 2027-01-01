@@ -564,17 +564,79 @@
     return false;
   }
 
-  async function uploadStoryMediaBatchToGDrive(storyId, files) {
+  async function uploadStoryMediaBatchToGDrive(storyId, files, opts = {}) {
     if (!isGDriveConfigured() || !Array.isArray(files) || !files.length) return [];
-    const out = [];
-    for (let i = 0; i < files.length; i += 10) {
-      const slice = files.slice(i, i + 10);
-      const res = await gdriveCall('uploadStoryMediaBatch', {
-        storyId: String(storyId || 'common'),
-        files: slice,
-      });
-      if (Array.isArray(res?.items)) out.push(...res.items);
+    const onProgress = typeof opts?.onProgress === 'function' ? opts.onProgress : null;
+    const total = files.length;
+    const BATCH_SIZE = 8;
+    const batches = [];
+    for (let i = 0; i < total; i += BATCH_SIZE) {
+      batches.push(files.slice(i, i + BATCH_SIZE));
     }
+
+    const out = [];
+    let completedFiles = 0;
+    let failedFiles = 0;
+    let cursor = 0;
+
+    const uploadSliceWithRetry = async (slice) => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          const res = await gdriveCall('uploadStoryMediaBatch', {
+            storyId: String(storyId || 'common'),
+            files: slice,
+          });
+          if (Array.isArray(res?.items)) return res.items;
+          return [];
+        } catch (err) {
+          if (attempt < 2) {
+            await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+            continue;
+          }
+          // 큰 움짤 등으로 묶음 전송이 실패한 경우 2개씩 쪼개 재시도하여 전체 업로드 중단을 방지
+          if (slice.length > 2) {
+            const subItems = [];
+            for (let k = 0; k < slice.length; k += 2) {
+              const sub = slice.slice(k, k + 2);
+              try {
+                const subRes = await gdriveCall('uploadStoryMediaBatch', {
+                  storyId: String(storyId || 'common'),
+                  files: sub,
+                });
+                if (Array.isArray(subRes?.items)) subItems.push(...subRes.items);
+              } catch (_) {
+                failedFiles += sub.length;
+              }
+            }
+            return subItems;
+          }
+          failedFiles += slice.length;
+          return [];
+        }
+      }
+      return [];
+    };
+
+    const worker = async () => {
+      while (cursor < batches.length) {
+        const bIdx = cursor++;
+        const slice = batches[bIdx];
+        const lastFn = slice[slice.length - 1]?.fileName || '';
+        const items = await uploadSliceWithRetry(slice);
+        if (items.length) out.push(...items);
+        completedFiles += slice.length;
+        onProgress?.({
+          done: Math.min(total, completedFiles),
+          uploadedCount: out.length,
+          failedCount: failedFiles,
+          total,
+          lastFileName: lastFn,
+        });
+      }
+    };
+
+    const concurrency = batches.length > 1 ? 2 : 1;
+    await Promise.all(Array.from({ length: concurrency }, () => worker()));
     return out;
   }
 
@@ -1202,7 +1264,20 @@
     });
     if (!pending.length) return room;
     try {
-      const uploaded = await uploadStoryMediaBatchToGDrive(`room_${room.id}`, pending);
+      const hud = global.__dearestUploadHud;
+      if (pending.length >= 2 && hud?.show) {
+        hud.show({ title: '삽화 클라우드 저장 중…', current: 0, total: pending.length, detail: pending[0]?.fileName || '' });
+      }
+      const uploaded = await uploadStoryMediaBatchToGDrive(`room_${room.id}`, pending, {
+        onProgress: ({ done, total, lastFileName }) => {
+          if (pending.length >= 2 && hud?.show) {
+            hud.show({ title: '삽화 클라우드 저장 중…', current: done, total, detail: lastFileName });
+          }
+        },
+      });
+      if (pending.length >= 2 && hud?.finish) {
+        hud.finish(`삽화 ${uploaded.length}장 클라우드 저장 완료`);
+      }
       const urlByKey = new Map((uploaded || []).map((u) => [u.key, u.url]));
       let changed = false;
       for (const loc of locators) {

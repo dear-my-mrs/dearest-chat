@@ -971,7 +971,7 @@
       useSituation: f.useSituation !== false,
       useRelations: f.useRelations !== false,
       useLorebook: f.useLorebook !== false,
-      useUserNote: f.useUserNote !== false,
+      useUserNote: room?._userNoteExplicitlyMuted === true ? f.useUserNote !== false : true,
       useVoiceAntiRepeat: f.useVoiceAntiRepeat !== false,
       useRecentBridge: f.useRecentBridge !== false,
       useCharacterSlots: f.useCharacterSlots !== false,
@@ -988,7 +988,8 @@
     if (!unsummarized.length) return '';
 
     let latestHud = '';
-    for (let i = unsummarized.length - 1; i >= 0; i--) {
+    const minAnchorScanIdx = Math.max(0, unsummarized.length - 16);
+    for (let i = unsummarized.length - 1; i >= minAnchorScanIdx; i--) {
       const t = unsummarized[i];
       const rep = (t.replies || [])[t.activeIdx || 0];
       if (!rep?.content) continue;

@@ -4660,13 +4660,23 @@ const Studio = (() => {
         }
         try {
             const added = [];
-            for (const b of arr.slice(0, max - cur.length)) {
+            const sliceToIngest = arr.slice(0, max - cur.length);
+            const hud = window.__dearestUploadHud;
+            if (hud?.show) {
+                hud.show({ title: '삽화 레퍼런스 이미지 불러오는 중…', current: 0, total: sliceToIngest.length, detail: sliceToIngest[0]?.name || '' });
+            }
+            for (let ri = 0; ri < sliceToIngest.length; ri++) {
+                const b = sliceToIngest[ri];
+                if (hud?.show) {
+                    hud.show({ title: '삽화 레퍼런스 이미지 불러오는 중…', current: ri, total: sliceToIngest.length, detail: b.name || `이미지 ${ri + 1}` });
+                }
                 added.push(await Refs.ingest(b, {
                     name: opts.name || b.name || '장면 레퍼런스',
                     mode: opts.mode || 'character&style',
                     source: 'scene'
                 }));
             }
+            if (hud?.finish) hud.finish(`레퍼런스 이미지 ${added.length}장 등록 완료!`);
             if (!s?.state || !added.length) return;
             s.state.refs = [...cur, ...added];
             s.dirty = true;
@@ -5355,12 +5365,22 @@ const Settings = (() => {
             return;
         }
         const entries = [];
-        for (const blob of arr.slice(0, max - curLen)) {
+        const sliceToIngest = arr.slice(0, max - curLen);
+        const hud = window.__dearestUploadHud;
+        if (hud?.show) {
+            hud.show({ title: '레퍼런스 이미지 불러오는 중…', current: 0, total: sliceToIngest.length, detail: sliceToIngest[0]?.name || '' });
+        }
+        for (let ri = 0; ri < sliceToIngest.length; ri++) {
+            const blob = sliceToIngest[ri];
+            if (hud?.show) {
+                hud.show({ title: '레퍼런스 이미지 불러오는 중…', current: ri, total: sliceToIngest.length, detail: blob.name || `이미지 ${ri + 1}` });
+            }
             const opts = scope === 'style'
                 ? { name: blob.name || '화풍 레퍼런스', mode: 'style', source: 'style' }
                 : { name: blob.name || curChar?.name || '캐릭터', mode: 'character', source: 'char', charId: person };
             entries.push(await Refs.ingest(blob, opts));
         }
+        if (hud?.finish) hud.finish(`레퍼런스 이미지 ${entries.length}장 등록 완료!`);
         if (!entries.length) return;
         updateScopedRefs(scope, list => [...list, ...entries]);
         draw();
@@ -6750,13 +6770,27 @@ const Inline = (() => {
             const roomId = Site.room();
             if (!roomId) return;
             const map = await Engine.records(roomId);
-            for (const { markdown, footer } of Site.replies()) {
+            for (const { group, markdown, footer } of Site.replies()) {
                 const key = Site.keyOf(markdown);
-                if (on) addButtons(footer, key);
                 const rec = map.get(key);
+                const hasHist = Boolean(rec?.history?.length);
                 const fig = markdown.querySelector(':scope > .kp-figure');
-                if (rec?.history?.length) { if (!fig || fig.dataset.key !== key) await render(markdown, rec); }
+                if (
+                    group?.dataset?.kpScannedKey === key &&
+                    group?.dataset?.kpScannedOn === (on ? '1' : '0') &&
+                    !hasHist &&
+                    !fig &&
+                    (!on || footer.querySelector('.kp-msg-btn'))
+                ) {
+                    continue;
+                }
+                if (on) addButtons(footer, key);
+                if (hasHist) { if (!fig || fig.dataset.key !== key) await render(markdown, rec); }
                 else if (fig) fig.remove();
+                if (group?.dataset) {
+                    group.dataset.kpScannedKey = key;
+                    group.dataset.kpScannedOn = on ? '1' : '0';
+                }
             }
         } catch (e) {
             console.warn('[크랙 페인터] 화면 훑기', e);
@@ -6777,8 +6811,17 @@ const Inline = (() => {
         const warmStory = () => Site.story().then(st => Disk.load(st.id)).catch(() => Disk.load());
         warmStory();
         let path = location.pathname;
+        const isDearestHost = Boolean(document.getElementById('viewChatRoom'));
         new MutationObserver(changes => {
-            if (changes.some(c => !c.target.closest?.(Site.MINE) && c.target.id !== 'kp-host')) soon();
+            const relevant = changes.some(c => {
+                const t = c.target;
+                if (!t || t.id === 'kp-host' || t.closest?.(Site.MINE)) return false;
+                if (isDearestHost) {
+                    return Boolean(t.id === 'chatMessages' || t.id === 'drawerBody' || t.closest?.('#chatMessages, #drawerBody'));
+                }
+                return true;
+            });
+            if (relevant) soon();
             if (location.pathname !== path) {
                 path = location.pathname;
                 Engine.forgetAll();
@@ -6787,7 +6830,7 @@ const Inline = (() => {
             }
         }).observe(document.body, { childList: true, subtree: true });
         soon();
-        setInterval(scan, 4000);
+        if (!isDearestHost) setInterval(scan, 4000);
         Prefs.subscribe(what => { if (what === 'settings') soon(); });
         Import2.run().then(n => { if (n) soon(); });
         try {

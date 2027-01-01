@@ -886,9 +886,9 @@
       startSets[0] ||
       null;
 
-    // 1) 히스토리 정규화 (각 턴의 현재 선택된 답변 variant 사용 + 확정 턴 번호 태깅 + 내부 주석 노이즈 정리)
+    // 1) 히스토리 정규화 (2,300턴+ 초장편 방에서도 O(1) 속도로 작동하도록 1차 경량 인덱싱 후 실제 전송 윈도우만 정밀 정규화!)
     const rawTurns = room?.turns || [];
-    const history = [];
+    const rawHistory = [];
     let confirmedTurnSeq = 0;
     for (let ti = 0; ti < rawTurns.length; ti++) {
       const t = rawTurns[ti];
@@ -897,29 +897,35 @@
       const chosen = repList.length
         ? repList[Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0))]
         : null;
-      const cleanU = t?.user?.content ? sanitizeHistoryTurnContent(R.applyMacros(t.user.content, ctx)) : '';
-      const cleanA = chosen?.content ? sanitizeHistoryTurnContent(R.applyMacros(chosen.content, ctx)) : '';
-      const isConfirmedTurn = !isProl && Boolean(cleanA) && !/^\*\(생성 오류:|^\*\(생성을 멈췄어요\.\)\*$/.test(cleanA);
+      const rawU = t?.user?.content ? String(t.user.content) : '';
+      const rawA = chosen?.content ? String(chosen.content) : '';
+      const trimmedA = rawA.trimStart();
+      const isConfirmedTurn =
+        !isProl &&
+        Boolean(trimmedA) &&
+        !trimmedA.startsWith('*(생성 오류:') &&
+        !trimmedA.startsWith('*(생성을 멈췄어요.)*');
       const curRealTurnNo = isProl ? 0 : isConfirmedTurn ? ++confirmedTurnSeq : confirmedTurnSeq + 1;
-      if (cleanU) history.push({ role: 'user', content: cleanU, _realTurnNo: curRealTurnNo });
-      if (cleanA) history.push({ role: 'assistant', content: cleanA, _realTurnNo: curRealTurnNo });
+      if (rawU.trim()) rawHistory.push({ role: 'user', rawContent: rawU, _realTurnNo: curRealTurnNo });
+      if (trimmedA) rawHistory.push({ role: 'assistant', rawContent: rawA, _realTurnNo: curRealTurnNo });
     }
 
     const shortcutHit = extraUserText ? detectShortcutCommand(extraUserText, story, prefs) : null;
 
     if (extraUserText) {
-      history.push({ role: 'user', content: R.applyMacros(extraUserText, ctx), _realTurnNo: confirmedTurnSeq + 1 });
+      rawHistory.push({ role: 'user', rawContent: extraUserText, _isExtraInput: true, _realTurnNo: confirmedTurnSeq + 1 });
     } else if (isContinue) {
-      history.push({
+      rawHistory.push({
         role: 'user',
-        content: '(플레이어의 추가 개입 없이 직전 장면의 다음 흐름과 인물의 행동·대사를 자연스럽게 이어서 서술해 주세요.)',
+        rawContent: '(플레이어의 추가 개입 없이 직전 장면의 다음 흐름과 인물의 행동·대사를 자연스럽게 이어서 서술해 주세요.)',
+        _isExtraInput: true,
         _realTurnNo: confirmedTurnSeq + 1,
       });
     }
 
     // 기억 정리 주기(rpAutoMemoryEveryTurns, 기본 4턴)와 위상 동기화된 계단식 슬라이딩 윈도우:
     // - 기억 스냅샷 마일스톤(lastMemorySummarizedTurn)과 윈도우 시작점(sliceStart)이 정확히 같은 4턴 경계에서만 함께 이동!
-    // - 미요약 대화는 단 1턴도 절삭되지 않으며, 4턴 연속으로 히스토리 + 기준 기억 프리픽스 캐시 100% 적중 유지!
+    // - 단, 수천 턴 이주 직후 등 memMilestoneTurn이 현재 턴보다 크게 뒤처져 있을 때는 폭주 전송을 막고 계단식 윈도우로 안전 절삭!
     const rawTurnsPref =
       Number(prefs?.recentRawTurns) > 0
         ? Math.max(1, Math.min(100, Math.round(Number(prefs.recentRawTurns))))
@@ -942,26 +948,37 @@
       0,
       Number(room?.rpMemory?.lastMemorySummarizedTurn ?? room?.rpMemory?.lastSummarizedTurn) || 0
     );
+    const maxMilestoneLagTurns = Math.max(trimStrideTurns * 2, autoMemEvery * 2, 12);
 
     let sliceStart = 0;
-    if (autoMemOn && memMilestoneTurn > rawTurnsPref) {
+    if (
+      autoMemOn &&
+      memMilestoneTurn > rawTurnsPref &&
+      confirmedTurnSeq - memMilestoneTurn <= maxMilestoneLagTurns
+    ) {
       const keepBeforeMilestone = Math.max(2, rawTurnsPref - Math.floor(trimStrideTurns / 2));
       const anchorTurn = Math.max(1, memMilestoneTurn - keepBeforeMilestone + 1);
-      const anchorIdx = history.findIndex((m) => m.role === 'user' && (m._realTurnNo || 0) >= anchorTurn);
+      const anchorIdx = rawHistory.findIndex((m) => m.role === 'user' && (m._realTurnNo || 0) >= anchorTurn);
       if (anchorIdx > 0) sliceStart = anchorIdx;
-    } else if (history.length > baseWindow + chunkStep) {
-      const excess = history.length - baseWindow;
+    } else if (rawHistory.length > baseWindow + chunkStep) {
+      const excess = rawHistory.length - baseWindow;
       sliceStart = Math.floor(excess / chunkStep) * chunkStep;
       const summarizedMsgs = Math.max(0, memMilestoneTurn * 2);
       const maxProtectedWindow = baseWindow + Math.min(Math.max(chunkStep, autoMemEvery * 2), 16);
-      if (autoMemOn && summarizedMsgs > 0 && history.length - summarizedMsgs <= maxProtectedWindow) {
+      if (autoMemOn && summarizedMsgs > 0 && rawHistory.length - summarizedMsgs <= maxProtectedWindow) {
         sliceStart = Math.min(sliceStart, summarizedMsgs);
       }
-      while (sliceStart < history.length - 4 && history[sliceStart]?.role !== 'user') {
+      while (sliceStart < rawHistory.length - 4 && rawHistory[sliceStart]?.role !== 'user') {
         sliceStart += 1;
       }
     }
-    const sliced = history.slice(sliceStart);
+    const sliced = [];
+    for (let i = sliceStart; i < rawHistory.length; i++) {
+      const item = rawHistory[i];
+      const applied = R.applyMacros(item.rawContent, ctx);
+      const clean = item._isExtraInput ? applied : sanitizeHistoryTurnContent(applied);
+      if (clean) sliced.push({ role: item.role, content: clean, _realTurnNo: item._realTurnNo });
+    }
 
     // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드(고정 anchor 제외) & 조건부 캐릭터 슬롯 활성화
     const scanText = sliced.slice(-4).map((m) => m.content).join('\n');
@@ -1257,7 +1274,8 @@
 
     // Zone 2A: 방별 유저노트·방 시트·방 메모 (변경 시에만 갱신되며 평소에는 고정 유지)
     const semiStaticParts = [];
-    const roomNote = rpFlags.useUserNote === false ? '' : String(room?.userNote || '').trim();
+    const roomNoteMuted = room?._userNoteExplicitlyMuted === true && rpFlags.useUserNote === false;
+    const roomNote = roomNoteMuted ? '' : String(room?.userNote || '').trim();
     const mutableNoteLines = [];
     if (roomNote && roomNote !== storyDefNote) mutableNoteLines.push(R.applyMacros(roomNote, ctx));
     if (room?.roomSheet?.trim()) mutableNoteLines.push(R.applyMacros(room.roomSheet.trim(), ctx));
