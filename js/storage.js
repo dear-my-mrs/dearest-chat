@@ -404,10 +404,26 @@
     return info;
   }
 
-  function getEffectiveColabPipelineUrl(manualUrl = '', roomId = '') {
+  const deadColabBases = new Set();
+  const COLAB_SYNC_MAX_AGE_MS = 8 * 3600 * 1000;
+
+  function markColabBridgeUnreachable(url) {
+    const raw = String(url || '').trim().replace(/\/pipeline\/[\s\S]*$/i, '').replace(/\/v1\/?$/i, '').replace(/\/+$/, '');
+    if (raw) deadColabBases.add(raw);
+  }
+
+  function getEffectiveColabPipelineUrl(manualUrl = '', roomId = '', { allowSyncedAuto = true } = {}) {
     const gd = loadGDriveConfig();
-    const rawBase = String(manualUrl || gd.colabBridgeUrl || '').trim().replace(/\/+$/, '');
+    const trimmedManual = String(manualUrl || '').trim().replace(/\/+$/, '');
+    let rawBase = trimmedManual;
+    if (!rawBase && allowSyncedAuto && gd.colabBridgeUrl) {
+      const syncedAt = Number(gd.colabUpdatedAt) || 0;
+      const isFresh = syncedAt > 0 && Date.now() - syncedAt <= COLAB_SYNC_MAX_AGE_MS;
+      if (isFresh) rawBase = String(gd.colabBridgeUrl).trim().replace(/\/+$/, '');
+    }
     if (!rawBase || !/^https?:\/\//i.test(rawBase)) return '';
+    const normRoot = rawBase.replace(/\/pipeline\/[\s\S]*$/i, '').replace(/\/v1$/i, '').replace(/\/+$/, '');
+    if (!trimmedManual && deadColabBases.has(normRoot)) return '';
     if (/\/pipeline\/[^/]+(?:\/[^/]+)?\/v1$/i.test(rawBase)) return rawBase;
     const cleanRoot = rawBase.replace(/\/v1$/i, '');
     const sess = loadGDriveSession();
@@ -1707,6 +1723,7 @@
     signOutGDrive,
     pingGDrive,
     getEffectiveColabPipelineUrl,
+    markColabBridgeUnreachable,
     uploadStoryMediaBatchToGDrive,
     getUsageLedger,
     recordUsageEntry,

@@ -1746,8 +1746,8 @@ html[data-color-mode="dark"] .hl-mark,
 html[data-theme="dark"] mark,
 html[data-theme="dark"] .crack-md mark,
 html[data-theme="dark"] .hl-mark {
-  background: rgba(234, 179, 8, 0.30);
-  color: #ffffff;
+  background: #ffffff;
+  color: #141318;
 }
 .cm-hud-bar {
   font-family: var(--font);

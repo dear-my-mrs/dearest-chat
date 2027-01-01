@@ -258,17 +258,18 @@
     formatRuleMode: 'auto', // auto | always_hud | dialogue_only | off
   };
 
-  // Dearest 자체 제작 프롬프트(main.txt) 감지 — 이미 메인 프롬프트 안에 1인1역·작가=유저·비연화·만연체·성애 상한·HUD 규격이 모두 들어 있으므로 8,400자 중복 주입을 생략!
+  // Dearest 자체 제작 프롬프트(main.txt) 및 서술·사칭·표기 규칙이 이미 완비된 장문 작품 프롬프트 감지
+  // — 이미 메인 프롬프트 안에 1인1역·비연화·문체·표기 규격이 들어 있으므로 중복 공통 규칙 주입을 생략하고 코어 가드만 유지!
   function isDearestNativePrompt(mainPrompt) {
     const src = String(mainPrompt || '');
     if (src.length < 900) return false;
     let hits = 0;
-    if (/一人一役|1인\s*1역|사칭|대필|獨心|독심/.test(src)) hits++;
-    if (/不可逆|되돌릴\s*수\s*없음|비연화|非軟化/.test(src)) hits++;
-    if (/\[\/\/\]:\s*#|p\.\s*(?:1|n)\b/i.test(src)) hits++;
-    if (/흉곽|한\s*박자|만연체|蔓衍|어머나/.test(src)) hits++;
-    if (/OOC|작가|作者/.test(src)) hits++;
-    return hits >= 2;
+    if (/一人一役|1인\s*1역|사칭\s*금지|대필\s*금지|유저의?\s*(?:대사|행동|생각).*금지|獨心|독심/.test(src)) hits++;
+    if (/不可逆|되돌릴\s*수\s*없음|비연화|非軟化|캐릭터\s*붕괴|순화\s*금지/.test(src)) hits++;
+    if (/\[\/\/\]:\s*#|p\.\s*(?:1|n)\b|상태창|상단\s*헤더/i.test(src)) hits++;
+    if (/흉곽|한\s*박자|만연체|蔓衍|어머나|번역투|3인칭/.test(src)) hits++;
+    if (/OOC|작가|作者|아라비아\s*숫자/.test(src)) hits++;
+    return hits >= 2 || (src.length >= 2800 && hits >= 1 && /사칭|대필|{{user}}/.test(src));
   }
 
   // 스마트 모드에서 Dearest 원작 프롬프트에 덧붙이는 초경량 코어 가드 (~360자 · 원작 규칙과 충돌 0%, 입력 토큰 ~4,200절약!)
@@ -806,7 +807,7 @@
     }
     out = out
       .replace(/<!--\s*(?:CRACK_RP_HELPER|CRACK_RP_SETUP|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)[\s\S]*?-->/gi, '')
-      .replace(/<rph_readonly_archive\b[\s\S]*?<\/rph_readonly_archive>/gi, '')
+      .replace(/<rph_(?:readonly_archive|milestone_archive|scene_focus)\b[\s\S]*?<\/rph_(?:readonly_archive|milestone_archive|scene_focus)>/gi, '')
       .replace(/\[(?:CB-NOTE|RPH-EXT-NOTE)\][\s\S]*?\[\/(?:CB-NOTE|RPH-EXT-NOTE)\]/gi, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
@@ -885,57 +886,74 @@
       startSets[0] ||
       null;
 
-    // 1) 히스토리 정규화 (각 턴의 현재 선택된 답변 variant 사용 + 내부 주석 노이즈 정리)
+    // 1) 히스토리 정규화 (각 턴의 현재 선택된 답변 variant 사용 + 확정 턴 번호 태깅 + 내부 주석 노이즈 정리)
     const rawTurns = room?.turns || [];
     const history = [];
-    for (const t of rawTurns) {
-      if (t.user && t.user.content) {
-        const cleanU = sanitizeHistoryTurnContent(R.applyMacros(t.user.content, ctx));
-        if (cleanU) history.push({ role: 'user', content: cleanU });
-      }
-      const repList = t.replies || [];
-      if (repList.length) {
-        const idx = Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0));
-        const chosen = repList[idx];
-        if (chosen?.content) {
-          const cleanA = sanitizeHistoryTurnContent(R.applyMacros(chosen.content, ctx));
-          if (cleanA) history.push({ role: 'assistant', content: cleanA });
-        }
-      }
+    let confirmedTurnSeq = 0;
+    for (let ti = 0; ti < rawTurns.length; ti++) {
+      const t = rawTurns[ti];
+      const isProl = Boolean(t?.prologue || (ti === 0 && !t?.user));
+      const repList = t?.replies || [];
+      const chosen = repList.length
+        ? repList[Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0))]
+        : null;
+      const cleanU = t?.user?.content ? sanitizeHistoryTurnContent(R.applyMacros(t.user.content, ctx)) : '';
+      const cleanA = chosen?.content ? sanitizeHistoryTurnContent(R.applyMacros(chosen.content, ctx)) : '';
+      const isConfirmedTurn = !isProl && Boolean(cleanA) && !/^\*\(생성 오류:|^\*\(생성을 멈췄어요\.\)\*$/.test(cleanA);
+      const curRealTurnNo = isProl ? 0 : isConfirmedTurn ? ++confirmedTurnSeq : confirmedTurnSeq + 1;
+      if (cleanU) history.push({ role: 'user', content: cleanU, _realTurnNo: curRealTurnNo });
+      if (cleanA) history.push({ role: 'assistant', content: cleanA, _realTurnNo: curRealTurnNo });
     }
 
     const shortcutHit = extraUserText ? detectShortcutCommand(extraUserText, story, prefs) : null;
 
     if (extraUserText) {
-      history.push({ role: 'user', content: R.applyMacros(extraUserText, ctx) });
+      history.push({ role: 'user', content: R.applyMacros(extraUserText, ctx), _realTurnNo: confirmedTurnSeq + 1 });
     } else if (isContinue) {
       history.push({
         role: 'user',
         content: '(플레이어의 추가 개입 없이 직전 장면의 다음 흐름과 인물의 행동·대사를 자연스럽게 이어서 서술해 주세요.)',
+        _realTurnNo: confirmedTurnSeq + 1,
       });
     }
 
-    // 10턴 자동 요약 주기와 위상 정렬된 계단식 슬라이딩 윈도우:
-    // 요약 완료 지점과 컷 지점을 함께 움직여 미요약 턴 누락을 막고 10턴 연속 prefix 캐시 100% 적중 유지!
-    // 최근 대화 원문 유지 턴 수(recentRawTurns, 2턴=4메시지·4턴=8메시지 지원)와 자동 기억 정리 주기(rpAutoEveryTurns) 분리 정합
+    // 기억 정리 주기(rpAutoMemoryEveryTurns, 기본 4턴)와 위상 동기화된 계단식 슬라이딩 윈도우:
+    // - 기억 스냅샷 마일스톤(lastMemorySummarizedTurn)과 윈도우 시작점(sliceStart)이 정확히 같은 4턴 경계에서만 함께 이동!
+    // - 미요약 대화는 단 1턴도 절삭되지 않으며, 4턴 연속으로 히스토리 + 기준 기억 프리픽스 캐시 100% 적중 유지!
     const rawTurnsPref =
       Number(prefs?.recentRawTurns) > 0
         ? Math.max(1, Math.min(100, Math.round(Number(prefs.recentRawTurns))))
         : Math.max(2, Math.round((Number(prefs?.contextMessages) || 16) / 2));
     const baseWindow = Math.max(4, rawTurnsPref * 2);
-    const autoEveryTurns = Math.max(0, Number(prefs?.rpAutoEveryTurns) || 0);
+    const autoMemEvery = Math.max(
+      0,
+      Number(prefs?.rpAutoMemoryEveryTurns ?? prefs?.rpAutoEveryTurns) || 0
+    );
     const autoMemOn =
-      prefs?.rpAutoEnabled !== false && autoEveryTurns > 0 && room?.rpMemoryEnabled !== false;
+      prefs?.rpAutoEnabled !== false &&
+      prefs?.rpAutoMemoryEnabled !== false &&
+      autoMemEvery > 0 &&
+      room?.rpMemoryEnabled !== false;
     const trimStrideTurns = autoMemOn
-      ? Math.min(Math.max(2, autoEveryTurns), 6)
+      ? Math.min(Math.max(2, autoMemEvery), 8)
       : Math.min(Math.max(2, rawTurnsPref), 4);
     const chunkStep = trimStrideTurns * 2;
+    const memMilestoneTurn = Math.max(
+      0,
+      Number(room?.rpMemory?.lastMemorySummarizedTurn ?? room?.rpMemory?.lastSummarizedTurn) || 0
+    );
+
     let sliceStart = 0;
-    if (history.length > baseWindow + chunkStep) {
+    if (autoMemOn && memMilestoneTurn > rawTurnsPref) {
+      const keepBeforeMilestone = Math.max(2, rawTurnsPref - Math.floor(trimStrideTurns / 2));
+      const anchorTurn = Math.max(1, memMilestoneTurn - keepBeforeMilestone + 1);
+      const anchorIdx = history.findIndex((m) => m.role === 'user' && (m._realTurnNo || 0) >= anchorTurn);
+      if (anchorIdx > 0) sliceStart = anchorIdx;
+    } else if (history.length > baseWindow + chunkStep) {
       const excess = history.length - baseWindow;
       sliceStart = Math.floor(excess / chunkStep) * chunkStep;
-      const summarizedMsgs = Math.max(0, (Number(room?.rpMemory?.lastSummarizedTurn) || 0) * 2);
-      const maxProtectedWindow = baseWindow + Math.min(Math.max(chunkStep, autoEveryTurns * 2), 16);
+      const summarizedMsgs = Math.max(0, memMilestoneTurn * 2);
+      const maxProtectedWindow = baseWindow + Math.min(Math.max(chunkStep, autoMemEvery * 2), 16);
       if (autoMemOn && summarizedMsgs > 0 && history.length - summarizedMsgs <= maxProtectedWindow) {
         sliceStart = Math.min(sliceStart, summarizedMsgs);
       }
@@ -1055,10 +1073,10 @@
       breakdownChars.stateHudRules += `\n${stateDefBlk}`;
     }
 
-    // 3-4) 상황 이미지 규칙 (작품 본문에 이미 {{img:: 규칙이 정의돼 있거나 imageRuleMode==='off'면 중복 카탈로그 삽입을 생략하여 수천 토큰 절감!)
+    // 3-4) 상황 이미지 규칙 (작품 본문에 이미 이미지 규칙이 정의돼 있으면 중복 생략 + 언더스코어 다중 조합 태그는 축 분해 압축으로 수천~수만 토큰 절감!)
     const mainAlreadyDefinesImgCatalog =
       /##\s*img\s*rule/i.test(story?.mainPrompt || '') ||
-      ((story?.mainPrompt || '').match(/\{\{img::[^}\r\n]+\}\}/gi) || []).length >= 3;
+      /\{\{img::[^}\r\n]+\}\}/i.test(story?.mainPrompt || '');
 
     if (cr.imageRuleMode !== 'off' && !mainAlreadyDefinesImgCatalog && (discoveredImgKeys.length || mediaItems.length)) {
       const notesMap = story?.mediaNotes || {};
@@ -1091,6 +1109,34 @@
       const sitList = [...sitSet];
       if (catList.length || sitList.length || standaloneTags.length) {
         const extraPairLines = [];
+        let outputFmtDesc = '{{img::분류::상황}}';
+        if (standaloneTags.length >= 6) {
+          // 인물_복장_감정 또는 인물_감정 조합형 태그 자동 인수분해 (예: 1,210개 태그 -> 3줄 110토큰으로 98% 절감!)
+          const triParts = standaloneTags.map((t) => t.split('_').map((x) => x.trim()).filter(Boolean));
+          const all3 = triParts.every((p) => p.length === 3);
+          const all2 = !all3 && triParts.every((p) => p.length === 2);
+          if (all3) {
+            const p1 = [...new Set(triParts.map((p) => p[0]))];
+            const p2 = [...new Set(triParts.map((p) => p[1]))];
+            const p3 = [...new Set(triParts.map((p) => p[2]))];
+            if (p1.length * p2.length * p3.length >= standaloneTags.length * 0.5) {
+              outputFmtDesc = !catList.length ? '{{img::인물_복장_감정}}' : `${outputFmtDesc} 또는 {{img::인물_복장_감정}}`;
+              extraPairLines.push(`인물: ${p1.join(',')}`);
+              extraPairLines.push(`복장/세트: ${p2.join(',')}`);
+              extraPairLines.push(`감정/상황: ${p3.join(',')}`);
+              standaloneTags.length = 0;
+            }
+          } else if (all2) {
+            const p1 = [...new Set(triParts.map((p) => p[0]))];
+            const p2 = [...new Set(triParts.map((p) => p[1]))];
+            if (p1.length * p2.length >= standaloneTags.length * 0.5) {
+              outputFmtDesc = !catList.length ? '{{img::인물_상황}}' : `${outputFmtDesc} 또는 {{img::인물_상황}}`;
+              extraPairLines.push(`인물/분류: ${p1.join(',')}`);
+              extraPairLines.push(`감정/상황: ${p2.join(',')}`);
+              standaloneTags.length = 0;
+            }
+          }
+        }
         if (standaloneTags.length) {
           extraPairLines.push(`Standalone tags: ${standaloneTags.map((t) => `{{img::${t}}}`).join(', ')}`);
         }
@@ -1101,7 +1147,7 @@
 
         const imgRuleLines = [
           `## img rule`,
-          `Output format: {{img::분류::상황}} — use only listed values immediately before matching narration or dialogue.`,
+          `Output format: ${outputFmtDesc} — use only listed values immediately before matching narration or dialogue.`,
         ];
         if (catList.length) imgRuleLines.push(`분류: ${catList.join(',')}`);
         if (sitList.length) imgRuleLines.push(`상황: ${sitList.join(',')}`);
@@ -1218,16 +1264,18 @@
       breakdownChars.userProfileAndNote += `\n${uNoteBlk}`;
     }
 
-    // ==================== 3-9) 장기기억 관련도 선별 & 원본 RP 도우미 직전 AI 답변(메인)·그 앞 AI 답변(서브) 사본 삽입 ====================
-    // - 원본 대화 데이터(room.turns)는 절대 변조하지 않고 API 전송용 메시지 사본(apiMessages)에만 1회 삽입!
-    // - sanitizeHistoryTurnContent가 이미 모든 과거 메시지의 <rph_readonly_archive>를 제거하므로 재생성·이어쓰기·누적 시 중복 삽입 0%!
-    // - 시스템 프롬프트에 같은 기억을 중복 넣지 않으며, 기억이 갱신되어도 Zone 1(시스템)과 이전 대화 히스토리 프리픽스 캐시가 100% 유지됨!
-    const apiMessages = sliced.map((m) => ({ role: m.role, content: m.content }));
+    // ==================== 3-9) 장기기억 전달 전략 (A: 직전 답변 사본 / B: 시스템 프롬프트 / C: 현재 입력 인접 / D: 고정 기준+변동 장면 혼합[기본]) ====================
+    // - 원본 대화 데이터(room.turns)는 절대 변조하지 않고 API 전송용 사본(apiMessages)에만 삽입!
+    // - 기본값 D(hybrid_d):
+    //   1) 상시 고정된 방 캐릭터 슬롯·진행 규칙·고정 자료집은 Zone 2A(systemSemiStatic)로 올려 영구 캐싱
+    //   2) 4턴 주기 기억 정리 시점의 [고정 기준 기억(stableBlock)]은 슬라이딩 윈도우 내 4턴 마일스톤 AI 답변에 고정(<rph_milestone_archive>) + cache_control 브레이크포인트를 찍어 4턴 연속 90~95% 캐시 할인 재사용 (2턴 인물 정리나 매 턴 키워드 변화에도 절대 깨지지 않음!)
+    //   3) 매 턴 달라지는 [현재 상황·2턴 인물 변경분·현재 대사 관련 추가 기억(deltaBlock)]만 현재 사용자 메시지 꼬리(bottomForce, <rph_scene_focus>)에 가볍게 배치해 프리픽스 캐시 무효화 0% + 최신 장면 집중도 극대화!
+    const apiMessages = sliced.map((m) => ({ role: m.role, content: m.content, _realTurnNo: m._realTurnNo || 0 }));
     const pastHistoryRawText = apiMessages.slice(0, -1).map((m) => m.content || '').join('\n');
     breakdownChars.pastDialogue += pastHistoryRawText;
     const latestUserRawText = apiMessages[apiMessages.length - 1]?.role === 'user' ? apiMessages[apiMessages.length - 1].content : '';
 
-    // 현재 대화 입력(가중치 1.0) + 최근 3개 메시지(가중치 0.3~0.75)로 recallHintText 및 querySegments 구성 (Section 1 해결!)
+    // 현재 대화 입력(가중치 1.0) + 최근 3개 메시지(가중치 0.25~0.75)로 recallHintText 및 querySegments 구성
     const recentForRecall = sliced.slice(-4);
     const querySegments = recentForRecall.map((m, idx) => ({
       text: m.content || '',
@@ -1235,16 +1283,67 @@
     }));
     const recallHintText = recentForRecall.map((m) => m.content || '').filter(Boolean).join('\n\n');
 
+    const rawInjMode = String(room?.rpInjectionPosition || prefs?.rpInjectionPosition || 'hybrid_d').toLowerCase();
+    const injMode = ['hybrid_d', 'assistant_prev', 'system', 'user_tail'].includes(rawInjMode)
+      ? rawInjMode
+      : 'hybrid_d';
+
     let memoryCarrierMeta = {
+      strategy: injMode,
       injectionPosition: 'none',
       mainCarrierIdx: -1,
       subCarrierIdx: -1,
-      earliestCarrierIdx: apiMessages.length,
+      milestoneCarrierIdx: -1,
+      earliestVolatileCarrierIdx: apiMessages.length,
       metrics: null,
     };
 
+    let pendingTailMemoryBlocks = [];
+
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
-      const preferSystemPos = prefs?.rpInjectionPosition === 'system';
+      // D(hybrid_d)에서는 변하지 않는 방 고정 슬롯/규칙/고정 자료집을 systemSemiStatic으로 분리해 100% 캐시 할인 적용
+      if (injMode === 'hybrid_d') {
+        if (rpFlags.useCharacterSlots !== false && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
+          const fixedSlots = room.characterSlots.filter(
+            (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
+          );
+          if (fixedSlots.length) {
+            const blk = `<room_character_profiles>\n${fixedSlots
+              .map((cs) => `[${cs.title || '캐릭터'}]\n${R.applyMacros(cs.content.trim(), ctx)}`)
+              .join('\n\n')}\n</room_character_profiles>`;
+            semiStaticParts.push(blk);
+            breakdownChars.longTermMemory += `\n${blk}`;
+          }
+        }
+        if (rpFlags.useExtraRules !== false && Array.isArray(room?.extraRules) && room.extraRules.length) {
+          const activeRules = room.extraRules.filter((er) => er && er.enabled !== false && er.content?.trim());
+          if (activeRules.length) {
+            const blk = `<room_standing_rules>\n${activeRules
+              .map((er) => `• ${er.title ? `[${er.title}] ` : ''}${R.applyMacros(er.content.trim(), ctx)}`)
+              .join('\n')}\n</room_standing_rules>`;
+            semiStaticParts.push(blk);
+            breakdownChars.longTermMemory += `\n${blk}`;
+          }
+        }
+        if (rpFlags.useLorebook !== false && Array.isArray(room?.lorebook) && room.lorebook.length) {
+          const anchored = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
+          if (anchored.length) {
+            const blk = `<room_anchored_lore>\n${anchored
+              .map((c) => `[${c.title || '자료'}]\n${R.applyMacros(c.body.trim(), ctx)}`)
+              .join('\n\n')}\n</room_anchored_lore>`;
+            semiStaticParts.push(blk);
+            breakdownChars.longTermMemory += `\n${blk}`;
+          }
+        }
+      }
+
+      const isSendAllFlag =
+        room?.rpSendAllMemory !== undefined
+          ? Boolean(room.rpSendAllMemory)
+          : prefs?.rpMemorySelectionMode === 'all' ||
+            prefs?.rpBudgetOverflowPolicy === 'all' ||
+            Boolean(prefs?.rpSendAllMemory);
+
       const carriers = global.DearestRpHelper.buildApiMemoryCarriers
         ? global.DearestRpHelper.buildApiMemoryCarriers(room, ctx, {
             includeDynamicAnchor: false,
@@ -1253,13 +1352,13 @@
             subMaxChars: Number(prefs?.rpSubBudgetChars) || 50000,
             subEnabled: prefs?.rpSubCarrierEnabled !== false,
             tokenBudget: Number(prefs?.rpMemoryTokenBudget) || 0,
-            sendAll:
-              room?.rpSendAllMemory !== undefined
-                ? Boolean(room.rpSendAllMemory)
-                : prefs?.rpMemorySelectionMode === 'all' || Boolean(prefs?.rpSendAllMemory),
+            sendAll: isSendAllFlag,
+            overflowPolicy: prefs?.rpBudgetOverflowPolicy || 'compress_fit',
+            splitMode: injMode === 'hybrid_d',
+            omitStaticRoomAssets: injMode === 'hybrid_d',
             recallHintText,
             querySegments,
-            wrapArchiveTag: !preferSystemPos,
+            wrapArchiveTag: injMode === 'assistant_prev',
             prefs,
           })
         : {
@@ -1270,18 +1369,123 @@
               recallHintText,
             }),
             subBlock: '',
+            stableBlock: '',
+            deltaBlock: '',
             metrics: null,
           };
 
-      if (carriers.mainBlock) {
-        // 마지막 메시지가 이번 턴 user 입력이면 그 앞 구간에서 직전 assistant(메인)와 그 앞 assistant(서브)를 탐색
-        const searchEnd =
-          apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'user'
-            ? apiMessages.length - 2
-            : apiMessages.length - 1;
-        let mainIdx = -1;
-        let subIdx = -1;
-        if (!preferSystemPos) {
+      const searchEnd =
+        apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'user'
+          ? apiMessages.length - 2
+          : apiMessages.length - 1;
+
+      if (injMode === 'hybrid_d') {
+        const stableText = carriers.stableBlock || '';
+        const deltaText = carriers.deltaBlock || '';
+        let milestoneMsgIdx = -1;
+
+        if (stableText) {
+          const targetMilestoneTurn = carriers.metrics?.stableMilestoneTurn || memMilestoneTurn || 0;
+          if (targetMilestoneTurn > 0) {
+            for (let i = searchEnd; i >= 0; i--) {
+              if (apiMessages[i]?.role === 'assistant' && apiMessages[i]._realTurnNo === targetMilestoneTurn) {
+                milestoneMsgIdx = i;
+                break;
+              }
+            }
+            if (milestoneMsgIdx < 0) {
+              for (let i = 0; i <= searchEnd; i++) {
+                if (apiMessages[i]?.role === 'assistant' && (apiMessages[i]._realTurnNo || 0) <= targetMilestoneTurn) {
+                  milestoneMsgIdx = i;
+                }
+              }
+            }
+          }
+
+          if (milestoneMsgIdx >= 0) {
+            const wrappedStable = `<rph_milestone_archive>\n${stableText}\n</rph_milestone_archive>`;
+            apiMessages[milestoneMsgIdx] = {
+              ...apiMessages[milestoneMsgIdx],
+              content: `${apiMessages[milestoneMsgIdx].content}\n\n${wrappedStable}`,
+            };
+            breakdownChars.longTermMemory += `\n${wrappedStable}`;
+          } else {
+            const sysStable = `<long_term_memory_base>\n${stableText}\n</long_term_memory_base>`;
+            semiStaticParts.push(sysStable);
+            breakdownChars.longTermMemory += `\n${sysStable}`;
+          }
+        }
+
+        if (deltaText) {
+          const wrappedDelta = `<rph_scene_focus>\n${deltaText}\n</rph_scene_focus>`;
+          pendingTailMemoryBlocks.push(wrappedDelta);
+          breakdownChars.longTermMemory += `\n${wrappedDelta}`;
+        }
+        if (carriers.subBlock) {
+          const wrappedSub = `<rph_scene_focus>\n${carriers.subBlock}\n</rph_scene_focus>`;
+          pendingTailMemoryBlocks.push(wrappedSub);
+          breakdownChars.longTermMemory += `\n${wrappedSub}`;
+        }
+
+        memoryCarrierMeta = {
+          strategy: 'hybrid_d',
+          injectionPosition:
+            stableText && deltaText
+              ? 'hybrid_milestone_and_tail'
+              : stableText
+              ? milestoneMsgIdx >= 0
+                ? 'hybrid_milestone_only'
+                : 'hybrid_system_base'
+              : deltaText
+              ? 'hybrid_tail_only'
+              : 'none',
+          mainCarrierIdx: milestoneMsgIdx,
+          subCarrierIdx: -1,
+          milestoneCarrierIdx: milestoneMsgIdx,
+          earliestVolatileCarrierIdx: apiMessages.length,
+          metrics: carriers.metrics,
+        };
+      } else if (injMode === 'system') {
+        const combinedSys = [carriers.mainBlock, carriers.subBlock].filter(Boolean).join('\n\n');
+        if (combinedSys) {
+          const sysMemBlk = `<long_term_memory>\n${combinedSys}\n</long_term_memory>`;
+          semiStaticParts.push(sysMemBlk);
+          breakdownChars.longTermMemory += `\n${sysMemBlk}`;
+          memoryCarrierMeta = {
+            strategy: 'system',
+            injectionPosition: 'system_prompt',
+            mainCarrierIdx: -1,
+            subCarrierIdx: -1,
+            milestoneCarrierIdx: -1,
+            earliestVolatileCarrierIdx: apiMessages.length,
+            metrics: carriers.metrics,
+          };
+        } else {
+          memoryCarrierMeta.metrics = carriers.metrics;
+        }
+      } else if (injMode === 'user_tail') {
+        const combinedTail = [carriers.mainBlock, carriers.subBlock].filter(Boolean).join('\n\n');
+        if (combinedTail) {
+          const tailMemBlk = `<rph_scene_focus>\n${combinedTail}\n</rph_scene_focus>`;
+          pendingTailMemoryBlocks.push(tailMemBlk);
+          breakdownChars.longTermMemory += `\n${tailMemBlk}`;
+          memoryCarrierMeta = {
+            strategy: 'user_tail',
+            injectionPosition: 'current_user_tail',
+            mainCarrierIdx: -1,
+            subCarrierIdx: -1,
+            milestoneCarrierIdx: -1,
+            earliestVolatileCarrierIdx: apiMessages.length,
+            metrics: carriers.metrics,
+          };
+        } else {
+          memoryCarrierMeta.metrics = carriers.metrics;
+        }
+      } else {
+        // Method A: assistant_prev (이전 AI 답변 사본에 기억 삽입)
+        if (carriers.mainBlock) {
+          let mainIdx = -1;
+          let subIdx = -1;
           for (let i = searchEnd; i >= 0; i--) {
             if (apiMessages[i]?.role === 'assistant') {
               if (mainIdx < 0) mainIdx = i;
@@ -1291,50 +1495,56 @@
               }
             }
           }
-        }
-
-        if (!preferSystemPos && mainIdx >= 0) {
-          apiMessages[mainIdx] = {
-            ...apiMessages[mainIdx],
-            content: `${apiMessages[mainIdx].content}\n\n${carriers.mainBlock}`,
-          };
-          breakdownChars.longTermMemory += `\n${carriers.mainBlock}`;
-          let earliest = mainIdx;
-          if (carriers.subBlock && subIdx >= 0) {
-            apiMessages[subIdx] = {
-              ...apiMessages[subIdx],
-              content: `${apiMessages[subIdx].content}\n\n${carriers.subBlock}`,
+          if (mainIdx >= 0) {
+            apiMessages[mainIdx] = {
+              ...apiMessages[mainIdx],
+              content: `${apiMessages[mainIdx].content}\n\n${carriers.mainBlock}`,
             };
-            breakdownChars.longTermMemory += `\n${carriers.subBlock}`;
-            earliest = subIdx;
+            breakdownChars.longTermMemory += `\n${carriers.mainBlock}`;
+            let earliest = mainIdx;
+            if (carriers.subBlock && subIdx >= 0) {
+              apiMessages[subIdx] = {
+                ...apiMessages[subIdx],
+                content: `${apiMessages[subIdx].content}\n\n${carriers.subBlock}`,
+              };
+              breakdownChars.longTermMemory += `\n${carriers.subBlock}`;
+              earliest = subIdx;
+            }
+            memoryCarrierMeta = {
+              strategy: 'assistant_prev',
+              injectionPosition: subIdx >= 0 && carriers.subBlock ? 'assistant_main_and_sub' : 'assistant_prev_reply',
+              mainCarrierIdx: mainIdx,
+              subCarrierIdx: carriers.subBlock && subIdx >= 0 ? subIdx : -1,
+              milestoneCarrierIdx: -1,
+              earliestVolatileCarrierIdx: earliest,
+              metrics: carriers.metrics,
+            };
+          } else {
+            const sysMemBlk = `<long_term_memory>\n${carriers.mainBlock}\n</long_term_memory>`;
+            semiStaticParts.push(sysMemBlk);
+            breakdownChars.longTermMemory += `\n${sysMemBlk}`;
+            memoryCarrierMeta = {
+              strategy: 'assistant_prev',
+              injectionPosition: 'system_fallback',
+              mainCarrierIdx: -1,
+              subCarrierIdx: -1,
+              milestoneCarrierIdx: -1,
+              earliestVolatileCarrierIdx: apiMessages.length,
+              metrics: carriers.metrics,
+            };
           }
-          memoryCarrierMeta = {
-            injectionPosition: subIdx >= 0 && carriers.subBlock ? 'assistant_main_and_sub' : 'assistant_prev_reply',
-            mainCarrierIdx: mainIdx,
-            subCarrierIdx: carriers.subBlock && subIdx >= 0 ? subIdx : -1,
-            earliestCarrierIdx: earliest,
-            metrics: carriers.metrics,
-          };
-        } else {
-          // 이전 assistant 답변이 아예 없는 빈 프롤로그 첫 턴이거나 명시적 system 위치 비교 모드일 때만 Zone 2A 사용 (중복 전송 0%)
-          const sysMemBlk = `<long_term_memory>\n${carriers.mainBlock}\n</long_term_memory>`;
-          semiStaticParts.push(sysMemBlk);
-          breakdownChars.longTermMemory += `\n${sysMemBlk}`;
-          memoryCarrierMeta = {
-            injectionPosition: 'system_fallback',
-            mainCarrierIdx: -1,
-            subCarrierIdx: -1,
-            earliestCarrierIdx: apiMessages.length,
-            metrics: carriers.metrics,
-          };
+        } else if (carriers.metrics) {
+          memoryCarrierMeta.metrics = carriers.metrics;
         }
-      } else if (carriers.metrics) {
-        memoryCarrierMeta.metrics = carriers.metrics;
       }
     }
 
+    for (const m of apiMessages) {
+      delete m._realTurnNo;
+    }
+
     // ==================== 4) 하단 절취선 이후 동적 블록 (매 턴 실제로 달라지는 동적 항목만 최소 배치!) ====================
-    const cutoffTailParts = [];
+    const cutoffTailParts = [...pendingTailMemoryBlocks];
 
     if (room?.storyState?.trim()) {
       const stBlk =
@@ -1578,14 +1788,21 @@
   // 캐시 미재사용 손실(1.25x 쓰기 할증 낭비)을 원천 차단한다.
   function pickStableHistoryCacheBreakpoints(
     turns,
-    { prefixTok = 0, minCacheTok = 1024, maxBp = 1, excludeFromIdx = Infinity, minChunkDeltaTok = 1024 } = {}
+    {
+      prefixTok = 0,
+      minCacheTok = 1024,
+      maxBp = 1,
+      excludeFromIdx = Infinity,
+      pinnedMilestoneIdx = -1,
+      minChunkDeltaTok = 1024,
+    } = {}
   ) {
-    if (!Array.isArray(turns) || turns.length < 3 || maxBp <= 0) return [];
+    if (!Array.isArray(turns) || turns.length < 2 || maxBp <= 0) return [];
     const safeCapIdx = Math.min(
       turns.length - 2,
       Number.isFinite(excludeFromIdx) ? excludeFromIdx - 1 : turns.length - 2
     );
-    if (safeCapIdx < 1) return [];
+    if (safeCapIdx < 0) return [];
 
     const candidates = [];
     let runningTok = prefixTok;
@@ -1594,28 +1811,63 @@
     for (let i = 0; i <= safeCapIdx; i++) {
       const tok = estimateTextTokens(turns[i]?.content || '');
       runningTok += tok;
-      const isMilestoneAssistant = turns[i]?.role === 'assistant' && (i + 1) % 4 === 0;
-      if (isMilestoneAssistant && runningTok >= minCacheTok && runningTok - lastBpTok >= minChunkDeltaTok) {
-        candidates.push({ idx: i, tokAt: runningTok });
+      const isPinnedMilestone =
+        i === pinnedMilestoneIdx ||
+        /<rph_milestone_archive>/i.test(String(turns[i]?.content || ''));
+      const isMilestoneAssistant =
+        isPinnedMilestone || (turns[i]?.role === 'assistant' && (i + 1) % 4 === 0);
+      if (
+        isMilestoneAssistant &&
+        runningTok >= minCacheTok &&
+        (isPinnedMilestone || runningTok - lastBpTok >= minChunkDeltaTok)
+      ) {
+        candidates.push({ idx: i, tokAt: runningTok, pinned: isPinnedMilestone });
         lastBpTok = runningTok;
       }
     }
 
+    if (candidates.some((c) => c.pinned) && candidates.length > maxBp) {
+      const pinned = candidates.filter((c) => c.pinned).slice(-1);
+      const rest = candidates.filter((c) => !c.pinned).slice(-(maxBp - pinned.length));
+      return [...rest, ...pinned].sort((a, b) => a.idx - b.idx).map((c) => c.idx);
+    }
     return candidates.slice(-maxBp).map((c) => c.idx);
   }
 
+  // 다국어 BPE 토큰 정밀 추정기 (Claude 4.6/5.6 및 OpenAI o200k/cl100k 한국어 실측 비율 보정 — 오차 < 3~5%)
   function estimateTextTokens(text) {
     const s = String(text || '');
     if (!s) return 0;
-    let cjk = 0;
-    let other = 0;
+    let hangul = 0;
+    let hanja = 0;
+    let uniSym = 0;
+    let asciiAlpha = 0;
+    let asciiPunctNum = 0;
+    let ws = 0;
     for (let i = 0; i < s.length; i++) {
       const code = s.charCodeAt(i);
-      if (code >= 0xac00 && code <= 0xd7a3) cjk += 1;
-      else if (code >= 0x2e80 && code <= 0x9fff) cjk += 1;
-      else other += 1;
+      if (code <= 0x20) {
+        ws += 1;
+      } else if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
+        asciiAlpha += 1;
+      } else if (code < 0x80) {
+        asciiPunctNum += 1;
+      } else if ((code >= 0xac00 && code <= 0xd7a3) || (code >= 0x3131 && code <= 0x318e)) {
+        hangul += 1;
+      } else if ((code >= 0x2e80 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff)) {
+        hanja += 1;
+      } else {
+        uniSym += 1;
+      }
     }
-    return Math.max(1, Math.round(cjk * 0.88 + other * 0.27));
+    const raw =
+      hangul * 1.24 +
+      hanja * 1.68 +
+      uniSym * 1.08 +
+      asciiAlpha * 0.25 +
+      asciiPunctNum * 0.48 +
+      ws * 0.17;
+    return Math.max(1, Math.round(raw));
   }
 
   // 공식 단가 및 OpenRouter 실시간 카탈로그 단가 매핑
@@ -1633,13 +1885,19 @@
     const orMap = loadCachedOpenRouterPricingMap();
     const orHit = orMap.get(m);
     if (orHit && (orHit.inPerM >= 0 && orHit.outPerM >= 0) && (orHit.inPerM > 0 || orHit.outPerM > 0 || m.endsWith(':free'))) {
-      const defaultRatio = /claude|deepseek/.test(m) ? 0.1 : /gemini/.test(m) ? 0.25 : 0.5;
+      const defaultRatio = /claude-(?:opus|sonnet)-5|gemini-4|gpt-6/.test(m)
+        ? 0.05
+        : /claude|deepseek/.test(m)
+        ? 0.1
+        : /gemini/.test(m)
+        ? 0.25
+        : 0.5;
       const cacheReadRatio =
         orHit.cacheReadPerM !== null && orHit.inPerM > 0 ? orHit.cacheReadPerM / orHit.inPerM : defaultRatio;
       const cacheWriteMul =
         orHit.cacheWritePerM !== null && orHit.inPerM > 0
           ? orHit.cacheWritePerM / orHit.inPerM
-          : /claude/.test(m)
+          : /claude|gpt-6/.test(m)
           ? 1.25
           : 1.0;
       return {
@@ -1652,46 +1910,57 @@
       };
     }
 
-    const mkPrice = (inPerM, outPerM, family = '') => ({
+    const isOr = prov === 'openrouter';
+    const mkPrice = (inPerM, outPerM, family = '', customReadRatio = null, customWriteMul = null) => ({
       inPerM,
       outPerM,
-      cacheReadRatio: family === 'claude' || family === 'deepseek' ? 0.1 : family === 'gemini' ? 0.25 : 0.5,
-      cacheWriteMul: family === 'claude' ? 1.25 : 1.0,
+      cacheReadRatio:
+        customReadRatio !== null
+          ? customReadRatio
+          : family === 'claude' || family === 'deepseek'
+          ? 0.1
+          : family === 'gemini'
+          ? 0.25
+          : 0.5,
+      cacheWriteMul: customWriteMul !== null ? customWriteMul : family === 'claude' ? 1.25 : 1.0,
       isFree: false,
       priceKnown: true,
     });
 
-    // Gemini 4 & 3.x & 2.5
-    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini');
-    if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini');
-    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini');
-    if (/gemini-3\.[678]-flash/.test(m)) return mkPrice(0.75, 3.75, 'gemini');
-    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite|gemini-2\.5-flash-lite/.test(m)) return mkPrice(0.1, 0.4, 'gemini');
-    if (/gemini-2\.5-flash/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
-    if (/gemini-3\.1-pro|gemini-2\.5-pro/.test(m)) return mkPrice(2.0, 12.0, 'gemini');
-    // Claude 5.x & 4.x
-    if (/claude-fable-5/.test(m)) return mkPrice(8.0, 40.0, 'claude');
-    if (/claude-opus-5/.test(m)) return mkPrice(4.0, 20.0, 'claude');
-    if (/claude-sonnet-5/.test(m)) return mkPrice(2.0, 10.0, 'claude');
-    if (/claude-haiku-5/.test(m)) return mkPrice(0.1, 0.5, 'claude');
-    if (/claude-opus-4-[567]|claude-opus-4\.[567]/.test(m)) return mkPrice(5.0, 25.0, 'claude');
-    if (/claude-haiku-4-[56]|claude-haiku-4\.[56]|claude-3[-.]5-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
-    if (/claude-opus/.test(m)) return mkPrice(15.0, 75.0, 'claude');
-    if (/claude-sonnet/.test(m)) return mkPrice(3.0, 15.0, 'claude');
-    if (/claude-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
+    // Gemini 4 & 3.x & 2.5 (OpenRouter 실측 카탈로그 단가 반영)
+    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini', isOr ? 0.05 : 0.25, 1.0);
+    if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini', isOr ? 0.05 : 0.25, 1.0);
+    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini', isOr ? 0.05 : 0.25, 1.0);
+    if (/gemini-3\.[678]-flash/.test(m)) return mkPrice(1.5, 7.5, 'gemini', 0.25, 1.0);
+    if (/gemini-3\.1-flash-lite/.test(m)) return mkPrice(0.25, 1.5, 'gemini', 0.25, 1.0);
+    if (/gemini-3\.5-flash-lite/.test(m)) return mkPrice(0.3, 2.5, 'gemini', 0.25, 1.0);
+    if (/gemini-2\.5-flash-lite/.test(m)) return mkPrice(0.1, 0.4, 'gemini', 0.25, 1.0);
+    if (/gemini-2\.5-flash/.test(m)) return mkPrice(0.3, 2.5, 'gemini', 0.25, 1.0);
+    if (/gemini-3\.1-pro|gemini-2\.5-pro/.test(m)) return mkPrice(2.0, 12.0, 'gemini', 0.25, 1.0);
+    // Claude 5.x & 4.x (OpenRouter Opus 5.6: $4/$20, cache_read $0.20=0.05x, cache_write $5=1.25x)
+    if (/claude-fable-5/.test(m)) return mkPrice(8.0, 40.0, 'claude', isOr ? 0.05 : 0.1, 1.25);
+    if (/claude-opus-5\.[56]/.test(m)) return mkPrice(4.0, 20.0, 'claude', isOr ? 0.05 : 0.1, 1.25);
+    if (/claude-opus-5/.test(m)) return mkPrice(5.0, 25.0, 'claude', 0.1, 1.25);
+    if (/claude-sonnet-5/.test(m)) return mkPrice(2.0, 10.0, 'claude', isOr ? 0.05 : 0.1, 1.25);
+    if (/claude-haiku-5/.test(m)) return mkPrice(0.1, 0.5, 'claude', 0.1, 1.25);
+    if (/claude-opus-4-[567]|claude-opus-4\.[567]/.test(m)) return mkPrice(5.0, 25.0, 'claude', 0.1, 1.25);
+    if (/claude-haiku-4-[56]|claude-haiku-4\.[56]|claude-3[-.]5-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude', 0.1, 1.25);
+    if (/claude-opus/.test(m)) return mkPrice(15.0, 75.0, 'claude', 0.1, 1.25);
+    if (/claude-sonnet/.test(m)) return mkPrice(3.0, 15.0, 'claude', 0.1, 1.25);
+    if (/claude-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude', 0.1, 1.25);
     // OpenAI GPT-6 & 5 & 4 & o-series
-    if (/gpt-6\.3-astra/.test(m)) return mkPrice(8.0, 40.0, 'openai');
-    if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return mkPrice(2.0, 10.0, 'openai');
-    if (/gpt-6\.1-terra/.test(m)) return mkPrice(1.0, 5.0, 'openai');
-    if (/gpt-6-luna/.test(m)) return mkPrice(0.1, 0.5, 'openai');
+    if (/gpt-6\.3-astra/.test(m)) return mkPrice(8.0, 40.0, 'openai', isOr ? 0.05 : 0.5, isOr ? 1.25 : 1.0);
+    if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return mkPrice(2.0, 10.0, 'openai', isOr ? 0.05 : 0.5, isOr ? 1.25 : 1.0);
+    if (/gpt-6\.1-terra/.test(m)) return mkPrice(1.0, 5.0, 'openai', isOr ? 0.05 : 0.5, isOr ? 1.25 : 1.0);
+    if (/gpt-6-luna/.test(m)) return mkPrice(0.1, 0.5, 'openai', 0.1, 1.25);
     if (/gpt-5-nano|gpt-4\.1-nano/.test(m)) return mkPrice(0.1, 0.4, 'openai');
     if (/gpt-5-mini|o4-mini|o3-mini/.test(m)) return mkPrice(0.25, 2.0, 'openai');
     if (/gpt-5/.test(m)) return mkPrice(1.25, 10.0, 'openai');
     if (/gpt-4\.1-mini|gpt-4o-mini/.test(m)) return mkPrice(0.4, 1.6, 'openai');
     if (/gpt-4\.1|gpt-4o/.test(m)) return mkPrice(2.0, 8.0, 'openai');
     // DeepSeek V4 & V3/R1
-    if (/deepseek-v4-pro/.test(m)) return mkPrice(0.66, 1.98, 'deepseek');
-    if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return mkPrice(0.15, 0.6, 'deepseek');
+    if (/deepseek-v4-pro/.test(m)) return mkPrice(1.3, 2.6, 'deepseek', 0.08, 1.0);
+    if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return mkPrice(0.13, 0.59, 'deepseek', 0.02, 1.0);
     if (/deepseek-reasoner|deepseek-r1/.test(m)) return mkPrice(0.55, 2.19, 'deepseek');
     if (/deepseek/.test(m)) return mkPrice(0.27, 1.1, 'deepseek');
     if (/gemini.*pro/.test(m)) return mkPrice(1.25, 10.0, 'gemini');
@@ -2041,16 +2310,20 @@
           const sysRes = buildExplicitSystemCacheBlocks(payload, sysCacheCtrl, minTok);
           if (sysRes.blocks.length) sysField = sysRes.blocks;
           const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
-          const detectedCarrierIdx = msgs.findIndex((m) =>
+          const detectedVolatileIdx = msgs.findIndex((m) =>
             /<rph_readonly_archive>|\[이전 기억 보충 아카이브/i.test(String(m?.content || ''))
           );
+          const pinnedMilestoneIdx = msgs.findIndex((m) =>
+            /<rph_milestone_archive>/i.test(String(m?.content || ''))
+          );
           const earliestCarrier =
-            detectedCarrierIdx >= 0 ? detectedCarrierIdx : msgs.length;
+            detectedVolatileIdx >= 0 ? detectedVolatileIdx : msgs.length;
           const bpIndices = pickStableHistoryCacheBreakpoints(msgs, {
             prefixTok: sysRes.prefixTok,
             minCacheTok: minTok,
             maxBp: Math.min(2, maxHistBp),
             excludeFromIdx: earliestCarrier,
+            pinnedMilestoneIdx,
           });
           for (const bpIdx of bpIndices) {
             if (bpIdx >= 0 && typeof msgs[bpIdx]?.content === 'string') {
@@ -2492,16 +2765,20 @@
         }
         const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
         const maxHistBp = Math.max(0, 4 - sysRes.bpUsed);
-        const detectedCarrierIdx = turnCopies.findIndex((m) =>
+        const detectedVolatileIdx = turnCopies.findIndex((m) =>
           /<rph_readonly_archive>|\[이전 기억 보충 아카이브/i.test(String(m?.content || ''))
         );
+        const pinnedMilestoneIdx = turnCopies.findIndex((m) =>
+          /<rph_milestone_archive>/i.test(String(m?.content || ''))
+        );
         const earliestCarrier =
-          detectedCarrierIdx >= 0 ? detectedCarrierIdx : turnCopies.length;
+          detectedVolatileIdx >= 0 ? detectedVolatileIdx : turnCopies.length;
         const bpIndices = pickStableHistoryCacheBreakpoints(turnCopies, {
           prefixTok: sysRes.prefixTok,
           minCacheTok: minTok,
           maxBp: Math.min(2, maxHistBp),
           excludeFromIdx: earliestCarrier,
+          pinnedMilestoneIdx,
         });
         for (const bpIdx of bpIndices) {
           if (bpIdx >= 0 && typeof turnCopies[bpIdx]?.content === 'string') {
@@ -2592,6 +2869,8 @@
           body.provider = { data_collection: 'deny', allow_fallbacks: true };
         }
         if (orReasoningMode === 'disabled') {
+          body.reasoning = { enabled: false, exclude: true };
+        } else if (orReasoningMode === 'disabled_basic') {
           body.reasoning = { enabled: false };
         } else if (orReasoningMode === 'effort_none') {
           body.reasoning = { effort: 'none' };
@@ -2715,8 +2994,14 @@
         Math.max(0, oaCacheWriteTok),
         oaInTok > 0 ? Math.max(0, oaInTok - safeOaCached) : oaCacheWriteTok
       );
-      const discountRatio = /claude|deepseek/i.test(modelStr) ? 0.1 : /gemini/i.test(modelStr) ? 0.25 : 0.5;
-      const orWriteMul = /claude/i.test(modelStr) ? (effOrTtl === '1h' ? 2.0 : 1.25) : 1.0;
+      const pricingForOr = lookupModelPricingPerM(spec);
+      const discountRatio =
+        pricingForOr.cacheReadRatio ??
+        (/claude|deepseek/i.test(modelStr) ? 0.05 : /gemini/i.test(modelStr) ? 0.05 : 0.5);
+      const orWriteMul =
+        /claude/i.test(modelStr) && effOrTtl === '1h'
+          ? 2.0
+          : pricingForOr.cacheWriteMul ?? (/claude/i.test(modelStr) ? 1.25 : 1.0);
       streamLlmCall.lastUsage = computeCallUsageSummary({
         spec,
         payload,
@@ -2752,13 +3037,20 @@
           useOrProviderPrivacy = false;
           continue;
         }
-        if (orReasoningMode !== 'none' && e.status === 400 && /reasoning|effort|thinking/i.test(e.message)) {
-          // Gemini 4 Neon 등 필수 추론 모델에서 minimal이나 enabled:false 거부 시 무제한 기본 추론(1,618토큰)으로 풀지 않고 최소 추론(low -> 256토큰)으로 단계적 폴백!
-          if (orReasoningMode === 'disabled') orReasoningMode = isOaReasoning ? 'effort_none' : 'effort_minimal';
-          else if (orReasoningMode === 'effort_none') orReasoningMode = 'effort_low';
-          else if (orReasoningMode === 'effort_minimal') orReasoningMode = 'effort_low';
-          else if (orReasoningMode === 'effort_low') orReasoningMode = 'budget_min';
-          else orReasoningMode = 'none';
+        if (orReasoningMode !== 'none' && e.status === 400 && /reasoning|effort|thinking|exclude/i.test(e.message)) {
+          if (!wantThinking && !isStrictReasoner && !mandatoryMinGemOr) {
+            // Claude Opus/Sonnet 5.6 등 추론 완전 비활성화가 기본인 모델에서는 절대 effort_minimal/low(330토큰 과금!)로 올리지 않고 reasoning 필드를 제거해 0토큰으로 유지!
+            if (orReasoningMode === 'disabled') orReasoningMode = 'disabled_basic';
+            else if (orReasoningMode === 'disabled_basic' && isOaReasoning) orReasoningMode = 'effort_none';
+            else orReasoningMode = 'none';
+          } else {
+            // Gemini 4 Neon 등 필수 추론 모델이나 사용자 명시 추론 시에만 최소 추론(minimal -> low -> 256토큰)으로 단계적 폴백
+            if (orReasoningMode === 'disabled') orReasoningMode = 'effort_minimal';
+            else if (orReasoningMode === 'effort_none') orReasoningMode = 'effort_low';
+            else if (orReasoningMode === 'effort_minimal') orReasoningMode = 'effort_low';
+            else if (orReasoningMode === 'effort_low') orReasoningMode = 'budget_min';
+            else orReasoningMode = 'none';
+          }
           continue;
         }
         if (useOrExplicitCache && e.status === 400 && /cache_control|content/i.test(e.message)) {

@@ -108,7 +108,7 @@
   // ==================== 1. 내부 프롬프트 에코 제거 & 인라인 캐리어 기억 역추출기 ====================
   const TAIL_LEAK_PATTERNS = [
     /(?:\n|^)[ \t]*(?:\\?(?:<|&lt;)!--\s*)?(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)(?:_START)?\b[\s\S]*$/i,
-    /(?:\n|^)[ \t]*(?:<|&lt;)rph_readonly_archive\b[\s\S]*$/i,
+    /(?:\n|^)[ \t]*(?:<|&lt;)rph_(?:readonly_archive|milestone_archive|scene_focus)\b[\s\S]*$/i,
     /(?:\n|^)[ \t]*\[RPH-EXT-NOTE\][\s\S]*$/i,
     /(?:\n|^)[ \t]*#\s*RP\s*연속성\s*참고(?=\s|$)[\s\S]*$/,
     /(?:\n|^)[ \t]*지난\s*RP를\s*정리한\s*비노출\s*참고\s*주석이다[\s\S]*$/,
@@ -126,7 +126,7 @@
     // 닫힌 인라인 캐리어 블록 먼저 제거 (중간 삽입형 보호)
     out = out
       .replace(/(?:<|&lt;)!--\s*(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)(?:_START)?\b[\s\S]*?(?:CRACK_RP_(?:HELPER|SETUP)|RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)_END\s*--(?:>|&gt;)/gi, '')
-      .replace(/(?:<|&lt;)rph_readonly_archive\b[\s\S]*?(?:<|&lt;)\/rph_readonly_archive\s*(?:>|&gt;)/gi, '')
+      .replace(/(?:<|&lt;)rph_(?:readonly_archive|milestone_archive|scene_focus)\b[\s\S]*?(?:<|&lt;)\/rph_(?:readonly_archive|milestone_archive|scene_focus)\s*(?:>|&gt;)/gi, '')
       .replace(/(?:<|&lt;)rp_context_manager\b[\s\S]*?(?:<|&lt;)\/rp_context_manager\s*(?:>|&gt;)/gi, '')
       .replace(/\[RPH-EXT-NOTE\][\s\S]*?\[\/RPH-EXT-NOTE\]/gi, '')
       .replace(/\[CB-NOTE\][\s\S]*?\[\/CB-NOTE\]/gi, '');
@@ -1067,14 +1067,25 @@
     if (L?.estimateTextTokens) return L.estimateTextTokens(text);
     const s = String(text || '');
     if (!s) return 0;
-    let cjk = 0;
-    let other = 0;
+    let hangul = 0;
+    let hanja = 0;
+    let uniSym = 0;
+    let asciiAlpha = 0;
+    let asciiPunctNum = 0;
+    let ws = 0;
     for (let i = 0; i < s.length; i++) {
       const code = s.charCodeAt(i);
-      if ((code >= 0xac00 && code <= 0xd7a3) || (code >= 0x2e80 && code <= 0x9fff)) cjk++;
-      else other++;
+      if (code <= 0x20) ws++;
+      else if ((code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) asciiAlpha++;
+      else if (code < 0x80) asciiPunctNum++;
+      else if ((code >= 0xac00 && code <= 0xd7a3) || (code >= 0x3131 && code <= 0x318e)) hangul++;
+      else if ((code >= 0x2e80 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff)) hanja++;
+      else uniSym++;
     }
-    return Math.max(1, Math.round(cjk * 0.88 + other * 0.27));
+    return Math.max(
+      1,
+      Math.round(hangul * 1.24 + hanja * 1.68 + uniSym * 1.08 + asciiAlpha * 0.25 + asciiPunctNum * 0.48 + ws * 0.17)
+    );
   }
 
   // 한국어 조사 제거 어간 추출 + RisuAI HypaV3 다중 쿼리 최근성 가중치 토큰 추출
@@ -1211,8 +1222,86 @@
   }
 
   // RisuAI HypaV3 + 원본 크랙 RP 도우미 하이브리드 기억 선별 및 메인/서브 캐리어 생성기
-  // - 저장된 5만~10만 자 기억은 100% 보존하되, 매 턴 API 전달 분량은 토큰 예산(또는 사용자 '전체 기억 전달' 설정)으로 정밀 제어!
-  // - 중요/고정 기억 우선 유지 -> 장면 등장인물 관계·인지 선별 -> 최근 사건 기억(45%) -> 현재 대화 관련 과거 기억(55% + 잔여 예산 이월) -> 중복 제거 -> 시간순 재정렬
+  // 의미 단위(불릿·문장 경계) 스마트 압축기 — 문장 중간 절단('…')이나 원본 데이터 훼손 없이 할당 토큰 예산 안에 핵심 문장만 수납
+  function compactLinesSemantically(linesOrText, maxTokens, queryTerms = [], { preferLatest = true, addDeferTag = true } = {}) {
+    if (maxTokens <= 12) return { text: '', deferredCount: 0, compacted: true };
+    const rawStr = Array.isArray(linesOrText) ? linesOrText.join('\n') : String(linesOrText || '').trim();
+    if (!rawStr) return { text: '', deferredCount: 0, compacted: false };
+    if (estimateMemoryTokens(rawStr) <= maxTokens) {
+      return { text: rawStr, deferredCount: 0, compacted: false };
+    }
+
+    const rawLines = rawStr
+      .split('\n')
+      .map((l) => l.trimEnd())
+      .filter((l) => l.trim());
+
+    // 단일 장문 문단인 경우 문장 경계(. ! ? 。)로 분해해 중간 단어 절단을 방지
+    let units = rawLines;
+    let joiner = '\n';
+    if (rawLines.length === 1) {
+      const sents = rawLines[0]
+        .split(/(?<=[.!?。])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (sents.length > 1) {
+        units = sents;
+        joiner = ' ';
+      }
+    }
+
+    const scored = units.map((u, idx) => {
+      const tok = estimateMemoryTokens(u);
+      const rel = queryTerms.length ? computeRelevanceScore(u, queryTerms) : 0;
+      const isPinOrOpen = /\[중요\]|진행중|고정/.test(u) ? 4 : 0;
+      const recencyBonus = preferLatest ? (idx / Math.max(1, units.length - 1)) * 1.8 : ((units.length - 1 - idx) / Math.max(1, units.length - 1)) * 1.2;
+      return { u, idx, tok, score: isPinOrOpen + rel + recencyBonus };
+    });
+
+    const byPriority = [...scored].sort((a, b) => b.score - a.score || (preferLatest ? b.idx - a.idx : a.idx - b.idx));
+    const picked = [];
+    let usedTok = 0;
+    const reserveForNote = addDeferTag ? 10 : 0;
+
+    for (const item of byPriority) {
+      if (usedTok + item.tok + 1 <= Math.max(10, maxTokens - reserveForNote)) {
+        picked.push(item);
+        usedTok += item.tok + 1;
+      }
+    }
+
+    // 단일 문장 자체가 예산보다 길 때만 어절(공백) 경계에서 안전 축약
+    if (!picked.length && byPriority.length) {
+      const words = byPriority[0].u.split(/\s+/);
+      let acc = '';
+      for (const w of words) {
+        const next = acc ? `${acc} ${w}` : w;
+        if (estimateMemoryTokens(next) > Math.max(8, maxTokens - 6)) break;
+        acc = next;
+      }
+      return {
+        text: acc ? `${acc}…` : '',
+        deferredCount: units.length,
+        compacted: true,
+      };
+    }
+
+    picked.sort((a, b) => a.idx - b.idx);
+    const deferredCount = Math.max(0, units.length - picked.length);
+    let outText = picked.map((p) => p.u).join(joiner);
+    if (deferredCount > 0 && addDeferTag && joiner === '\n') {
+      const tag = `  (외 ${deferredCount}건 보관 중)`;
+      if (estimateMemoryTokens(`${outText}\n${tag}`) <= maxTokens) {
+        outText = `${outText}\n${tag}`;
+      }
+    }
+    return { text: outText, deferredCount, compacted: deferredCount > 0 };
+  }
+
+  // RisuAI HypaV3 + 고정 기준(4턴 마일스톤) / 변동 장면(동적 꼬리) 2단 분리 + 하드 토큰 예산 보장 엔진
+  // - 저장된 5만~10만 자 기억은 100% 무손실 보존하되, 스마트 예산 모드에서는 메인+서브+래퍼 합산 토큰이 절대 tokenBudget을 초과하지 않음!
+  // - splitMode(D 혼합 방식): 4턴 주기 기억 정리 시점의 고정 기준 스냅샷(stableBlock)을 동결해 4턴 연속 90~95% 캐시 할인을 받고,
+  //   현재 상황·2턴 인물 변경분·현재 대사 관련 과거 기억만 deltaBlock으로 분리해 캐시 무효화 0% 달성!
   function buildApiMemoryCarriers(
     room,
     ctx = {},
@@ -1224,6 +1313,9 @@
       subEnabled = true,
       tokenBudget = 0,
       sendAll = null,
+      overflowPolicy = '',
+      splitMode = false,
+      omitStaticRoomAssets = false,
       recallHintText = '',
       querySegments = [],
       wrapArchiveTag = true,
@@ -1232,12 +1324,23 @@
   ) {
     const emptyMetrics = {
       mode: 'off',
+      overflowPolicy: 'compress_fit',
+      tokenBudget: 0,
       storedChars: 0,
       storedTokens: 0,
       injectedMainChars: 0,
       injectedMainTokens: 0,
       injectedSubChars: 0,
       injectedSubTokens: 0,
+      injectedStableChars: 0,
+      injectedStableTokens: 0,
+      injectedDeltaChars: 0,
+      injectedDeltaTokens: 0,
+      totalInjectedTokens: 0,
+      budgetHardCapped: true,
+      compactedBlockCount: 0,
+      deferredItemCount: 0,
+      stableMilestoneTurn: 0,
       importantCardCount: 0,
       recentCardCount: 0,
       relevantCardCount: 0,
@@ -1250,27 +1353,35 @@
       condensedRelationCount: 0,
     };
     if (room?.rpMemoryEnabled === false) {
-      return { mainBlock: '', subBlock: '', metrics: emptyMetrics };
+      return { mainBlock: '', subBlock: '', stableBlock: '', deltaBlock: '', metrics: emptyMetrics };
     }
 
     const mem = room?.rpMemory ? ensureRichMemory(room.rpMemory) : null;
     const flags = normalizeRpFlags(room);
+    const resolvedPolicy = String(
+      overflowPolicy || prefs?.rpBudgetOverflowPolicy || 'compress_fit'
+    ).toLowerCase();
     const isSendAll =
       sendAll !== null
         ? Boolean(sendAll)
         : Boolean(
-            room?.rpSendAllMemory ||
+            resolvedPolicy === 'all' ||
+              resolvedPolicy === 'expand_sub' ||
+              room?.rpSendAllMemory ||
               prefs?.rpSendAllMemory ||
               prefs?.rpMemorySelectionMode === 'all'
           );
+    const useSemanticCompress = !isSendAll && resolvedPolicy !== 'strict_priority';
 
     const mainCharCap = Math.max(3000, Math.min(MAX_MEMORY_BUDGET_CHARS, Number(maxChars) || DEFAULT_MEMORY_BUDGET_CHARS));
     const subCharCap = Math.max(3000, Math.min(MAX_MEMORY_BUDGET_CHARS, Number(subMaxChars) || DEFAULT_MEMORY_BUDGET_CHARS));
     const effectiveTokenBudget = isSendAll
-      ? Math.max(35000, Math.round(mainCharCap * 0.9))
+      ? Math.max(45000, Math.round((mainCharCap + (subEnabled ? subCharCap : 0)) * 1.15))
       : Math.max(600, Number(tokenBudget || prefs?.rpMemoryTokenBudget) || 1850);
 
     let usedAnyEnPack = false;
+    let compactedBlockCount = 0;
+    let deferredItemCount = 0;
     const weightedTerms = extractWeightedRecallTerms(recallHintText, querySegments);
     const sceneCorpus = [
       recallHintText,
@@ -1294,19 +1405,628 @@
     let dedupedCount = 0;
     let condensedRelationCount = 0;
 
-    const coreBlocks = [];
+    // 저장소 전체 분량(storedChars / storedTokens) 정밀 계측
+    if (mem) {
+      if (flags.useSituation) {
+        if (mem.currentSituation?.trim()) {
+          const t = resolveEnPackedText(mem, mem.currentSituation, useEnPack).text;
+          storedChars += mem.currentSituation.trim().length;
+          storedTokens += estimateMemoryTokens(t);
+        }
+        const openFs =
+          Array.isArray(mem.threadsList) && mem.threadsList.length
+            ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+            : String(mem.foreshadowing || '').trim();
+        if (openFs) {
+          const t = resolveEnPackedText(mem, openFs, useEnPack).text;
+          storedChars += openFs.length;
+          storedTokens += estimateMemoryTokens(t);
+        }
+        const tlTxt =
+          Array.isArray(mem.timelineList) && mem.timelineList.length
+            ? formatTimelineToText(mem.timelineList)
+            : String(mem.timeline || '').trim();
+        if (tlTxt) {
+          storedChars += tlTxt.length;
+          storedTokens += estimateMemoryTokens(tlTxt);
+        }
+        if (mem.eventLog?.trim()) {
+          storedChars += mem.eventLog.trim().length;
+          storedTokens += estimateMemoryTokens(mem.eventLog);
+        }
+      }
+      if (flags.useRelations) {
+        for (const a of mem.actors || []) {
+          if (a && a.name && !a.isPlayer && (a.role || a.profile)) {
+            const ln = `${a.name}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`;
+            storedChars += ln.length;
+            storedTokens += estimateMemoryTokens(ln);
+          }
+        }
+        for (const r of mem.relations || []) {
+          if (r && (r.from || r.relation || r.knows || r.trajectory || r.unresolved)) {
+            const ln = `${r.from || '?'} → ${r.to || '상대'}: ${[r.relation, r.trajectory, r.unresolved, r.speech, r.knows, r.secrets].filter(Boolean).join(' | ')}`;
+            storedChars += ln.length;
+            storedTokens += estimateMemoryTokens(ln);
+          }
+        }
+        for (const f of mem.facts || []) {
+          if (f && f.enabled !== false && f.statement) {
+            storedChars += f.statement.length;
+            storedTokens += estimateMemoryTokens(f.statement);
+          }
+        }
+      }
+      if (flags.useSummaryCards && Array.isArray(mem.summaryCards)) {
+        for (const c of mem.summaryCards) {
+          if (c && c.enabled !== false && !c.excluded && (c.title || c.summary)) {
+            const ln = `• [${c.title || '기억'}] ${resolveEnPackedText(mem, c.summary || '', useEnPack).text}`;
+            storedChars += ln.length;
+            storedTokens += estimateMemoryTokens(ln);
+          }
+        }
+      }
+    }
+
+    const headerLines = [
+      `# RP 연속성 참고`,
+      `지난 RP를 정리한 비노출 참고 주석이다. 표제·안내·형식은 출력하지 않고 기존 RP 형식으로만 이어 쓴다.`,
+      `- 사용자 직접 정정·고정 설정·이후 RP의 확정 변화가 이 기록보다 우선한다.`,
+    ];
+    const footerLine = `[비노출 참고 주석 끝]`;
+
+    // 하드 토큰 상한 집행 도우미: 최종 조립 문자열(래퍼 태그 포함)이 maxAllowedTokens를 단 1토큰도 넘지 않도록 완전한 줄 단위로 정리
+    const enforceExactBlockTokenCap = (rawParts, hdrLines, wrapTagName, maxAllowedTokens, charLimit) => {
+      if (!rawParts.length || maxAllowedTokens <= 24) return '';
+      const openTag = wrapTagName ? `<${wrapTagName}>\n` : '';
+      const closeTag = wrapTagName ? `\n</${wrapTagName}>` : '';
+      const buildStr = (bodyLines) => {
+        const inner = R.applyMacros(`${hdrLines.join('\n')}\n\n${bodyLines.join('\n')}\n${footerLine}`, ctx);
+        const charTrimmed =
+          inner.length > charLimit
+            ? `${inner.slice(0, Math.max(80, charLimit - 28)).replace(/\n[^\n]*$/, '').trimEnd()}\n${footerLine}`
+            : inner;
+        return `${openTag}${charTrimmed}${closeTag}`;
+      };
+
+      const flatLines = rawParts.join('\n\n').split('\n');
+      let candidate = buildStr(flatLines);
+      if (isSendAll || estimateMemoryTokens(candidate) <= maxAllowedTokens) {
+        return candidate;
+      }
+
+      // 줄(불릿/섹션) 단위로 뒤에서부터 제거하되 빈 섹션 헤더('- 연표:' 등)가 남지 않게 정리
+      const working = [...flatLines];
+      while (working.length > 1 && estimateMemoryTokens(buildStr(working)) > maxAllowedTokens) {
+        working.pop();
+        deferredItemCount++;
+        while (working.length > 0 && /^(?:-\s*[^:\n]+:|\[[^\]]+\])\s*$/.test(working[working.length - 1].trim())) {
+          working.pop();
+        }
+      }
+      candidate = working.length ? buildStr(working) : '';
+      if (candidate && estimateMemoryTokens(candidate) > maxAllowedTokens) {
+        return '';
+      }
+      return candidate;
+    };
+
+    const stableMilestoneTurn = Math.max(
+      0,
+      Number(mem?.lastMemorySummarizedTurn ?? mem?.lastSummarizedTurn) || 0
+    );
+
+    // ==================== [모드 D 전용] 4턴 마일스톤 동결 기준 기억(stableBlock) + 장면 변동 기억(deltaBlock) 2단 분리 ====================
+    if (splitMode && mem) {
+      const stableEditSig = tinyHash(
+        JSON.stringify({
+          ms: stableMilestoneTurn,
+          en: useEnPack,
+          tb: effectiveTokenBudget,
+          all: isSendAll,
+          pol: resolvedPolicy,
+          fl: flags,
+          pins: (mem.summaryCards || [])
+            .filter((c) => c && (c.pinned || c.userEdited))
+            .map((c) => `${c.id}:${c.title}:${(c.summary || '').length}`),
+          relPins: (mem.relations || [])
+            .filter((r) => r && (r.pinned || r.userEdited))
+            .map((r) => `${r.from}->${r.to}:${(r.relation || '').length}`),
+          fs: stableMilestoneTurn > 0 ? String(mem.foreshadowing || '').length : 0,
+        })
+      );
+
+      let cachedSnap =
+        room?._rpStableSnapCache && room._rpStableSnapCache.sig === stableEditSig
+          ? room._rpStableSnapCache
+          : null;
+
+      // stableMilestoneTurn > 0이거나 고정 카드/고정 관계가 있을 때만 동결 기준 블록 생성
+      const hasPinnedItems =
+        (mem.summaryCards || []).some((c) => c && c.enabled !== false && (c.pinned || c.userEdited)) ||
+        (mem.relations || []).some((r) => r && (r.pinned || r.userEdited));
+
+      if (!cachedSnap && (stableMilestoneTurn > 0 || hasPinnedItems)) {
+        const stableWrapOverhead = estimateMemoryTokens(
+          `<rph_milestone_archive>\n${headerLines.join('\n')}\n${EN_PACK_GUIDE_NOTE}\n${footerLine}\n</rph_milestone_archive>`
+        ) + 8;
+        const maxStableBudget = isSendAll
+          ? Math.round(effectiveTokenBudget * 0.78)
+          : Math.max(260, Math.floor(effectiveTokenBudget * 0.70));
+        let stableRemTok = Math.max(0, maxStableBudget - stableWrapOverhead);
+        const stableParts = [];
+        const includedCardIds = new Set();
+        const includedRelKeys = new Set();
+        const includedFactIds = new Set();
+        let snapEnUsed = false;
+        let snapSitHash = '';
+
+        // S0) 현재 상황 (4턴 기억 정리 주기에만 갱신되므로 동결 기준 블록에 넣어 95% 캐시 할인을 적용!)
+        if (flags.useSituation && mem.currentSituation?.trim() && stableRemTok > 45) {
+          const sitObj = resolveEnPackedText(mem, mem.currentSituation, useEnPack);
+          if (sitObj.packed) snapEnUsed = true;
+          const sitQuota = isSendAll ? stableRemTok : Math.max(110, Math.floor(stableRemTok * 0.24));
+          const comp = useSemanticCompress
+            ? compactLinesSemantically(sitObj.text, sitQuota, [], { preferLatest: true, addDeferTag: false })
+            : { text: estimateMemoryTokens(sitObj.text) <= sitQuota ? sitObj.text : '', compacted: false };
+          if (comp.text) {
+            if (comp.compacted) compactedBlockCount++;
+            const blk = `- 현재 상황:\n${comp.text}`;
+            const bTok = estimateMemoryTokens(blk);
+            if (bTok <= stableRemTok) {
+              stableParts.push(blk);
+              stableRemTok -= bTok;
+              snapSitHash = tinyHash(mem.currentSituation.trim());
+              registerAccepted(mem.currentSituation);
+            }
+          }
+        }
+
+        // S1) 열린 복선·약속 (4턴 기억 정리 주기에만 갱신되므로 4턴 내내 100% 불변!)
+        if (flags.useSituation && stableRemTok > 45) {
+          const openFs =
+            Array.isArray(mem.threadsList) && mem.threadsList.length
+              ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+              : String(mem.foreshadowing || '').trim();
+          if (openFs) {
+            const obj = resolveEnPackedText(mem, openFs, useEnPack);
+            if (obj.packed) snapEnUsed = true;
+            const fsQuota = isSendAll ? stableRemTok : Math.max(120, Math.floor(stableRemTok * 0.28));
+            const comp = useSemanticCompress
+              ? compactLinesSemantically(obj.text, fsQuota, [], { preferLatest: true })
+              : { text: estimateMemoryTokens(obj.text) <= fsQuota ? obj.text : '', compacted: false, deferredCount: 0 };
+            if (comp.text) {
+              if (comp.compacted) compactedBlockCount++;
+              deferredItemCount += comp.deferredCount || 0;
+              const blk = `- 복선 / 약속:\n${comp.text}`;
+              const bTok = estimateMemoryTokens(blk);
+              if (bTok <= stableRemTok) {
+                stableParts.push(blk);
+                stableRemTok -= bTok;
+                registerAccepted(openFs);
+              }
+            }
+          }
+        }
+
+        // S2) 마일스톤 시점(updatedTurn <= stableMilestoneTurn)의 기준 인물 프로필·관계·인지
+        if (flags.useRelations && stableRemTok > 50) {
+          const relQuota = isSendAll ? stableRemTok : Math.max(140, Math.floor(stableRemTok * 0.36));
+          let relUsed = 0;
+          const baseRelLines = [];
+          const baseRels = (mem.relations || []).filter(
+            (r) =>
+              r &&
+              (r.from || r.relation || r.knows) &&
+              (r.pinned || r.userEdited || !r.updatedTurn || Number(r.updatedTurn) <= stableMilestoneTurn)
+          );
+          for (const r of baseRels) {
+            const rKey = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
+            const relObj = resolveEnPackedText(
+              mem,
+              [r.relation, r.trajectory ? `전환: ${r.trajectory}` : '', r.unresolved ? `쟁점: ${r.unresolved}` : '']
+                .filter(Boolean)
+                .join(' / '),
+              useEnPack
+            );
+            const knObj = resolveEnPackedText(mem, r.knows || '', useEnPack);
+            const secObj = resolveEnPackedText(mem, r.secrets || '', useEnPack);
+            if (relObj.packed || knObj.packed || secObj.packed) snapEnUsed = true;
+            const fullLine =
+              baseRels.length <= 5 || r.pinned || r.userEdited || isSendAll
+                ? `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${relObj.text}${
+                    r.speech ? ` (호칭/말투: ${r.speech})` : ''
+                  }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`
+                : `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${String(relObj.text).split(/[./]/)[0].trim().slice(0, 68)}${
+                    r.speech ? ` (${r.speech})` : ''
+                  }${secObj.text ? ` | 미인지: ${String(secObj.text).slice(0, 54)}` : ''}`;
+            const lTok = estimateMemoryTokens(fullLine);
+            if (relUsed + lTok + 12 <= Math.min(relQuota, stableRemTok)) {
+              baseRelLines.push(fullLine);
+              relUsed += lTok;
+              includedRelKeys.add(rKey);
+            }
+          }
+          if (baseRelLines.length) {
+            const blk = `- 기준 인물 관계 및 인지 (독심 금지):\n${baseRelLines.join('\n')}`;
+            const bTok = estimateMemoryTokens(blk);
+            if (bTok <= stableRemTok) {
+              stableParts.push(blk);
+              stableRemTok -= bTok;
+            }
+          }
+
+          const baseFacts = (mem.facts || []).filter(
+            (f) =>
+              f &&
+              f.enabled !== false &&
+              f.statement &&
+              (f.pinned || f.userEdited || !f.updatedTurn || Number(f.updatedTurn) <= stableMilestoneTurn)
+          );
+          if (baseFacts.length && stableRemTok > 45) {
+            const fLines = [];
+            for (const f of baseFacts.slice(-14)) {
+              const ln = `  - ${f.statement}`;
+              const lt = estimateMemoryTokens(ln);
+              if (lt + 12 <= Math.min(stableRemTok, 180)) {
+                fLines.push(ln);
+                stableRemTok -= lt;
+                if (f.id) includedFactIds.add(f.id);
+              }
+            }
+            if (fLines.length) stableParts.push(`- 확정 인지 사실:\n${fLines.join('\n')}`);
+          }
+        }
+
+        // S3) 고정(pinned/userEdited) 중요 카드 + 마일스톤(<= stableMilestoneTurn) 최근 요약 카드 (recallHintText 무관 동결!)
+        let snapImpCnt = 0;
+        let snapRecCnt = 0;
+        if (flags.useSummaryCards && Array.isArray(mem.summaryCards) && stableRemTok > 35) {
+          const eligibleCards = [];
+          mem.summaryCards.forEach((c, idx) => {
+            if (!c || c.enabled === false || c.excluded || (!c.title && !c.summary)) return;
+            const endT = Number(c.sourceTurnEnd) || 0;
+            const isImp = Boolean(c.pinned || c.userEdited);
+            if (!isImp && endT > stableMilestoneTurn && stableMilestoneTurn > 0) return;
+            const sumObj = resolveEnPackedText(mem, c.summary || '', useEnPack);
+            if (sumObj.packed) snapEnUsed = true;
+            const line = `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}`;
+            const tok = estimateMemoryTokens(line);
+            eligibleCards.push({ c, idx, line, tok, isImp });
+          });
+
+          const pickedSnap = [];
+          for (const it of eligibleCards) {
+            if (!it.isImp) continue;
+            if (it.tok + 14 <= stableRemTok) {
+              pickedSnap.push(it);
+              includedCardIds.add(it.c.id || `idx_${it.idx}`);
+              stableRemTok -= it.tok;
+              snapImpCnt++;
+            }
+          }
+          const recentSnapCap = isSendAll
+            ? stableRemTok
+            : Math.min(stableRemTok, Math.max(220, Math.floor(stableRemTok * 0.48)));
+          let recentSnapUsed = 0;
+          for (let i = eligibleCards.length - 1; i >= 0; i--) {
+            const it = eligibleCards[i];
+            if (it.isImp) continue;
+            if (!isSendAll && recentSnapUsed + it.tok > recentSnapCap && snapRecCnt >= 2) break;
+            if (it.tok + 14 <= stableRemTok) {
+              pickedSnap.push(it);
+              includedCardIds.add(it.c.id || `idx_${it.idx}`);
+              stableRemTok -= it.tok;
+              recentSnapUsed += it.tok;
+              snapRecCnt++;
+            }
+          }
+          if (pickedSnap.length) {
+            pickedSnap.sort((a, b) => a.idx - b.idx);
+            pickedSnap.forEach((p) => registerAccepted(`${p.c.title || ''} ${p.c.summary || ''}`));
+            stableParts.push(`[기준 장기기억 (${pickedSnap.length}장)]\n${pickedSnap.map((p) => p.line).join('\n')}`);
+          }
+        }
+
+        const snapHdr = snapEnUsed ? [...headerLines, EN_PACK_GUIDE_NOTE] : [...headerLines];
+        // enforceExactBlockTokenCap으로 <rph_milestone_archive> 래퍼를 포함한 실제 토큰을 계산한 뒤 내부 본문만 추출
+        const wrappedFull = enforceExactBlockTokenCap(
+          stableParts,
+          snapHdr,
+          'rph_milestone_archive',
+          maxStableBudget,
+          mainCharCap
+        );
+        const innerStable = wrappedFull
+          ? wrappedFull.replace(/^<rph_milestone_archive>\n?|\n?<\/rph_milestone_archive>$/g, '')
+          : '';
+        const stableWrappedTokens = wrappedFull ? estimateMemoryTokens(wrappedFull) : 0;
+
+        cachedSnap = {
+          sig: stableEditSig,
+          innerText: innerStable,
+          wrappedTokens: stableWrappedTokens,
+          sitHash: snapSitHash,
+          includedCardIds: [...includedCardIds],
+          includedRelKeys: [...includedRelKeys],
+          includedFactIds: [...includedFactIds],
+          importantCardCount: snapImpCnt,
+          recentCardCount: snapRecCnt,
+          enUsed: snapEnUsed,
+        };
+        if (room && typeof room === 'object') {
+          room._rpStableSnapCache = cachedSnap;
+        }
+      }
+
+      const stableText = cachedSnap?.innerText || '';
+      const stableWrappedTok = cachedSnap?.wrappedTokens || 0;
+      const stableCardSet = new Set(cachedSnap?.includedCardIds || []);
+      const stableRelSet = new Set(cachedSnap?.includedRelKeys || []);
+      const stableFactSet = new Set(cachedSnap?.includedFactIds || []);
+      if (cachedSnap?.enUsed) usedAnyEnPack = true;
+
+      // D2) 장면 변동 기억(deltaBlock): 남은 토큰 예산(effectiveTokenBudget - stableWrappedTok) 안에서만 엄격 조립!
+      const remainingForDelta = Math.max(0, effectiveTokenBudget - stableWrappedTok);
+      const deltaHdr = [
+        `# 현재 장면 기억 보충`,
+        `기준 기억 이후 갱신된 현재 상황·인물 태도 변화 및 지금 대화와 직접 관련된 과거 기억이다.`,
+      ];
+      const deltaWrapOverhead = estimateMemoryTokens(`<rph_scene_focus>\n${deltaHdr.join('\n')}\n${footerLine}\n</rph_scene_focus>`) + 6;
+      let deltaAvailTok = Math.max(0, remainingForDelta - deltaWrapOverhead);
+      const deltaParts = [];
+
+      // (a) 현재 상황 (기준 블록 이후 사용자가 수동 편집했거나 초기 1~4턴 구간일 때만 델타에 추가 — 중복 전송 및 불필요한 래퍼 과금 0%!)
+      const curSitTrim = String(mem.currentSituation || '').trim();
+      const sitAlreadyInStable = Boolean(stableText && curSitTrim && cachedSnap?.sitHash === tinyHash(curSitTrim));
+      if (flags.useSituation && curSitTrim && !sitAlreadyInStable && deltaAvailTok > 28) {
+        const sitObj = resolveEnPackedText(mem, curSitTrim, useEnPack);
+        if (sitObj.packed) usedAnyEnPack = true;
+        const sitQuota = isSendAll ? deltaAvailTok : Math.min(deltaAvailTok, Math.max(110, Math.floor(remainingForDelta * 0.48)));
+        const comp = useSemanticCompress
+          ? compactLinesSemantically(sitObj.text, sitQuota, weightedTerms, { preferLatest: true, addDeferTag: false })
+          : { text: estimateMemoryTokens(sitObj.text) <= sitQuota ? sitObj.text : '', compacted: false };
+        if (comp.text) {
+          if (comp.compacted) compactedBlockCount++;
+          const blk = `- 현재 상황:\n${comp.text}`;
+          const bTok = estimateMemoryTokens(blk);
+          if (bTok <= deltaAvailTok) {
+            deltaParts.push(blk);
+            deltaAvailTok -= bTok;
+            registerAccepted(curSitTrim);
+          }
+        }
+      }
+
+      // (b) stableMilestoneTurn이 아직 0일 때(1~4턴 초기 구간)의 열린 복선
+      if (!stableText && flags.useSituation && deltaAvailTok > 35) {
+        const openFs =
+          Array.isArray(mem.threadsList) && mem.threadsList.length
+            ? formatThreadsToText(mem.threadsList, { includeClosed: false })
+            : String(mem.foreshadowing || '').trim();
+        if (openFs) {
+          const obj = resolveEnPackedText(mem, openFs, useEnPack);
+          const comp = compactLinesSemantically(obj.text, Math.min(deltaAvailTok, 180), weightedTerms, { preferLatest: true });
+          if (comp.text) {
+            const blk = `- 복선 / 약속:\n${comp.text}`;
+            const bTok = estimateMemoryTokens(blk);
+            if (bTok <= deltaAvailTok) {
+              deltaParts.push(blk);
+              deltaAvailTok -= bTok;
+            }
+          }
+        }
+      }
+
+      // (c) 2턴 인물 정리로 기준 마일스톤 이후 새로 갱신된 인물 관계·인지 변경분 또는 현재 장면 등장인물 보충 (최대 45% 쿼터로 제한해 장면 관련 카드 예산 보장!)
+      if (flags.useRelations && deltaAvailTok > 35) {
+        const relDeltaCap = isSendAll ? deltaAvailTok : Math.max(90, Math.floor(deltaAvailTok * 0.45));
+        let relDeltaUsed = 0;
+        const deltaRels = (mem.relations || []).filter((r) => {
+          if (!r || (!r.from && !r.relation && !r.knows)) return false;
+          if (Number(r.updatedTurn) > stableMilestoneTurn) return true;
+          const rKey = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
+          if (stableRelSet.has(rKey)) return false;
+          const fromLow = String(r.from || '').trim().toLowerCase();
+          return activeActors.size > 0 && activeActors.has(fromLow);
+        });
+        if (deltaRels.length) {
+          const dRelLines = [];
+          for (const r of deltaRels) {
+            const line = `  - ${r.from || '?'} → ${r.to || ctx.userName || '상대'}: ${[
+              r.relation,
+              r.trajectory ? `전환: ${r.trajectory}` : '',
+              r.unresolved ? `쟁점: ${r.unresolved}` : '',
+            ]
+              .filter(Boolean)
+              .join(' / ')}${r.speech ? ` (호칭: ${r.speech})` : ''}${r.knows ? ` | 아는 사실: ${r.knows}` : ''}${
+              r.secrets ? ` | 미인지/오해: ${r.secrets}` : ''
+            }`;
+            const lt = estimateMemoryTokens(line);
+            if (relDeltaUsed + lt + 12 <= relDeltaCap && lt + 12 <= deltaAvailTok) {
+              dRelLines.push(line);
+              relDeltaUsed += lt;
+              deltaAvailTok -= lt;
+            }
+          }
+          if (dRelLines.length) deltaParts.push(`- 최신 인물 태도 · 인지 갱신:\n${dRelLines.join('\n')}`);
+        }
+
+        const deltaFacts = (mem.facts || []).filter(
+          (f) => f && f.enabled !== false && f.statement && Number(f.updatedTurn) > stableMilestoneTurn
+        );
+        if (deltaFacts.length && deltaAvailTok > 30) {
+          const dfLines = [];
+          for (const f of deltaFacts.slice(-6)) {
+            const ln = `  - ${f.statement}`;
+            const lt = estimateMemoryTokens(ln);
+            if (lt + 10 <= deltaAvailTok) {
+              dfLines.push(ln);
+              deltaAvailTok -= lt;
+            }
+          }
+          if (dfLines.length) deltaParts.push(`- 최신 인지 변화:\n${dfLines.join('\n')}`);
+        }
+      }
+
+      // (d) 현재 사용자 발화(recallHintText)로 검색된 관련 과거 기억 카드 + 기준 마일스톤 이후 신규 카드 (기준 블록에 없는 카드만!)
+      let deltaRelCardCnt = 0;
+      let deltaRecCardCnt = 0;
+      const allActiveCards = flags.useSummaryCards
+        ? (mem.summaryCards || []).filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary))
+        : [];
+      const deltaCardPool = [];
+      allActiveCards.forEach((c, idx) => {
+        const cid = c.id || `idx_${idx}`;
+        if (stableCardSet.has(cid)) return;
+        const rawCombined = `${c.title || ''} ${c.summary || ''}`.trim();
+        if (!isSendAll && isNearDuplicateMemoryText(rawCombined, acceptedTokenSets, acceptedRawStrings)) {
+          dedupedCount++;
+          return;
+        }
+        const sumObj = resolveEnPackedText(mem, c.summary || '', useEnPack);
+        const line = `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}`;
+        const tok = estimateMemoryTokens(line);
+        const relScore = weightedTerms.length ? computeRelevanceScore(rawCombined, weightedTerms) : 0;
+        const isPostMilestone = Number(c.sourceTurnEnd) > stableMilestoneTurn;
+        deltaCardPool.push({ c, idx, line, tok, relScore, isPostMilestone, isImp: Boolean(c.pinned || c.userEdited) });
+      });
+
+      deltaCardPool.sort(
+        (a, b) =>
+          Number(b.isImp) - Number(a.isImp) ||
+          Number(b.isPostMilestone) - Number(a.isPostMilestone) ||
+          b.relScore - a.relScore ||
+          b.idx - a.idx
+      );
+
+      const pickedDeltaCards = [];
+      for (const item of deltaCardPool) {
+        if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0 && weightedTerms.length > 0) {
+          continue;
+        }
+        if (item.tok + 12 <= deltaAvailTok) {
+          pickedDeltaCards.push(item);
+          deltaAvailTok -= item.tok;
+          if (item.isPostMilestone) deltaRecCardCnt++;
+          else deltaRelCardCnt++;
+        }
+      }
+      if (pickedDeltaCards.length) {
+        pickedDeltaCards.sort((a, b) => a.idx - b.idx);
+        deltaParts.push(`[장면 관련 추가 기억 (${pickedDeltaCards.length}장)]\n${pickedDeltaCards.map((x) => x.line).join('\n')}`);
+      }
+
+      const wrappedDeltaFull =
+        deltaParts.length && remainingForDelta > 30
+          ? enforceExactBlockTokenCap(deltaParts, deltaHdr, 'rph_scene_focus', remainingForDelta, subCharCap)
+          : '';
+      const innerDelta = wrappedDeltaFull
+        ? wrappedDeltaFull.replace(/^<rph_scene_focus>\n?|\n?<\/rph_scene_focus>$/g, '')
+        : '';
+      const deltaWrappedTok = wrappedDeltaFull ? estimateMemoryTokens(wrappedDeltaFull) : 0;
+
+      const totalSentCards = (cachedSnap?.importantCardCount || 0) + (cachedSnap?.recentCardCount || 0) + pickedDeltaCards.length;
+      const totalInjectedTok = stableWrappedTok + deltaWrappedTok;
+      const splitMetrics = {
+        mode: isSendAll ? 'all' : 'smart_hybrid_d',
+        overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
+        tokenBudget: effectiveTokenBudget,
+        storedChars,
+        storedTokens,
+        injectedMainChars: stableText.length,
+        injectedMainTokens: stableWrappedTok,
+        injectedSubChars: innerDelta.length,
+        injectedSubTokens: deltaWrappedTok,
+        injectedStableChars: stableText.length,
+        injectedStableTokens: stableWrappedTok,
+        injectedDeltaChars: innerDelta.length,
+        injectedDeltaTokens: deltaWrappedTok,
+        totalInjectedTokens: totalInjectedTok,
+        budgetHardCapped: isSendAll || totalInjectedTok <= effectiveTokenBudget,
+        compactedBlockCount,
+        deferredItemCount: Math.max(deferredItemCount, Math.max(0, allActiveCards.length - totalSentCards)),
+        stableMilestoneTurn,
+        importantCardCount: cachedSnap?.importantCardCount || 0,
+        recentCardCount: (cachedSnap?.recentCardCount || 0) + deltaRecCardCnt,
+        relevantCardCount: deltaRelCardCnt,
+        subOverflowCount: pickedDeltaCards.length,
+        omittedCardCount: Math.max(0, allActiveCards.length - totalSentCards - dedupedCount),
+        dedupedCount,
+        totalActiveCards: allActiveCards.length,
+        queryTerms: weightedTerms.slice(0, 12).map((x) => x.term),
+        activeSceneActors: [...activeActors],
+        condensedRelationCount,
+      };
+
+      return {
+        mainBlock: stableText,
+        subBlock: '',
+        stableBlock: stableText,
+        deltaBlock: innerDelta,
+        metrics: splitMetrics,
+      };
+    }
+
+    // ==================== [모드 A / B / C 공통] 단일/메인+서브 조립 (하드 토큰 예산 100% 엄수 · 우회 0건!) ====================
+    const wrapTagForMain = wrapArchiveTag ? 'rph_readonly_archive' : '';
+    const baseWrapOverhead = estimateMemoryTokens(
+      `${wrapTagForMain ? `<${wrapTagForMain}>\n` : ''}${headerLines.join('\n')}\n${EN_PACK_GUIDE_NOTE}\n${footerLine}${
+        wrapTagForMain ? `\n</${wrapTagForMain}>` : ''
+      }`
+    ) + 8;
+
+    let availableTokens = Math.max(0, effectiveTokenBudget - baseWrapOverhead);
+    let remainingChars = Math.max(1200, mainCharCap - headerLines.join('\n').length - 80);
+
+    const acceptedCoreBlocks = [];
     const overflowPoolEntries = [];
 
+    const tryPushCoreBlock = (heading, rawBodyText, softQuotaRatio = 0.35, preferLatest = true) => {
+      const cleanBody = String(rawBodyText || '').trim();
+      if (!cleanBody) return;
+      const fullBlk = `${heading}\n${cleanBody}`;
+      const fullTok = estimateMemoryTokens(fullBlk);
+      const quotaTok = isSendAll
+        ? availableTokens
+        : Math.min(availableTokens, Math.max(90, Math.floor((effectiveTokenBudget - baseWrapOverhead) * softQuotaRatio)));
+
+      if (fullBlk.length <= remainingChars && (isSendAll || fullTok <= quotaTok)) {
+        acceptedCoreBlocks.push(fullBlk);
+        remainingChars = Math.max(0, remainingChars - fullBlk.length - 2);
+        availableTokens = Math.max(0, availableTokens - fullTok);
+        return;
+      }
+
+      if (useSemanticCompress && quotaTok >= 36 && remainingChars >= 160) {
+        const headTok = estimateMemoryTokens(heading) + 2;
+        const comp = compactLinesSemantically(cleanBody, Math.max(20, quotaTok - headTok), weightedTerms, { preferLatest });
+        if (comp.text) {
+          const compBlk = `${heading}\n${comp.text}`;
+          const compTok = estimateMemoryTokens(compBlk);
+          if (compTok <= availableTokens && compBlk.length <= remainingChars) {
+            acceptedCoreBlocks.push(compBlk);
+            remainingChars = Math.max(0, remainingChars - compBlk.length - 2);
+            availableTokens = Math.max(0, availableTokens - compTok);
+            if (comp.compacted) compactedBlockCount++;
+            deferredItemCount += comp.deferredCount || 0;
+            return;
+          }
+        }
+      }
+
+      deferredItemCount++;
+      overflowPoolEntries.push({ kind: 'core_spill', text: fullBlk, tok: fullTok });
+    };
+
     if (mem) {
-      // [1] 현재 상황 및 열린 복선·약속 (항상 최우선 보호)
+      // [1] 현재 상황 및 열린 복선·약속 (우선 배정 쿼터 34%, 절대 예산 초과 우회 없음!)
       if (flags.useSituation) {
         if (mem.currentSituation?.trim()) {
           const obj = resolveEnPackedText(mem, mem.currentSituation, useEnPack);
           if (obj.packed) usedAnyEnPack = true;
-          storedChars += mem.currentSituation.trim().length;
-          storedTokens += estimateMemoryTokens(obj.text);
           registerAccepted(mem.currentSituation);
-          coreBlocks.push(`- 현재 상황:\n${obj.text}`);
+          tryPushCoreBlock('- 현재 상황:', obj.text, 0.22, true);
         }
         const openForeshadow =
           Array.isArray(mem.threadsList) && mem.threadsList.length
@@ -1315,22 +2035,17 @@
         if (openForeshadow) {
           const obj = resolveEnPackedText(mem, openForeshadow, useEnPack);
           if (obj.packed) usedAnyEnPack = true;
-          storedChars += openForeshadow.length;
-          storedTokens += estimateMemoryTokens(obj.text);
           registerAccepted(openForeshadow);
-          coreBlocks.push(`- 복선 / 약속:\n${obj.text}`);
+          tryPushCoreBlock('- 복선 / 약속:', obj.text, 0.18, true);
         }
       }
 
-      // [2] 인물별 관계·호칭·인지 경계 선별 (장면 관련 인물은 전체 상세, 비등장 배경 인물은 1줄 요약 + 서브 보충)
+      // [2] 인물별 관계·호칭·인지 경계 선별 (장면 인물은 상세, 비등장 인물은 1줄 축약, 쿼터 26% 이내 수납)
       if (flags.useRelations) {
         if (Array.isArray(mem.actors) && mem.actors.length) {
           const validActors = mem.actors.filter((a) => a && a.name && !a.isPlayer && (a.role || a.profile));
           const actorLines = [];
           for (const a of validActors) {
-            const rawLine = `${a.name}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`;
-            storedChars += rawLine.length;
-            storedTokens += estimateMemoryTokens(rawLine);
             const nmLow = String(a.name).trim().toLowerCase();
             const isInScene =
               isSendAll ||
@@ -1345,7 +2060,7 @@
               actorLines.push(`  - ${a.name}: ${a.role}`);
             }
           }
-          if (actorLines.length) coreBlocks.push(`- 등장인물 프로필:\n${actorLines.join('\n')}`);
+          if (actorLines.length) tryPushCoreBlock('- 등장인물 프로필:', actorLines.join('\n'), 0.12, false);
         }
 
         if (Array.isArray(mem.relations) && mem.relations.length) {
@@ -1372,9 +2087,6 @@
               r.speech ? ` (호칭/말투: ${r.speech})` : ''
             }${knObj.text ? ` | 아는 사실: ${knObj.text}` : ''}${secObj.text ? ` | 모르는 비밀/오해: ${secObj.text}` : ''}`;
 
-            storedChars += fullLine.length;
-            storedTokens += estimateMemoryTokens(fullLine);
-
             const fromLow = String(r.from || '').trim().toLowerCase();
             const toLow = String(r.to || '').trim().toLowerCase();
             const relRelScore = computeRelevanceScore(fullLine, weightedTerms);
@@ -1400,7 +2112,7 @@
               overflowRelLines.push(fullLine);
             }
           }
-          if (relLines.length) coreBlocks.push(`- 인물 관계 및 인지 경계 (독심 금지):\n${relLines.join('\n')}`);
+          if (relLines.length) tryPushCoreBlock('- 인물 관계 및 인지 경계 (독심 금지):', relLines.join('\n'), 0.22, false);
           if (overflowRelLines.length) {
             overflowPoolEntries.push({
               kind: 'relations',
@@ -1420,10 +2132,7 @@
             .filter((sp) => !coveredPairs.has(`${String(sp.from || '').toLowerCase()}->${String(sp.to || '').toLowerCase()}`))
             .map((sp) => `  - ${sp.from} → ${sp.to || ctx.userName || '상대'}: ${[sp.address, sp.reg, sp.note].filter(Boolean).join(' / ')}`);
           if (extraSpeech.length) {
-            const joinedSp = extraSpeech.join('\n');
-            storedChars += joinedSp.length;
-            storedTokens += estimateMemoryTokens(joinedSp);
-            coreBlocks.push(`- 호칭 / 말투 규칙:\n${joinedSp}`);
+            tryPushCoreBlock('- 호칭 / 말투 규칙:', extraSpeech.join('\n'), 0.08, false);
           }
         }
 
@@ -1436,8 +2145,6 @@
                 ? ` [은폐: ${f.concealments.map((c) => `${c.hider || '?'}→${c.target || '상대'}(${c.strategy || '숨김'})`).join(', ')}]`
                 : '';
             const fLine = `  - ${f.statement}${conc}`;
-            storedChars += fLine.length;
-            storedTokens += estimateMemoryTokens(fLine);
             const fActors = [...(f.knows || []), ...(f.doesNotKnow || []), ...((f.concealments || []).flatMap((c) => [c?.hider, c?.target]))]
               .map((x) => String(x || '').trim().toLowerCase())
               .filter(Boolean);
@@ -1451,78 +2158,45 @@
             if (isRelevantFact) chosenFacts.push(fLine);
           }
           if (chosenFacts.length) {
-            coreBlocks.push(`- 인지 및 은폐 사실:\n${chosenFacts.slice(-24).join('\n')}`);
+            tryPushCoreBlock('- 인지 및 은폐 사실:', chosenFacts.slice(-20).join('\n'), 0.12, true);
           }
         }
       }
 
-      if (flags.useCharacterSlots && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
-        const fixedCharSlots = room.characterSlots.filter(
-          (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
-        );
-        if (fixedCharSlots.length) {
-          const blk = `- 방 캐릭터 설정:\n${fixedCharSlots.map((cs) => `[${cs.title || '캐릭터'}]\n${cs.content.trim()}`).join('\n\n')}`;
-          storedChars += blk.length;
-          storedTokens += estimateMemoryTokens(blk);
-          coreBlocks.push(blk);
+      if (!omitStaticRoomAssets) {
+        if (flags.useCharacterSlots && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
+          const fixedCharSlots = room.characterSlots.filter(
+            (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
+          );
+          if (fixedCharSlots.length) {
+            const body = fixedCharSlots.map((cs) => `[${cs.title || '캐릭터'}]\n${cs.content.trim()}`).join('\n\n');
+            storedChars += body.length;
+            storedTokens += estimateMemoryTokens(body);
+            tryPushCoreBlock('- 방 캐릭터 설정:', body, 0.15, false);
+          }
         }
-      }
-
-      if (flags.useExtraRules && Array.isArray(room?.extraRules) && room.extraRules.length) {
-        const activeExtra = room.extraRules.filter((er) => er && er.enabled !== false && er.content?.trim());
-        if (activeExtra.length) {
-          const blk = `- 방 고정 진행 지침:\n${activeExtra.map((er) => `• ${er.title ? `[${er.title}] ` : ''}${er.content.trim()}`).join('\n')}`;
-          storedChars += blk.length;
-          storedTokens += estimateMemoryTokens(blk);
-          coreBlocks.push(blk);
+        if (flags.useExtraRules && Array.isArray(room?.extraRules) && room.extraRules.length) {
+          const activeExtra = room.extraRules.filter((er) => er && er.enabled !== false && er.content?.trim());
+          if (activeExtra.length) {
+            const body = activeExtra.map((er) => `• ${er.title ? `[${er.title}] ` : ''}${er.content.trim()}`).join('\n');
+            storedChars += body.length;
+            storedTokens += estimateMemoryTokens(body);
+            tryPushCoreBlock('- 방 고정 진행 지침:', body, 0.10, false);
+          }
         }
-      }
-
-      if (flags.useLorebook && Array.isArray(room?.lorebook) && room.lorebook.length) {
-        const anchoredLore = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
-        if (anchoredLore.length) {
-          const blk = `- 상시 참고 자료집:\n${anchoredLore.map((c) => `[${c.title || '자료'}]\n${c.body.trim()}`).join('\n\n')}`;
-          storedChars += blk.length;
-          storedTokens += estimateMemoryTokens(blk);
-          coreBlocks.push(blk);
+        if (flags.useLorebook && Array.isArray(room?.lorebook) && room.lorebook.length) {
+          const anchoredLore = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
+          if (anchoredLore.length) {
+            const body = anchoredLore.map((c) => `[${c.title || '자료'}]\n${c.body.trim()}`).join('\n\n');
+            storedChars += body.length;
+            storedTokens += estimateMemoryTokens(body);
+            tryPushCoreBlock('- 상시 참고 자료집:', body, 0.15, false);
+          }
         }
       }
     }
 
-    const headerLines = [
-      `# RP 연속성 참고`,
-      `지난 RP를 정리한 비노출 참고 주석이다. 표제·안내·형식은 출력하지 않고 기존 RP 형식으로만 이어 쓴다.`,
-      `- 사용자 직접 정정·고정 설정·이후 RP의 확정 변화가 이 기록보다 우선한다.`,
-    ];
-
-    // 코어 상태 토큰 반영 후 요약 카드 / 연표 / 사건 일지에 할당할 가용 토큰 예산 계산 (RisuAI HypaV3 방식)
-    const headerTok = estimateMemoryTokens(headerLines.join('\n')) + 24;
-    let availableTokens = Math.max(0, effectiveTokenBudget - headerTok);
-    let remainingChars = Math.max(1200, mainCharCap - headerLines.join('\n').length - 64);
-
-    const acceptedCoreBlocks = [];
-    for (const blk of coreBlocks) {
-      const bTok = estimateMemoryTokens(blk);
-      if (blk.length <= remainingChars && (isSendAll || bTok <= availableTokens || acceptedCoreBlocks.length < 2)) {
-        acceptedCoreBlocks.push(blk);
-        remainingChars = Math.max(0, remainingChars - blk.length - 2);
-        availableTokens = Math.max(0, availableTokens - bTok);
-      } else if (remainingChars > 260 && availableTokens > 90) {
-        const maxCut = Math.min(remainingChars - 12, Math.max(220, Math.floor(availableTokens * 1.45)));
-        const slicedBlk = blk.slice(0, maxCut).trimEnd() + '\n…';
-        acceptedCoreBlocks.push(slicedBlk);
-        remainingChars = 0;
-        availableTokens = 0;
-      } else {
-        overflowPoolEntries.push({ kind: 'core_spill', text: blk });
-      }
-    }
-
-    // [3] 장기기억 카드 HypaV3 3단계 예산 배분:
-    //   1) 중요/고정 카드(isImportant: pinned || userEdited) 우선 확보
-    //   2) 최근 사건 카드(recentMemoryRatio = 45%) 최신순 확보
-    //   3) 현재 대화 관련 과거 카드(similarMemoryRatio = 55% + 최근 잔여 토큰 이월!) 관련도 점수순 확보
-    //   4) 중복 카드 제거 및 최종 시간순(idx 오름차순) 재정렬
+    // [3] 장기기억 카드 HypaV3 3단계 예산 배분 (잔여 availableTokens 안에서만 엄격 배분!)
     let importantCardCount = 0;
     let recentCardCount = 0;
     let relevantCardCount = 0;
@@ -1542,9 +2216,7 @@
         const pinMark = c.pinned ? '[중요] ' : '';
         const line = `• ${pinMark}[${c.title || '기억'}] ${sumObj.text}`;
         const rawCombined = `${c.title || ''} ${c.summary || ''}`.trim();
-        storedChars += line.length;
         const tok = estimateMemoryTokens(line);
-        storedTokens += tok;
 
         const isImportant = Boolean(c.pinned || c.userEdited);
         if (!isImportant && !isSendAll && isNearDuplicateMemoryText(rawCombined, acceptedTokenSets, acceptedRawStrings)) {
@@ -1556,12 +2228,15 @@
         uniqueCandidates.push({ c, idx, line, tok, isImportant, relScore });
       });
 
+      const sectionHeadTok = 12;
+      let cardPoolTok = Math.max(0, availableTokens - sectionHeadTok);
+
       if (isSendAll) {
         for (const item of uniqueCandidates) {
           if (item.line.length + 1 <= remainingChars - 40) {
             selectedCards.push(item);
             remainingChars -= item.line.length + 1;
-            availableTokens = Math.max(0, availableTokens - item.tok);
+            cardPoolTok = Math.max(0, cardPoolTok - item.tok);
             if (item.isImportant) importantCardCount++;
             else recentCardCount++;
           } else {
@@ -1571,42 +2246,44 @@
       } else {
         const pickedSet = new Set();
 
-        // 3-A) 중요(pinned / userEdited) 기억 우선 확보
-        for (const item of uniqueCandidates) {
-          if (!item.isImportant) continue;
-          if (item.tok <= availableTokens && item.line.length + 1 <= remainingChars - 40) {
+        // 3-A) 중요(pinned / userEdited) 기억 우선 확보 (단, 전체 예산을 독식하지 않도록 관련도+최신순으로 정렬 후 수납)
+        const impSorted = uniqueCandidates
+          .filter((x) => x.isImportant)
+          .sort((a, b) => b.relScore - a.relScore || b.idx - a.idx);
+        const impCapTok = Math.max(120, Math.floor(cardPoolTok * 0.65));
+        let impUsedTok = 0;
+        for (const item of impSorted) {
+          if (item.tok <= cardPoolTok && impUsedTok + item.tok <= impCapTok && item.line.length + 1 <= remainingChars - 40) {
             selectedCards.push(item);
             pickedSet.add(item);
-            availableTokens -= item.tok;
+            cardPoolTok -= item.tok;
+            impUsedTok += item.tok;
             remainingChars -= item.line.length + 1;
             importantCardCount++;
           } else {
             unselectedRankedCards.push(item);
+            deferredItemCount++;
           }
         }
 
-        // 3-B) 최근 사건 기억 (가용 예산의 45%, 최소 1~2장은 연속성을 위해 보장)
-        const recentRatio = 0.45;
-        const reservedRecentTok = Math.floor(availableTokens * recentRatio);
+        // 3-B) 최근 사건 기억 (남은 카드 예산의 45%, 예산 내에서만 선택 — 예산 초과 시 절대 강제 추가 안 함!)
+        const reservedRecentTok = Math.floor(cardPoolTok * 0.45);
         let consumedRecentTok = 0;
         const unusedAfterImp = uniqueCandidates.filter((x) => !pickedSet.has(x));
         for (let i = unusedAfterImp.length - 1; i >= 0; i--) {
           const item = unusedAfterImp[i];
           if (item.line.length + 1 > remainingChars - 40) continue;
-          if (consumedRecentTok + item.tok > reservedRecentTok && recentCardCount >= 1) {
-            break;
-          }
-          if (item.tok > availableTokens) break;
+          if (item.tok > cardPoolTok) continue;
+          if (consumedRecentTok + item.tok > reservedRecentTok && recentCardCount >= 1) break;
           selectedCards.push(item);
           pickedSet.add(item);
           consumedRecentTok += item.tok;
-          availableTokens -= item.tok;
+          cardPoolTok -= item.tok;
           remainingChars -= item.line.length + 1;
           recentCardCount++;
         }
 
-        // 3-C) 현재 대화와 관련된 과거 기억 검색 (55% + 최근 기억 미사용 토큰 전액 이월 — RisuAI hypav3.ts 동일 원리)
-        let reservedRelevantTok = availableTokens;
+        // 3-C) 현재 대화와 관련된 과거 기억 검색 (남은 카드 예산 전액 이월)
         const remainingPool = uniqueCandidates
           .filter((x) => !pickedSet.has(x))
           .sort((a, b) => b.relScore - a.relScore || b.idx - a.idx);
@@ -1616,11 +2293,10 @@
             unselectedRankedCards.push(item);
             continue;
           }
-          if (item.tok <= reservedRelevantTok && item.line.length + 1 <= remainingChars - 40) {
+          if (item.tok <= cardPoolTok && item.line.length + 1 <= remainingChars - 40) {
             selectedCards.push(item);
             pickedSet.add(item);
-            reservedRelevantTok -= item.tok;
-            availableTokens -= item.tok;
+            cardPoolTok -= item.tok;
             remainingChars -= item.line.length + 1;
             relevantCardCount++;
           } else {
@@ -1629,11 +2305,13 @@
         }
       }
 
+      if (selectedCards.length) {
+        availableTokens = Math.max(0, cardPoolTok);
+      }
+
       omittedCardCount = unselectedRankedCards.length;
-      if (unselectedRankedCards.length) {
-        for (const sp of unselectedRankedCards) {
-          overflowPoolEntries.push({ kind: 'card', idx: sp.idx, text: sp.line });
-        }
+      for (const sp of unselectedRankedCards) {
+        overflowPoolEntries.push({ kind: 'card', idx: sp.idx, text: sp.line, tok: sp.tok });
       }
     }
 
@@ -1644,14 +2322,12 @@
     }
 
     // [4] 연표 및 사건 일지 (이미 선택된 기억 카드와 중복되는 사건 줄은 자동 제거하여 이중 과금 차단!)
-    if (mem && flags.useSituation) {
+    if (mem && flags.useSituation && availableTokens > 30) {
       const tlineText =
         Array.isArray(mem.timelineList) && mem.timelineList.length
           ? formatTimelineToText(mem.timelineList)
           : String(mem.timeline || '').trim();
       if (tlineText) {
-        storedChars += tlineText.length;
-        storedTokens += estimateMemoryTokens(tlineText);
         const rawLines = tlineText.split('\n').filter(Boolean);
         const keptTl = [];
         const spillTl = [];
@@ -1663,7 +2339,7 @@
           }
           const lnTok = estimateMemoryTokens(ln);
           const rel = weightedTerms.length ? computeRelevanceScore(ln, weightedTerms) : 1;
-          if ((isSendAll || i >= rawLines.length - 4 || rel > 0) && lnTok <= availableTokens && ln.length + 1 <= remainingChars - 36) {
+          if ((isSendAll || i >= rawLines.length - 4 || rel > 0) && lnTok + 10 <= availableTokens && ln.length + 1 <= remainingChars - 36) {
             keptTl.unshift(ln);
             registerAccepted(ln);
             availableTokens -= lnTok;
@@ -1682,9 +2358,7 @@
         }
       }
 
-      if (mem.eventLog?.trim()) {
-        storedChars += mem.eventLog.trim().length;
-        storedTokens += estimateMemoryTokens(mem.eventLog);
+      if (mem.eventLog?.trim() && availableTokens > 30) {
         const logLines = mem.eventLog.split('\n').map((l) => l.trim()).filter(Boolean);
         const keptLogs = [];
         const spillLogs = [];
@@ -1696,7 +2370,7 @@
           }
           const lnTok = estimateMemoryTokens(ln);
           const rel = weightedTerms.length ? computeRelevanceScore(ln, weightedTerms) : 1;
-          if ((isSendAll || (selectedCards.length === 0 && i >= logLines.length - 4) || rel >= 3.0) && lnTok <= availableTokens && ln.length + 1 <= remainingChars - 36) {
+          if ((isSendAll || (selectedCards.length === 0 && i >= logLines.length - 4) || rel >= 3.0) && lnTok + 10 <= availableTokens && ln.length + 1 <= remainingChars - 36) {
             keptLogs.unshift(ln);
             registerAccepted(ln);
             availableTokens -= lnTok;
@@ -1716,44 +2390,59 @@
       }
     }
 
-    if (includeDynamicAnchor && flags.useSituation) {
+    if (includeDynamicAnchor && flags.useSituation && availableTokens > 30) {
       const anchor = extractRecentAnchor(room);
-      if (anchor && anchor.length <= remainingChars) {
+      if (anchor && anchor.length <= remainingChars && estimateMemoryTokens(anchor) <= availableTokens) {
         finalMainParts.push(anchor);
       }
     }
 
-    if (usedAnyEnPack) headerLines.push(EN_PACK_GUIDE_NOTE);
+    const finalHdrLines = usedAnyEnPack ? [...headerLines, EN_PACK_GUIDE_NOTE] : [...headerLines];
+    const mainBlock = enforceExactBlockTokenCap(
+      finalMainParts,
+      finalHdrLines,
+      wrapTagForMain,
+      effectiveTokenBudget,
+      mainCharCap
+    );
+    const mainTokensActual = mainBlock ? estimateMemoryTokens(mainBlock) : 0;
 
-    let mainBlock = '';
-    if (finalMainParts.length) {
-      let innerMain = R.applyMacros(`${headerLines.join('\n')}\n\n${finalMainParts.join('\n\n')}\n[비노출 참고 주석 끝]`, ctx);
-      if (innerMain.length > mainCharCap) {
-        innerMain = `${innerMain.slice(0, mainCharCap - 24).trimEnd()}\n…\n[비노출 참고 주석 끝]`;
-      }
-      mainBlock = wrapArchiveTag ? `<rph_readonly_archive>\n${innerMain}\n</rph_readonly_archive>` : innerMain;
-    }
-
-    // [5] 원본 RP 도우미 서브 캐리어(그 앞 AI 답변): 사용자가 전체 기억 전달 또는 서브 보조 전달을 켰을 때 메인 상한 초과분 전달
+    // [5] 서브 캐리어(그 앞 AI 답변):
+    // - 스마트 예산 모드(isSendAll === false)에서는 절대로 effectiveTokenBudget을 초과해 몰래 추가 전송하지 않는다!
+    //   (오직 메인 글자수 상한 mainCharCap 때문에 잘렸으면서 토큰 예산이 아직 남아 있을 때만 남은 토큰 예산 내에서만 보조 수납)
+    // - 전체 기억 전달 모드(isSendAll === true)에서는 사용자 설정대로 subCharCap까지 수납
     let subBlock = '';
     let subOverflowCount = 0;
+    const remainingTotalTokenBudget = Math.max(0, effectiveTokenBudget - mainTokensActual);
+    const subWrapOverhead = estimateMemoryTokens(
+      `${wrapTagForMain ? `<${wrapTagForMain}>\n` : ''}${finalHdrLines.join('\n')}\n${OVERFLOW_CARRIER_NOTE}\n${footerLine}${
+        wrapTagForMain ? `\n</${wrapTagForMain}>` : ''
+      }`
+    ) + 8;
+
     const allowSubOverflow =
       Boolean(subEnabled) &&
       overflowPoolEntries.length > 0 &&
-      (isSendAll || (Number(maxChars) > 0 && mainBlock.length >= mainCharCap * 0.86));
+      (isSendAll ||
+        (remainingTotalTokenBudget > subWrapOverhead + 45 &&
+          Number(maxChars) > 0 &&
+          mainBlock.length >= mainCharCap * 0.86));
 
     if (allowSubOverflow) {
       const subCards = overflowPoolEntries.filter((e) => e.kind === 'card').sort((a, b) => a.idx - b.idx);
       const subOthers = overflowPoolEntries.filter((e) => e.kind !== 'card');
       const subParts = [];
-      let subRem = Math.max(1000, subCharCap - headerLines.join('\n').length - OVERFLOW_CARRIER_NOTE.length - 80);
+      let subRemChars = Math.max(1000, subCharCap - finalHdrLines.join('\n').length - OVERFLOW_CARRIER_NOTE.length - 80);
+      let subRemTok = Math.max(0, remainingTotalTokenBudget - subWrapOverhead);
 
       if (subCards.length) {
         const fitSubCards = [];
         for (const sc of subCards) {
-          if (sc.text.length + 1 <= subRem - 40) {
+          const scTok = sc.tok || estimateMemoryTokens(sc.text);
+          if (sc.text.length + 1 <= subRemChars - 40 && (isSendAll || scTok + 12 <= subRemTok)) {
             fitSubCards.push(sc.text);
-            subRem -= sc.text.length + 1;
+            subRemChars -= sc.text.length + 1;
+            subRemTok = Math.max(0, subRemTok - scTok);
             subOverflowCount++;
           }
         }
@@ -1762,33 +2451,47 @@
         }
       }
       for (const so of subOthers) {
-        if (so.text.length <= subRem) {
+        const soTok = so.tok || estimateMemoryTokens(so.text);
+        if (so.text.length <= subRemChars && (isSendAll || soTok + 8 <= subRemTok)) {
           subParts.push(so.text);
-          subRem -= so.text.length + 2;
+          subRemChars -= so.text.length + 2;
+          subRemTok = Math.max(0, subRemTok - soTok);
           subOverflowCount++;
         }
       }
       if (subParts.length) {
-        let innerSub = R.applyMacros(
-          `${headerLines.join('\n')}\n${OVERFLOW_CARRIER_NOTE}\n\n${subParts.join('\n\n')}\n[비노출 참고 주석 끝]`,
-          ctx
+        subBlock = enforceExactBlockTokenCap(
+          subParts,
+          [...finalHdrLines, OVERFLOW_CARRIER_NOTE],
+          wrapTagForMain,
+          remainingTotalTokenBudget,
+          subCharCap
         );
-        if (innerSub.length > subCharCap) {
-          innerSub = `${innerSub.slice(0, subCharCap - 24).trimEnd()}\n…\n[비노출 참고 주석 끝]`;
-        }
-        subBlock = wrapArchiveTag ? `<rph_readonly_archive>\n${innerSub}\n</rph_readonly_archive>` : innerSub;
       }
     }
 
+    const subTokensActual = subBlock ? estimateMemoryTokens(subBlock) : 0;
+    const totalInjectedTokens = mainTokensActual + subTokensActual;
+
     const metrics = {
       mode: isSendAll ? 'all' : 'smart_budget',
+      overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
       tokenBudget: effectiveTokenBudget,
       storedChars,
       storedTokens,
       injectedMainChars: mainBlock.length,
-      injectedMainTokens: mainBlock ? estimateMemoryTokens(mainBlock) : 0,
+      injectedMainTokens: mainTokensActual,
       injectedSubChars: subBlock.length,
-      injectedSubTokens: subBlock ? estimateMemoryTokens(subBlock) : 0,
+      injectedSubTokens: subTokensActual,
+      injectedStableChars: 0,
+      injectedStableTokens: 0,
+      injectedDeltaChars: 0,
+      injectedDeltaTokens: 0,
+      totalInjectedTokens,
+      budgetHardCapped: isSendAll || totalInjectedTokens <= effectiveTokenBudget,
+      compactedBlockCount,
+      deferredItemCount: Math.max(deferredItemCount, Math.max(0, omittedCardCount - subOverflowCount)),
+      stableMilestoneTurn,
       importantCardCount,
       recentCardCount,
       relevantCardCount,
@@ -1801,7 +2504,7 @@
       condensedRelationCount,
     };
 
-    return { mainBlock, subBlock, metrics };
+    return { mainBlock, subBlock, stableBlock: '', deltaBlock: '', metrics };
   }
 
   function buildMemoryPromptBlock(
@@ -2164,11 +2867,12 @@
     return content;
   }
 
+  // OpenRouter 실시간 카탈로그 검증 저비용 보조 후보 (Claude Haiku 5.5 $0.10/$0.50 · DeepSeek V4.1 Flash $0.13/$0.59 · Gemini Flash-Lite $0.25/$1.50 우선)
   const CHEAP_AUX_CANDIDATES = [
-    ['openrouter', 'google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'],
-    ['openrouter', 'google/gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite'],
-    ['openrouter', 'deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
     ['openrouter', 'anthropic/claude-haiku-5.5', 'Claude Haiku 5.5'],
+    ['openrouter', 'deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash'],
+    ['openrouter', 'google/gemini-3.1-flash-lite', 'Gemini 3.1 Flash-Lite'],
+    ['openrouter', 'google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'],
     ['openrouter', 'deepseek/deepseek-v3.2', 'DeepSeek V3.2'],
     ['openrouter', 'google/gemini-3.8-flash', 'Gemini 3.8 Flash'],
     ['gemini', 'gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite'],
@@ -2307,30 +3011,6 @@
     }
 
     if (picked === 'auto_cheap') {
-      const colabUrl = L.getColabPipelineUrl?.(prefs, roomId) || '';
-      if (colabUrl) {
-        try {
-          const spec = L.resolveModelSpec('colab:colab-flash', prefs, secrets, roomId);
-          return {
-            modeKey: 'auto_cheap',
-            modeLabel: '저비용 보조 모델 자동 선택',
-            channel: 'colab_zero',
-            spec,
-            modelId: 'colab-flash',
-            modelLabel: 'Colab 0원 브릿지 (colab-flash)',
-            providerLabel: 'Google Colab 브릿지',
-            routeLabel: 'Colab 0원 브릿지 직접 연결',
-            autoReason: '연결된 Google Colab 0원 브릿지가 감지되어 API 비용 0원 경로를 최우선 선택했습니다.',
-            callable: true,
-            isFreeMode: true,
-            isManualMode: false,
-            unavailableReason: '',
-            fallbackUsed: false,
-            fallbackReason: '',
-          };
-        } catch (_) {}
-      }
-
       const readyCandidates = [];
       for (const [prov, mid, label] of CHEAP_AUX_CANDIDATES) {
         if (!hasUsableProviderKey(prov, prefs, secrets, roomId)) continue;
@@ -2348,9 +3028,37 @@
           }
         } catch (_) {}
       }
+      readyCandidates.sort((a, b) => a.score - b.score);
+
+      // Google Drive 과거 동기화 기록의 만료된 Colab 터널이 OpenRouter 사용자의 자동 정리를 가로채 'Failed to fetch'를 내는 문제 차단:
+      // auto_cheap에서는 사용자가 직접 수동 Colab 주소를 입력했거나, 유료 API 키가 전혀 없을 때만 Colab을 1순위로 시도하고 실패 시 즉시 백업 저비용 모델로 자동 전환!
+      const hasExplicitManualColab = Boolean(String(prefs?.colabBridgeUrl || '').trim());
+      const colabUrl = L.getColabPipelineUrl?.(prefs, roomId) || '';
+      if (colabUrl && (hasExplicitManualColab || !readyCandidates.length)) {
+        try {
+          const spec = L.resolveModelSpec('colab:colab-flash', prefs, secrets, roomId);
+          return {
+            modeKey: 'auto_cheap',
+            modeLabel: '저비용 보조 모델 자동 선택',
+            channel: 'colab_zero',
+            spec,
+            backupCandidates: readyCandidates,
+            modelId: 'colab-flash',
+            modelLabel: 'Colab 0원 브릿지 (colab-flash)',
+            providerLabel: 'Google Colab 브릿지',
+            routeLabel: 'Colab 0원 브릿지 직접 연결',
+            autoReason: '연결된 Google Colab 0원 브릿지가 감지되어 API 비용 0원 경로를 우선 선택했습니다.',
+            callable: true,
+            isFreeMode: true,
+            isManualMode: false,
+            unavailableReason: '',
+            fallbackUsed: false,
+            fallbackReason: '',
+          };
+        } catch (_) {}
+      }
 
       if (readyCandidates.length) {
-        readyCandidates.sort((a, b) => a.score - b.score);
         const best = readyCandidates[0];
         const sel = findSelectable(`${best.prov}:${best.mid}`);
         const rateDesc = best.pricing.isFree
@@ -2361,6 +3069,7 @@
           modeLabel: '저비용 보조 모델 자동 선택',
           channel: `${best.prov}:${best.mid}`,
           spec: best.spec,
+          backupCandidates: readyCandidates.slice(1),
           modelId: best.spec.model,
           modelLabel: sel?.shortName || best.label || best.spec.model,
           providerLabel: sel?.providerTitle || best.spec.providerName || best.prov,
@@ -2710,32 +3419,163 @@
       throw new Error(plan.unavailableReason || '선택한 보조 모델을 호출할 수 없습니다. 연결 설정을 확인해 주세요.');
     }
 
+    const normalizedTaskKind = taskKind === 'summary' ? 'rp_summary' : taskKind;
+
+    // 백그라운드 요약 호출 시 모바일/브라우저 탭 전환으로 SSE ReadableStream이 끊겨 'Failed to fetch'가 나는 현상을 막기 위한 단발 JSON(stream:false) 호출기
+    const callSingleShotOpenAiCompatAux = async (targetSpec) => {
+      const cleanBase = String(targetSpec.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
+      const endpoint = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
+      const isOr = targetSpec.provKey === 'openrouter' || /openrouter\.ai/i.test(endpoint);
+      const headers = { 'Content-Type': 'application/json' };
+      if (targetSpec.apiKey && targetSpec.provKey !== 'colab') headers.Authorization = `Bearer ${targetSpec.apiKey}`;
+      if (isOr) {
+        headers['HTTP-Referer'] = 'https://dear-my-mrs.github.io/dearest-chat/';
+        headers['X-Title'] = 'Dearest Chat';
+      }
+      const msgs = systemPrompt
+        ? [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ]
+        : [{ role: 'user', content: userPrompt }];
+      const bodyObj = {
+        model: targetSpec.model,
+        max_tokens: maxTokens,
+        temperature,
+        stream: false,
+        messages: msgs,
+      };
+      if (isOr && !L.isStrictReasoningModel?.(targetSpec.model) && !L.isMandatoryMinimalThinkGemini?.(targetSpec.model)) {
+        bodyObj.reasoning = { enabled: false };
+      }
+
+      let res = await fetch(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(bodyObj),
+        signal,
+      });
+      if (!res.ok && res.status === 400 && bodyObj.reasoning) {
+        delete bodyObj.reasoning;
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(bodyObj),
+          signal,
+        });
+      }
+      if (!res.ok) {
+        const ej = await res.json().catch(() => ({}));
+        const err = new Error(ej?.error?.message || `${targetSpec.providerName || 'API'} 오류 (HTTP ${res.status})`);
+        err.status = res.status;
+        throw err;
+      }
+      const rawRespText = await res.text();
+      let data = null;
+      let sseAccum = '';
+      let sseUsage = null;
+      const trimmedResp = rawRespText.trim();
+      if (trimmedResp.startsWith('{')) {
+        data = JSON.parse(trimmedResp);
+      } else {
+        for (const line of rawRespText.split('\n')) {
+          const tl = line.trim();
+          if (!tl.startsWith('data:')) continue;
+          const payloadStr = tl.slice(5).trim();
+          if (!payloadStr || payloadStr === '[DONE]') continue;
+          try {
+            const j = JSON.parse(payloadStr);
+            if (j?.choices?.[0]?.delta?.content) sseAccum += j.choices[0].delta.content;
+            else if (j?.choices?.[0]?.message?.content) sseAccum += j.choices[0].message.content;
+            if (j?.usage) sseUsage = j.usage;
+          } catch (_) {}
+        }
+      }
+      const rawContent = String(data ? data?.choices?.[0]?.message?.content || '' : sseAccum)
+        .replace(/<think>[\s\S]*?<\/think>\s*/gi, '')
+        .trim();
+      if (!rawContent) throw new Error('보조 모델에서 빈 응답이 반환되었습니다.');
+
+      const u = (data ? data?.usage : sseUsage) || {};
+      const inTok = Number(u.prompt_tokens) || 0;
+      const cachedTok = Number(u.prompt_tokens_details?.cached_tokens) || Number(u.prompt_cache_hit_tokens) || 0;
+      const writeTok = Number(u.prompt_tokens_details?.cache_write_tokens) || 0;
+      const outTok = Number(u.completion_tokens) || 0;
+      const thTok = Number(u.completion_tokens_details?.reasoning_tokens) || 0;
+      const rawCostUsd = u.cost !== undefined && Number.isFinite(Number(u.cost)) ? Number(u.cost) : null;
+      const usageSummary = L.computeCallUsageSummary({
+        spec: targetSpec,
+        payload: { systemTop: systemPrompt, messages: [{ role: 'user', content: userPrompt }] },
+        outputText: rawContent,
+        rawInTok: Math.max(0, inTok - cachedTok - writeTok),
+        cachedReadTok: cachedTok,
+        cacheWriteTok: writeTok,
+        rawOutTok: outTok,
+        thoughtTok: thTok,
+        rawCostUsd,
+        usdToKrw: prefs?.usdToKrw,
+        taskKind: normalizedTaskKind,
+      });
+      return { text: rawContent, usage: usageSummary };
+    };
+
+    const isRetryableAuxNetworkErr = (err) => {
+      if (!err || err.name === 'AbortError') return false;
+      const msg = String(err.message || err || '');
+      const st = Number(err.status) || 0;
+      return (
+        /failed to fetch|load failed|networkerror|network request failed|fetch failed|econnreset|timed? ?out/i.test(msg) ||
+        st === 404 ||
+        st === 408 ||
+        st === 429 ||
+        (st >= 500 && st <= 599)
+      );
+    };
+
     if (plan.channel === 'colab_zero') {
       const colabUrl = L.getColabPipelineUrl?.(prefs, room?.id) || '';
-      onStatus?.('구글 코랩 0원 서버로 처리하고 있습니다…');
-      const text = await callColabZeroBridge(colabUrl, systemPrompt, userPrompt);
-      onChunk?.(text);
-      const inTok = L.estimateTextTokens(systemPrompt + '\n' + userPrompt);
-      const outTok = L.estimateTextTokens(text);
-      const usage = {
-        ts: Date.now(),
-        storyTitle: effStory?.title || '',
-        roomTitle: room?.title || '',
-        taskKind: taskKind === 'summary' ? 'rp_summary' : taskKind,
-        modelKey: 'colab:colab-flash',
-        modelLabel: 'Colab 0원 서버 (colab-flash)',
-        inputTokens: inTok,
-        uncachedInputTokens: inTok,
-        cachedTokens: 0,
-        cacheWriteTokens: 0,
-        outputTokens: outTok,
-        visibleChars: text.length,
-        costUsd: 0,
-        isFree: true,
-        estimated: true,
-      };
-      S?.recordUsageEntry?.(usage).catch(() => {});
-      return { text, channelLabel: 'Colab 0원 서버 (colab-flash)', plan, usage };
+      try {
+        onStatus?.('구글 코랩 0원 서버로 처리하고 있습니다…');
+        const text = await callColabZeroBridge(colabUrl, systemPrompt, userPrompt);
+        onChunk?.(text);
+        const inTok = L.estimateTextTokens(systemPrompt + '\n' + userPrompt);
+        const outTok = L.estimateTextTokens(text);
+        const usage = {
+          ts: Date.now(),
+          storyTitle: effStory?.title || '',
+          roomTitle: room?.title || '',
+          taskKind: normalizedTaskKind,
+          modelKey: 'colab:colab-flash',
+          modelLabel: 'Colab 0원 서버 (colab-flash)',
+          inputTokens: inTok,
+          uncachedInputTokens: inTok,
+          cachedTokens: 0,
+          cacheWriteTokens: 0,
+          outputTokens: outTok,
+          visibleChars: text.length,
+          costUsd: 0,
+          isFree: true,
+          estimated: true,
+        };
+        S?.recordUsageEntry?.(usage).catch(() => {});
+        return { text, channelLabel: 'Colab 0원 서버 (colab-flash)', plan, usage };
+      } catch (colabErr) {
+        S?.markColabBridgeUnreachable?.(colabUrl);
+        if (picked === 'auto_cheap' && Array.isArray(plan.backupCandidates) && plan.backupCandidates.length) {
+          const nextCand = plan.backupCandidates[0];
+          plan.spec = nextCand.spec;
+          plan.channel = `${nextCand.prov}:${nextCand.mid}`;
+          plan.modelId = nextCand.spec.model;
+          plan.modelLabel = nextCand.label || nextCand.spec.model;
+          plan.providerLabel = nextCand.spec.providerName || nextCand.prov;
+          plan.isFreeMode = Boolean(nextCand.pricing?.isFree);
+          plan.fallbackUsed = true;
+          plan.fallbackReason = `Colab 연결 불가(${colabErr?.message || 'Failed to fetch'})로 저비용 보조 모델(${plan.modelLabel})로 자동 전환`;
+          plan.backupCandidates = plan.backupCandidates.slice(1);
+        } else {
+          throw colabErr;
+        }
+      }
     }
 
     if (plan.channel === 'chatgpt_web' || plan.channel === 'gemini_web' || plan.channel === 'claude_web') {
@@ -2754,7 +3594,7 @@
         ts: Date.now(),
         storyTitle: effStory?.title || '',
         roomTitle: room?.title || '',
-        taskKind: taskKind === 'summary' ? 'rp_summary' : taskKind,
+        taskKind: normalizedTaskKind,
         modelKey: plan.channel,
         modelLabel: labelMap[plan.channel],
         inputTokens: inTok,
@@ -2771,52 +3611,105 @@
       return { text, channelLabel: labelMap[plan.channel], plan, usage };
     }
 
-    const spec = plan.spec;
-    if (!spec) {
+    const candidateQueue = [
+      {
+        spec: plan.spec,
+        modelLabel: plan.modelLabel,
+        providerLabel: plan.providerLabel,
+        isPrimary: true,
+      },
+      ...(picked === 'auto_cheap' && Array.isArray(plan.backupCandidates)
+        ? plan.backupCandidates.slice(0, 3).map((bc) => ({
+            spec: bc.spec,
+            modelLabel: bc.label || bc.spec?.model || '보조 모델',
+            providerLabel: bc.spec?.providerName || bc.prov || 'API',
+            isPrimary: false,
+          }))
+        : []),
+    ].filter((c) => Boolean(c.spec));
+
+    if (!candidateQueue.length) {
       throw new Error(plan.unavailableReason || '선택한 보조 모델을 확인할 수 없습니다.');
     }
 
-    onStatus?.(`${plan.modelLabel} (${plan.providerLabel}) 모델로 처리하고 있습니다…`);
-    const normalizedTaskKind = taskKind === 'summary' ? 'rp_summary' : taskKind;
-    const text = await L.streamLlmCall(
-      spec,
-      {
-        systemFixed: systemPrompt,
-        systemSemiStatic: '',
-        systemStatic: systemPrompt,
-        systemTop: systemPrompt,
-        bottomForce: '',
-        prefill: '',
-        messages: [{ role: 'user', content: userPrompt }],
-      },
-      { ...prefs, maxTokens, temperature, thinkLevel: 'off', _taskKind: normalizedTaskKind },
-      onChunk,
-      signal
-    );
+    let lastExecErr = null;
+    for (let ci = 0; ci < candidateQueue.length; ci++) {
+      const cand = candidateQueue[ci];
+      const maxTries = ci === 0 ? 2 : 1;
+      for (let attempt = 0; attempt < maxTries; attempt++) {
+        try {
+          onStatus?.(`${cand.modelLabel} (${cand.providerLabel}) 모델로 처리하고 있습니다…`);
+          let text = '';
+          let lastUsage = null;
 
-    const lastUsage = L.streamLlmCall.lastUsage
-      ? {
-          ...L.streamLlmCall.lastUsage,
-          taskKind: normalizedTaskKind,
-          modelLabel: `${plan.modelLabel} (${plan.providerLabel})`,
+          if (!onChunk && cand.spec.kind === 'openai-compat') {
+            const singleRes = await callSingleShotOpenAiCompatAux(cand.spec);
+            text = singleRes.text;
+            lastUsage = singleRes.usage
+              ? {
+                  ...singleRes.usage,
+                  taskKind: normalizedTaskKind,
+                  modelLabel: `${cand.modelLabel} (${cand.providerLabel})`,
+                }
+              : null;
+          } else {
+            text = await L.streamLlmCall(
+              cand.spec,
+              {
+                systemFixed: systemPrompt,
+                systemSemiStatic: '',
+                systemStatic: systemPrompt,
+                systemTop: systemPrompt,
+                bottomForce: '',
+                prefill: '',
+                messages: [{ role: 'user', content: userPrompt }],
+              },
+              { ...prefs, maxTokens, temperature, thinkLevel: 'off', _taskKind: normalizedTaskKind },
+              onChunk,
+              signal
+            );
+            lastUsage = L.streamLlmCall.lastUsage
+              ? {
+                  ...L.streamLlmCall.lastUsage,
+                  taskKind: normalizedTaskKind,
+                  modelLabel: `${cand.modelLabel} (${cand.providerLabel})`,
+                }
+              : null;
+          }
+
+          if (!cand.isPrimary) {
+            plan.fallbackUsed = true;
+            plan.fallbackReason = `${plan.modelLabel} 일시 오류(${lastExecErr?.message || '네트워크'})로 저비용 대체 모델(${cand.modelLabel}) 사용`;
+            plan.modelId = cand.spec.model;
+            plan.modelLabel = cand.modelLabel;
+            plan.providerLabel = cand.providerLabel;
+          }
+
+          if (lastUsage && S?.recordUsageEntry) {
+            S.recordUsageEntry({
+              ...lastUsage,
+              ts: Date.now(),
+              storyTitle: effStory?.title || '',
+              roomTitle: room?.title || '',
+            }).catch(() => {});
+          }
+
+          return {
+            text,
+            channelLabel: `${cand.modelLabel} (${cand.providerLabel})`,
+            plan,
+            usage: lastUsage,
+          };
+        } catch (err) {
+          lastExecErr = err;
+          if (!isRetryableAuxNetworkErr(err)) throw err;
+          if (attempt + 1 < maxTries) {
+            await new Promise((r) => setTimeout(r, 750));
+          }
         }
-      : null;
-
-    if (lastUsage && S?.recordUsageEntry) {
-      S.recordUsageEntry({
-        ...lastUsage,
-        ts: Date.now(),
-        storyTitle: effStory?.title || '',
-        roomTitle: room?.title || '',
-      }).catch(() => {});
+      }
     }
-
-    return {
-      text,
-      channelLabel: `${plan.modelLabel} (${plan.providerLabel})`,
-      plan,
-      usage: lastUsage,
-    };
+    throw lastExecErr || new Error('보조 모델 요약 요청에 실패했습니다.');
   }
 
   // ==================== 7. 증분 자동 요약 & 장편 구간 분할 재정리 엔진 ====================
@@ -2877,11 +3770,17 @@
       })
       .join('\n\n');
 
+    // 요약 모델 재전송 비용 70% 절감: 기존 전체 카드의 300자 원문을 매번 24장씩 다 보내는 대신,
+    // 전체 카드 제목 색인(supersedesTitle 연결용) + 최근/고정 10장 핵심 요약(96자)만 컴팩트하게 전달!
+    const allCardTitles = (prevMem.summaryCards || [])
+      .filter((c) => c?.title)
+      .slice(-48)
+      .map((c) => (c.pinned || c.userEdited ? `[고정] ${c.title}` : c.title));
     const recentCardsForContext = (prevMem.summaryCards || [])
-      .slice(-24)
+      .slice(-10)
       .map((c) => ({
         title: c.title,
-        summary: c.summary,
+        digest: String(c.summary || '').slice(0, 96),
         pinned: Boolean(c.pinned || c.userEdited),
       }));
 
@@ -2898,21 +3797,23 @@
 
     const contextObj =
       normScope === 'observe'
-        ? { actors: prevMem.actors, relations: prevMem.relations, facts: (prevMem.facts || []).slice(-20) }
+        ? { actors: prevMem.actors, relations: prevMem.relations, facts: (prevMem.facts || []).slice(-14) }
         : normScope === 'memory'
         ? {
-            existingCards: recentCardsForContext,
+            existingCardTitles: allCardTitles,
+            recentCardDigests: recentCardsForContext,
             currentSituation: prevMem.currentSituation,
-            recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-20).join('\n'),
+            recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-8).join('\n'),
             foreshadowing: prevMem.foreshadowing,
-            timeline: String(prevMem.timeline || '').split('\n').slice(-15).join('\n'),
+            timeline: String(prevMem.timeline || '').split('\n').slice(-8).join('\n'),
           }
         : {
-            existingCards: recentCardsForContext,
+            existingCardTitles: allCardTitles,
+            recentCardDigests: recentCardsForContext,
             currentSituation: prevMem.currentSituation,
-            recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-20).join('\n'),
+            recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-8).join('\n'),
             foreshadowing: prevMem.foreshadowing,
-            timeline: String(prevMem.timeline || '').split('\n').slice(-15).join('\n'),
+            timeline: String(prevMem.timeline || '').split('\n').slice(-8).join('\n'),
             relations: prevMem.relations,
           };
 
@@ -3184,6 +4085,7 @@ ${schemaJson}
             enabled: true,
             pinned: false,
             userEdited: false,
+            updatedTurn: Number(totalTurns) || 0,
           });
         }
       }
@@ -3207,6 +4109,7 @@ ${schemaJson}
             speech: String(ir.speech || mergedRelations[hitIdx].speech || '').trim(),
             knows: String(ir.knows || mergedRelations[hitIdx].knows || '').trim(),
             secrets: String(ir.secrets || mergedRelations[hitIdx].secrets || '').trim(),
+            updatedTurn: Number(totalTurns) || 0,
           };
         }
       } else {
@@ -3222,6 +4125,7 @@ ${schemaJson}
           secrets: String(ir.secrets || '').trim(),
           pinned: false,
           userEdited: false,
+          updatedTurn: Number(totalTurns) || 0,
         });
       }
 
@@ -3402,6 +4306,7 @@ ${schemaJson}
         }
         completedOrganizeSignatures.add(`${room?.id || 'room'}:${normScope}:${fromTurn}->${totalTurns}`);
 
+        const effPlan = res.plan || plan;
         const u = res.usage || null;
         nextMemory.lastSummaryMeta = {
           status: 'success',
@@ -3410,22 +4315,22 @@ ${schemaJson}
           attemptedAt: Date.now(),
           fromTurn: Math.max(1, Number(fromTurn) + 1),
           toTurn: totalTurns,
-          modeKey: plan.modeKey,
-          modeLabel: plan.modeLabel,
-          usedModelId: plan.modelId,
-          usedModelLabel: res.channelLabel || plan.modelLabel,
-          providerLabel: plan.providerLabel,
-          routeLabel: plan.routeLabel,
+          modeKey: effPlan.modeKey,
+          modeLabel: effPlan.modeLabel,
+          usedModelId: effPlan.modelId,
+          usedModelLabel: res.channelLabel || effPlan.modelLabel,
+          providerLabel: effPlan.providerLabel,
+          routeLabel: effPlan.routeLabel,
           inputTokens: u?.inputTokens || 0,
           outputTokens: u?.outputTokens || 0,
           costUsd: u?.costUnknown ? null : Number(u?.costUsd || 0),
           costUnknown: Boolean(u?.costUnknown),
           exactCost: Boolean(u?.exactCost),
-          isFree: Boolean(plan.isFreeMode || u?.isFree),
+          isFree: Boolean(effPlan.isFreeMode || u?.isFree),
           isManual: false,
           estimated: Boolean(u?.estimated),
-          fallbackUsed: Boolean(plan.fallbackUsed),
-          fallbackReason: plan.fallbackReason || '',
+          fallbackUsed: Boolean(effPlan.fallbackUsed),
+          fallbackReason: effPlan.fallbackReason || '',
           errorMessage: '',
         };
 

@@ -354,6 +354,8 @@
     rpSubCarrierEnabled: true,
     rpMemorySelectionMode: 'smart', // smart (RisuAI HypaV3 토큰 예산 선별) | all (저장된 전체 기억 전달)
     rpMemoryTokenBudget: 1850,
+    rpBudgetOverflowPolicy: 'compress_fit', // compress_fit(예산 내 의미 압축) | strict_priority(우선순위 순 원문 선별) | all(전체 기억 전달)
+    rpInjectionPosition: 'hybrid_d', // hybrid_d(고정 기준+변동 장면 분리 혼합, 기본 최저 비용) | assistant_prev | system | user_tail
     rpCardKeepMode: 'pinned_first',
     rpSummarizerModel: 'auto_cheap',
     rpCoachEngine: 'auto_cheap',
@@ -560,26 +562,23 @@
       root.style.setProperty('--dlg-hl', 'transparent');
       root.style.setProperty('--dlg-hl-ink', 'inherit');
       root.style.setProperty('--dlg-hl-line', 'transparent');
+    } else if (isDarkHl) {
+      // 다크 모드: 어떤 캐릭터 테마(쿠로미/마이멜로디/시나모롤/케로피)를 쓰든 100% 불투명 순백색(#ffffff) + 짙은 먹색(#141318) 글자로 최고 선명도 보장!
+      root.style.setProperty('--dlg-hl', '#ffffff');
+      root.style.setProperty('--dlg-hl-ink', '#141318');
+      root.style.setProperty('--dlg-hl-line', '#ffffff');
     } else {
-      const darkRgbMap = {
-        kuromi: '188, 112, 255',
-        mymelody: '246, 112, 176',
-        cinnamoroll: '82, 176, 255',
-        keroppi: '72, 212, 138',
-      };
       const lightRgbMap = {
         kuromi: '218, 156, 252',
         mymelody: '255, 162, 204',
         cinnamoroll: '132, 204, 255',
         keroppi: '138, 234, 172',
       };
-      const rgb = isDarkHl ? darkRgbMap[mk] || darkRgbMap.kuromi : lightRgbMap[mk] || lightRgbMap.kuromi;
-      const effAlpha = isDarkHl
-        ? Math.min(0.58, Math.max(0.22, (rawStrength / 100) * 1.18))
-        : Math.min(0.56, Math.max(0.20, (rawStrength / 100) * 1.12));
+      const rgb = lightRgbMap[mk] || lightRgbMap.kuromi;
+      const effAlpha = Math.min(0.56, Math.max(0.20, (rawStrength / 100) * 1.12));
       const lineAlpha = Math.min(0.82, effAlpha * 1.55);
       root.style.setProperty('--dlg-hl', `rgba(${rgb}, ${effAlpha.toFixed(2)})`);
-      root.style.setProperty('--dlg-hl-ink', isDarkHl ? '#ffffff' : '#141318');
+      root.style.setProperty('--dlg-hl-ink', '#141318');
       root.style.setProperty('--dlg-hl-line', `rgba(${rgb}, ${lineAlpha.toFixed(2)})`);
     }
 
@@ -5071,11 +5070,18 @@
                 <span style="font-size:13px;font-weight:600">대사 형광펜 강조</span>
                 <input type="checkbox" class="switch" id="chkCrDlgHl" ${dlgHl ? 'checked' : ''}>
               </label>
-              <div id="crDlgStrengthRow" style="display:${dlgHl ? 'flex' : 'none'};align-items:center;justify-content:space-between;gap:10px">
-                <span class="small sub">형광펜 진하기</span>
+              <div id="crDlgStrengthRow" style="display:${
+                dlgHl && document.documentElement.getAttribute('data-color-mode') !== 'dark' ? 'flex' : 'none'
+              };align-items:center;justify-content:space-between;gap:10px">
+                <span class="small sub">형광펜 진하기 (라이트 모드)</span>
                 <input type="range" min="12" max="50" step="2" value="${dlgStrength}" id="rngCrDlgStrength" style="flex:1">
                 <span class="small num" id="lblCrDlgStrength" style="min-width:34px;text-align:right">${dlgStrength}%</span>
               </div>
+              ${
+                document.documentElement.getAttribute('data-color-mode') === 'dark'
+                  ? `<div class="small sub" id="crDlgDarkWhiteNote" style="display:${dlgHl ? 'block' : 'none'}">다크 모드에서는 모든 테마 공통 불투명 흰색(#FFFFFF) 형광펜으로 선명하게 표시됩니다.</div>`
+                  : ''
+              }
             </div>
           </div>
           <div class="modal-footer" style="gap:8px">
@@ -5117,16 +5123,15 @@
       const syncPreviewHl = () => {
         const isDarkNow = document.documentElement.getAttribute('data-color-mode') === 'dark';
         const mk = p.theme || 'kuromi';
-        const darkRgbMap = { kuromi: '188, 112, 255', mymelody: '246, 112, 176', cinnamoroll: '82, 176, 255', keroppi: '72, 212, 138' };
         const lightRgbMap = { kuromi: '218, 156, 252', mymelody: '255, 162, 204', cinnamoroll: '132, 204, 255', keroppi: '138, 234, 172' };
-        const rgb = isDarkNow ? darkRgbMap[mk] || darkRgbMap.kuromi : lightRgbMap[mk] || lightRgbMap.kuromi;
-        const effA = isDarkNow ? Math.min(0.58, Math.max(0.22, (dlgStrength / 100) * 1.18)) : Math.min(0.56, Math.max(0.20, (dlgStrength / 100) * 1.12));
+        const rgb = lightRgbMap[mk] || lightRgbMap.kuromi;
+        const effA = Math.min(0.56, Math.max(0.20, (dlgStrength / 100) * 1.12));
         const sp = $('crPreviewQuoteSpan');
         if (sp) {
           sp.className = dlgHl ? 'dlg-quote' : '';
-          sp.style.background = dlgHl ? `rgba(${rgb}, ${effA.toFixed(2)})` : 'transparent';
-          sp.style.color = dlgHl ? (isDarkNow ? '#ffffff' : '#141318') : 'inherit';
-          sp.style.boxShadow = dlgHl ? `inset 0 -1.5px 0 rgba(${rgb}, ${Math.min(0.82, effA * 1.55).toFixed(2)})` : 'none';
+          sp.style.background = !dlgHl ? 'transparent' : isDarkNow ? '#ffffff' : `rgba(${rgb}, ${effA.toFixed(2)})`;
+          sp.style.color = dlgHl ? '#141318' : 'inherit';
+          sp.style.boxShadow = 'none';
         }
       };
       syncPreviewHl();
@@ -5137,8 +5142,11 @@
       };
       $('chkCrDlgHl').onchange = (e) => {
         dlgHl = e.target.checked;
+        const isDarkNow = document.documentElement.getAttribute('data-color-mode') === 'dark';
         const row = $('crDlgStrengthRow');
-        if (row) row.style.display = dlgHl ? 'flex' : 'none';
+        if (row) row.style.display = dlgHl && !isDarkNow ? 'flex' : 'none';
+        const note = $('crDlgDarkWhiteNote');
+        if (note) note.style.display = dlgHl ? 'block' : 'none';
         syncPreviewHl();
       };
       $('rngCrDlgStrength').oninput = (e) => {
@@ -8699,8 +8707,8 @@
                      (state.prefs.rpMemorySelectionMode || 'smart') !== 'all'
                        ? `<div class="sw-row sw-stack">
                             <div class="sw-rm">
-                              <div class="sw-t">턴당 기억 토큰 예산 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</div>
-                              <div class="sw-sub">중요/고정 기억 → 장면 등장인물 관계 → 최근 사건(45%) → 관련 과거 기억(55%) 순으로 선별합니다</div>
+                              <div class="sw-t">턴당 기억 토큰 예산 하드 상한 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰 엄수)</div>
+                              <div class="sw-sub">메인(기준 기억) + 서브/장면 기억 + 래퍼 태그를 모두 합산한 총 전송 상한이며, 예산 초과 시 조용히 추가 과금하지 않고 아래 정책대로 처리합니다</div>
                             </div>
                             <div class="rph-cap-chips" style="flex-wrap:wrap">
                               ${[1200, 1850, 2800, 4200]
@@ -8710,9 +8718,31 @@
                                 )
                                 .join('')}
                             </div>
+                          </div>
+                          <div class="sw-row sw-stack">
+                            <div class="sw-rm">
+                              <div class="sw-t">예산 초과 시 처리 방식</div>
+                              <div class="sw-sub">원본 기억은 삭제하지 않으며, 초과분을 문장·불릿 단위로 압축할지 우선순위 컷할지 선택합니다</div>
+                            </div>
+                            <div class="rph-cap-chips" style="flex-wrap:wrap">
+                              <button type="button" class="rph-cap-chip ${(state.prefs.rpBudgetOverflowPolicy || 'compress_fit') === 'compress_fit' ? 'is-on' : ''}" data-rph-ov-pol="compress_fit">의미 단위 압축 수납 (권장)</button>
+                              <button type="button" class="rph-cap-chip ${state.prefs.rpBudgetOverflowPolicy === 'strict_priority' ? 'is-on' : ''}" data-rph-ov-pol="strict_priority">우선순위 순 원문 선별</button>
+                            </div>
                           </div>`
                        : ''
                    }
+                   <div class="sw-row sw-stack">
+                     <div class="sw-rm">
+                       <div class="sw-t">기억 삽입 위치 및 캐싱 전략</div>
+                       <div class="sw-sub">혼합 방식(D)은 4턴 기준 기억을 동결해 90~95% 캐시 할인을 받고, 최신 상황·장면 관련 기억만 하단에 붙여 캐시 깨짐을 막습니다</div>
+                     </div>
+                     <div class="rph-cap-chips" style="flex-wrap:wrap">
+                       <button type="button" class="rph-cap-chip ${(state.prefs.rpInjectionPosition || 'hybrid_d') === 'hybrid_d' ? 'is-on' : ''}" data-rph-inj-pos="hybrid_d">D. 기준+장면 분리 혼합 (최저 비용 권장)</button>
+                       <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'assistant_prev' ? 'is-on' : ''}" data-rph-inj-pos="assistant_prev">A. 직전 AI 답변 사본</button>
+                       <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'user_tail' ? 'is-on' : ''}" data-rph-inj-pos="user_tail">C. 현재 입력 인접</button>
+                       <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'system' ? 'is-on' : ''}" data-rph-inj-pos="system">B. 시스템 프롬프트</button>
+                     </div>
+                   </div>
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">서브 캐리어 (그 앞 AI 답변 보조 전달)</div>
@@ -10971,6 +11001,24 @@
         document.querySelectorAll('[data-rph-tok-budget]').forEach((b) => {
           b.onclick = async () => {
             state.prefs.rpMemoryTokenBudget = Math.max(600, Number(b.dataset.rphTokBudget) || 1850);
+            if (room) delete room._rpStableSnapCache;
+            await savePrefs();
+            renderActiveChatRoom();
+            paintRph();
+          };
+        });
+        document.querySelectorAll('[data-rph-ov-pol]').forEach((b) => {
+          b.onclick = async () => {
+            state.prefs.rpBudgetOverflowPolicy = b.dataset.rphOvPol || 'compress_fit';
+            if (room) delete room._rpStableSnapCache;
+            await savePrefs();
+            renderActiveChatRoom();
+            paintRph();
+          };
+        });
+        document.querySelectorAll('[data-rph-inj-pos]').forEach((b) => {
+          b.onclick = async () => {
+            state.prefs.rpInjectionPosition = b.dataset.rphInjPos || 'hybrid_d';
             await savePrefs();
             renderActiveChatRoom();
             paintRph();
