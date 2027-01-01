@@ -557,6 +557,7 @@
     const thoughtTok = Math.max(0, Number(entry?.thoughtTokens) || 0);
     const visChars = Math.max(0, Number(entry?.visibleChars) || 0);
     const usd = Math.max(0, Number(entry?.costUsd) || 0);
+    const savedUsd = Math.max(0, Number(entry?.cacheSavedUsd) || 0);
     const modelKey = String(entry?.modelKey || entry?.modelLabel || 'unknown');
     const modelLabel = String(entry?.modelLabel || modelKey);
     const taskKind = String(entry?.taskKind || 'chat');
@@ -566,6 +567,7 @@
     cur.totalOutputTokens = (Number(cur.totalOutputTokens) || 0) + outTok;
     cur.totalThoughtTokens = (Number(cur.totalThoughtTokens) || 0) + thoughtTok;
     cur.totalUsd = (Number(cur.totalUsd) || 0) + usd;
+    cur.totalCacheSavedUsd = (Number(cur.totalCacheSavedUsd) || 0) + savedUsd;
     cur.totalCalls = (Number(cur.totalCalls) || 0) + 1;
     cur.byModel = cur.byModel || {};
     const mRow = cur.byModel[modelKey] || {
@@ -576,6 +578,7 @@
       outputTokens: 0,
       thoughtTokens: 0,
       costUsd: 0,
+      cacheSavedUsd: 0,
     };
     mRow.label = modelLabel;
     mRow.calls += 1;
@@ -584,6 +587,7 @@
     mRow.outputTokens += outTok;
     mRow.thoughtTokens = (Number(mRow.thoughtTokens) || 0) + thoughtTok;
     mRow.costUsd += usd;
+    mRow.cacheSavedUsd = (Number(mRow.cacheSavedUsd) || 0) + savedUsd;
     cur.byModel[modelKey] = mRow;
 
     cur.history = Array.isArray(cur.history) ? cur.history : [];
@@ -601,6 +605,7 @@
       thoughtTokens: thoughtTok,
       visibleChars: visChars,
       costUsd: usd,
+      cacheSavedUsd: savedUsd,
       isFree: Boolean(entry?.isFree),
       estimated: Boolean(entry?.estimated),
     });
@@ -727,7 +732,10 @@
             updatedAt: Number(item.updatedAt || Date.now()),
           });
         } else if (item.kind === 'room') {
-          await idbPut('rooms', { ...item.payload, id: item.id || item.payload.id, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) });
+          const rid = item.id || item.payload.id;
+          const existing = await idbGet('rooms', rid);
+          const incoming = { ...item.payload, id: rid, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) };
+          await idbPut('rooms', existing ? mergeRoomRecords(existing, incoming) : incoming);
         } else if (item.kind === 'persona') {
           await idbPut('personas', { ...item.payload, id: item.id || item.payload.id, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) });
         } else if (item.kind === 'prefs') {
@@ -988,7 +996,350 @@
     return text ? JSON.parse(text) : null;
   }
 
-  // ==================== 4. 계정별 엄격 분리 CRUD ====================
+  // ==================== 4. 계정별 엄격 분리 CRUD + PC/모바일 무손실 실시간 클라우드 동기화 큐 (§10-3) ====================
+  const DIRTY_SYNC_LS_PREFIX = 'dearest_dirty_sync_v1:';
+  let activeCloudPushCount = 0;
+  let syncQueueRunning = false;
+  let lastSyncState = 'synced'; // 'synced' | 'syncing' | 'pending' | 'offline'
+
+  function emitSyncStatus(status, detail = '') {
+    lastSyncState = status;
+    try {
+      global.dispatchEvent(new CustomEvent('dearest:sync-status', { detail: { status, detail, ts: Date.now() } }));
+    } catch (_) {}
+  }
+
+  function loadDirtySyncMap(uidKey = currentUserId()) {
+    try {
+      const raw = localStorage.getItem(`${DIRTY_SYNC_LS_PREFIX}${uidKey}`);
+      return raw ? JSON.parse(raw) : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveDirtySyncMap(mapObj, uidKey = currentUserId()) {
+    try {
+      const keys = Object.keys(mapObj || {});
+      if (!keys.length) localStorage.removeItem(`${DIRTY_SYNC_LS_PREFIX}${uidKey}`);
+      else localStorage.setItem(`${DIRTY_SYNC_LS_PREFIX}${uidKey}`, JSON.stringify(mapObj));
+    } catch (_) {}
+  }
+
+  function markEntityDirtyForCloud(kind, id, updatedAt) {
+    if (!isGDriveConfigured()) return;
+    const uidKey = currentUserId();
+    const map = loadDirtySyncMap(uidKey);
+    map[`${kind}:${id}`] = { kind, id, updatedAt: Number(updatedAt) || Date.now() };
+    saveDirtySyncMap(map, uidKey);
+  }
+
+  function clearEntityDirtyForCloud(kind, id, pushedUpdatedAt) {
+    const uidKey = currentUserId();
+    const map = loadDirtySyncMap(uidKey);
+    const cur = map[`${kind}:${id}`];
+    if (cur && Number(cur.updatedAt || 0) <= Number(pushedUpdatedAt || 0)) {
+      delete map[`${kind}:${id}`];
+      saveDirtySyncMap(map, uidKey);
+    }
+  }
+
+  // PC <-> 모바일 간 대화방 충돌 시 데이터 손실 방지 병합 (더 많은 턴/최신 상태 유지 + 고정 기억 보존)
+  function mergeRoomRecords(localRoom, remoteRoom) {
+    if (!localRoom) return remoteRoom;
+    if (!remoteRoom) return localRoom;
+    const locAt = Number(localRoom.updatedAt || 0);
+    const remAt = Number(remoteRoom.updatedAt || 0);
+    const locTurns = (localRoom.turns || []).length;
+    const remTurns = (remoteRoom.turns || []).length;
+
+    const primary = remAt >= locAt ? remoteRoom : localRoom;
+    const secondary = primary === remoteRoom ? localRoom : remoteRoom;
+    const merged = { ...secondary, ...primary };
+
+    // 한쪽에 턴이 더 많이 진행된 내역이 있으면 긴 쪽 대화 내역 보존
+    if ((secondary.turns || []).length > (primary.turns || []).length && Math.abs(remAt - locAt) < 120000) {
+      merged.turns = secondary.turns;
+    }
+
+    // 장기기억 병합: 최신 요약본을 기준으로 하되 다른 기기에서 고정(pinned)/직접 수정(userEdited)한 기억 카드는 누락 없이 합침
+    const pMem = primary.rpMemory;
+    const sMem = secondary.rpMemory;
+    if (pMem || sMem) {
+      const baseMem =
+        Number(pMem?.updatedAt || 0) >= Number(sMem?.updatedAt || 0) ? (pMem || sMem) : (sMem || pMem);
+      const otherMem = baseMem === pMem ? sMem : pMem;
+      const cards = Array.isArray(baseMem?.summaryCards) ? [...baseMem.summaryCards] : [];
+      if (Array.isArray(otherMem?.summaryCards)) {
+        const seenIds = new Set(cards.map((c) => c?.id).filter(Boolean));
+        for (const oc of otherMem.summaryCards) {
+          if (oc && (oc.pinned || oc.userEdited) && !seenIds.has(oc.id)) {
+            cards.unshift(oc);
+          }
+        }
+      }
+      merged.rpMemory = { ...otherMem, ...baseMem, summaryCards: cards };
+    }
+    return merged;
+  }
+
+  // NAI 생성 삽화(data:image/...)가 대화방 JSON을 비대화시켜 모바일 동기화를 느리게 하지 않도록 구글 드라이브 미디어 파일로 자동 업로드
+  async function uploadInlineRoomIllustrationsIfNeeded(room) {
+    if (!isGDriveConfigured() || !room?.turns?.length) return room;
+    const pending = [];
+    const locators = [];
+    room.turns.forEach((t, ti) => {
+      (t?.replies || []).forEach((rep, ri) => {
+        (rep?.illustrations || []).forEach((il, ii) => {
+          const dUrl = String(il?.dataUrl || '');
+          if (/^data:image\//i.test(dUrl) && !/^https?:\/\//i.test(il?.url || '')) {
+            const [hdr, b64] = dUrl.split(',');
+            const mime = (hdr.match(/:(.*?);/) || [])[1] || 'image/png';
+            const ext = mime.includes('webp') ? 'webp' : mime.includes('jpeg') ? 'jpg' : 'png';
+            const key = `ill_${ti}_${ri}_${ii}_${Date.now().toString(36)}`;
+            pending.push({ key, fileName: `${key}.${ext}`, mimeType: mime, base64: b64 });
+            locators.push({ key, il });
+          }
+        });
+      });
+    });
+    if (!pending.length) return room;
+    try {
+      const uploaded = await uploadStoryMediaBatchToGDrive(`room_${room.id}`, pending);
+      const urlByKey = new Map((uploaded || []).map((u) => [u.key, u.url]));
+      let changed = false;
+      for (const loc of locators) {
+        const remoteUrl = urlByKey.get(loc.key);
+        if (remoteUrl) {
+          loc.il.url = remoteUrl;
+          delete loc.il.dataUrl;
+          changed = true;
+        }
+      }
+      if (changed) await idbPut('rooms', room);
+    } catch (_) {}
+    return room;
+  }
+
+  async function pushSingleDirtyEntity(item) {
+    const uidNow = currentUserId();
+    if (item.kind === 'story') {
+      const loc = await idbGet('stories', item.id);
+      if (!loc || loc.ownerId !== uidNow) {
+        clearEntityDirtyForCloud('story', item.id, item.updatedAt);
+        return;
+      }
+      const vis = normalizeStoryVisibilityRecord(loc);
+      await gdriveCall('put', {
+        kind: 'story',
+        id: loc.id,
+        updatedAt: loc.updatedAt,
+        isShared: vis.isShared,
+        visibility: vis.visibility,
+        allowedUsers: vis.allowedUsers,
+        payload: { ...loc, ...vis },
+      });
+      clearEntityDirtyForCloud('story', item.id, loc.updatedAt);
+      return;
+    }
+    if (item.kind === 'room') {
+      let loc = await idbGet('rooms', item.id);
+      if (!loc || loc.ownerId !== uidNow) {
+        clearEntityDirtyForCloud('room', item.id, item.updatedAt);
+        return;
+      }
+      loc = await uploadInlineRoomIllustrationsIfNeeded(loc);
+      await gdriveCall('put', {
+        kind: 'room',
+        id: loc.id,
+        updatedAt: loc.updatedAt,
+        payload: loc,
+      });
+      clearEntityDirtyForCloud('room', item.id, loc.updatedAt);
+      return;
+    }
+    if (item.kind === 'persona') {
+      const loc = await idbGet('personas', item.id);
+      if (!loc || loc.ownerId !== uidNow) {
+        clearEntityDirtyForCloud('persona', item.id, item.updatedAt);
+        return;
+      }
+      await gdriveCall('put', {
+        kind: 'persona',
+        id: loc.id,
+        updatedAt: loc.updatedAt,
+        payload: loc,
+      });
+      clearEntityDirtyForCloud('persona', item.id, loc.updatedAt);
+      return;
+    }
+    if (item.kind === 'prefs') {
+      const prefRow = await idbGet('kv', `appPrefs:${uidNow}`);
+      if (!prefRow?.value) {
+        clearEntityDirtyForCloud('prefs', 'main', item.updatedAt);
+        return;
+      }
+      const gd = loadGDriveConfig();
+      const payload = { appPrefs: prefRow.value };
+      if (gd.syncApiKeys) payload.secrets = loadSecrets();
+      const stamp = Number(prefRow.updatedAt) || Date.now();
+      await gdriveCall('put', {
+        kind: 'prefs',
+        id: 'main',
+        updatedAt: stamp,
+        payload,
+      });
+      clearEntityDirtyForCloud('prefs', 'main', stamp);
+    }
+  }
+
+  async function flushPendingCloudQueue() {
+    if (!isGDriveConfigured() || syncQueueRunning) return;
+    const uidNow = currentUserId();
+    const initialMap = loadDirtySyncMap(uidNow);
+    if (!Object.keys(initialMap).length) {
+      emitSyncStatus('synced');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      emitSyncStatus('offline');
+      return;
+    }
+    syncQueueRunning = true;
+    emitSyncStatus('syncing');
+    try {
+      for (let pass = 0; pass < 3; pass++) {
+        const map = loadDirtySyncMap(uidNow);
+        const entries = Object.values(map);
+        if (!entries.length) break;
+        let hadErr = false;
+        for (const item of entries) {
+          try {
+            activeCloudPushCount++;
+            await pushSingleDirtyEntity(item);
+          } catch (e) {
+            hadErr = true;
+            console.warn('[GDrive Queue Retry]', item.kind, item.id, e);
+          } finally {
+            activeCloudPushCount = Math.max(0, activeCloudPushCount - 1);
+          }
+        }
+        if (!hadErr) break;
+        await new Promise((r) => setTimeout(r, 1400 * (pass + 1)));
+      }
+      const left = Object.keys(loadDirtySyncMap(uidNow)).length;
+      emitSyncStatus(left === 0 ? 'synced' : 'pending');
+    } finally {
+      syncQueueRunning = false;
+    }
+  }
+
+  // 다른 기기(PC <-> 모바일)에서 진행된 최신 대화·장기기억·설정을 빠르게 증분 수신
+  async function pullLatestFromCloudDelta({ targetRoomId = '' } = {}) {
+    if (!isGDriveConfigured()) return { ok: false, changed: false };
+    await flushPendingCloudQueue().catch(() => {});
+    const uidNow = currentUserId();
+    const dirtyMap = loadDirtySyncMap(uidNow);
+    const idx = await gdriveCall('index');
+    const toFetch = [];
+
+    if (targetRoomId) {
+      const remTarget = (idx.rooms || []).find((r) => r.id === targetRoomId);
+      const locTarget = await idbGet('rooms', targetRoomId);
+      if (
+        remTarget &&
+        !dirtyMap[`room:${targetRoomId}`] &&
+        (!locTarget || Number(remTarget.updatedAt || 0) > Number(locTarget.updatedAt || 0))
+      ) {
+        toFetch.push(remTarget.fileId);
+      }
+    } else {
+      const [locStories, locRooms, locPersonas, locPrefsRow] = await Promise.all([
+        idbGetAll('stories'),
+        idbGetAll('rooms'),
+        idbGetAll('personas'),
+        idbGet('kv', `appPrefs:${uidNow}`),
+      ]);
+      for (const rem of idx.stories || []) {
+        if (dirtyMap[`story:${rem.id}`]) continue;
+        const loc = locStories.find((x) => x.id === rem.id);
+        if (!loc || Number(rem.updatedAt || 0) > Number(loc.updatedAt || 0)) toFetch.push(rem.fileId);
+      }
+      for (const rem of idx.rooms || []) {
+        if (dirtyMap[`room:${rem.id}`]) continue;
+        const loc = locRooms.find((x) => x.id === rem.id);
+        if (!loc || Number(rem.updatedAt || 0) > Number(loc.updatedAt || 0)) toFetch.push(rem.fileId);
+      }
+      for (const rem of idx.personas || []) {
+        if (dirtyMap[`persona:${rem.id}`]) continue;
+        const loc = locPersonas.find((x) => x.id === rem.id);
+        if (!loc || Number(rem.updatedAt || 0) > Number(loc.updatedAt || 0)) toFetch.push(rem.fileId);
+      }
+      const locPrefsAt = Number(locPrefsRow?.updatedAt || 0);
+      if (idx.prefs && !dirtyMap['prefs:main'] && Number(idx.prefs.updatedAt || 0) > locPrefsAt) {
+        toFetch.push(idx.prefs.fileId);
+      }
+    }
+
+    if (!toFetch.length) {
+      saveGDriveConfig({ lastSyncedAt: Date.now() });
+      emitSyncStatus('synced');
+      return { ok: true, changed: false, pulled: 0 };
+    }
+
+    emitSyncStatus('syncing');
+    const downloaded = await gdriveFetchFilesInBatches(toFetch);
+    const gd = loadGDriveConfig();
+    for (const item of downloaded) {
+      if (!item || !item.payload) continue;
+      if (item.kind === 'story') {
+        const vis = normalizeStoryVisibilityRecord(item.payload);
+        await idbPut('stories', {
+          ...item.payload,
+          id: item.id || item.payload.id,
+          ownerId: vis.isShared ? (item.payload.ownerId || uidNow) : uidNow,
+          ...vis,
+          updatedAt: Number(item.updatedAt || Date.now()),
+        });
+      } else if (item.kind === 'room') {
+        const rid = item.id || item.payload.id;
+        const existing = await idbGet('rooms', rid);
+        const incoming = { ...item.payload, id: rid, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) };
+        await idbPut('rooms', existing ? mergeRoomRecords(existing, incoming) : incoming);
+      } else if (item.kind === 'persona') {
+        await idbPut('personas', {
+          ...item.payload,
+          id: item.id || item.payload.id,
+          ownerId: uidNow,
+          updatedAt: Number(item.updatedAt || Date.now()),
+        });
+      } else if (item.kind === 'prefs') {
+        if (item.payload.appPrefs) {
+          await idbPut('kv', {
+            key: `appPrefs:${uidNow}`,
+            value: item.payload.appPrefs,
+            updatedAt: Number(item.updatedAt || Date.now()),
+          });
+        }
+        if (gd.syncApiKeys && item.payload.secrets) saveSecrets(item.payload.secrets);
+      }
+    }
+    saveGDriveConfig({ lastSyncedAt: Date.now() });
+    emitSyncStatus('synced');
+    return { ok: true, changed: true, pulled: downloaded.length };
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('online', () => {
+      flushPendingCloudQueue().catch(() => {});
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        flushPendingCloudQueue().catch(() => {});
+      }
+    });
+  }
+
   async function saveStory(story, { skipCloud = false } = {}) {
     const now = Date.now();
     const vis = normalizeStoryVisibilityRecord(story);
@@ -1007,15 +1358,8 @@
 
     if (!skipCloud) {
       if (isGDriveConfigured()) {
-        gdriveCall('put', {
-          kind: 'story',
-          id: record.id,
-          updatedAt: record.updatedAt,
-          isShared: record.isShared,
-          visibility: record.visibility,
-          allowedUsers: record.allowedUsers,
-          payload: record,
-        }).catch((e) => console.warn('[GDrive] 작품 저장 지연:', e));
+        markEntityDirtyForCloud('story', record.id, record.updatedAt);
+        flushPendingCloudQueue().catch(() => {});
       }
       if (isCloudConfigured() && loadSession()?.user?.id) {
         sbRest('dearest_stories', {
@@ -1037,6 +1381,7 @@
 
   async function deleteStory(storyId) {
     await idbDelete('stories', storyId);
+    clearEntityDirtyForCloud('story', storyId, Number.MAX_SAFE_INTEGER);
     if (isGDriveConfigured()) {
       gdriveCall('delete', { kind: 'story', id: storyId }).catch(() => {});
     }
@@ -1058,12 +1403,8 @@
 
     if (!skipCloud) {
       if (isGDriveConfigured()) {
-        gdriveCall('put', {
-          kind: 'room',
-          id: record.id,
-          updatedAt: record.updatedAt,
-          payload: record,
-        }).catch((e) => console.warn('[GDrive] 채팅방 저장 지연:', e));
+        markEntityDirtyForCloud('room', record.id, record.updatedAt);
+        flushPendingCloudQueue().catch(() => {});
       }
       if (isCloudConfigured() && loadSession()?.user?.id) {
         sbRest('dearest_rooms', {
@@ -1085,6 +1426,7 @@
 
   async function deleteRoom(roomId) {
     await idbDelete('rooms', roomId);
+    clearEntityDirtyForCloud('room', roomId, Number.MAX_SAFE_INTEGER);
     if (isGDriveConfigured()) {
       gdriveCall('delete', { kind: 'room', id: roomId }).catch(() => {});
     }
@@ -1105,12 +1447,8 @@
 
     if (!skipCloud) {
       if (isGDriveConfigured()) {
-        gdriveCall('put', {
-          kind: 'persona',
-          id: record.id,
-          updatedAt: record.updatedAt,
-          payload: record,
-        }).catch((e) => console.warn('[GDrive] 페르소나 저장 지연:', e));
+        markEntityDirtyForCloud('persona', record.id, record.updatedAt);
+        flushPendingCloudQueue().catch(() => {});
       }
       if (isCloudConfigured() && loadSession()?.user?.id) {
         sbRest('dearest_personas', {
@@ -1131,6 +1469,7 @@
 
   async function deletePersona(personaId) {
     await idbDelete('personas', personaId);
+    clearEntityDirtyForCloud('persona', personaId, Number.MAX_SAFE_INTEGER);
     if (isGDriveConfigured()) {
       gdriveCall('delete', { kind: 'persona', id: personaId }).catch(() => {});
     }
@@ -1139,17 +1478,14 @@
     }
   }
 
+  let prefsPushTimer = 0;
   async function pushPrefsToGDrive(appPrefs) {
     if (!isGDriveConfigured()) return;
-    const gd = loadGDriveConfig();
-    const payload = { appPrefs };
-    if (gd.syncApiKeys) payload.secrets = loadSecrets();
-    await gdriveCall('put', {
-      kind: 'prefs',
-      id: 'main',
-      updatedAt: Date.now(),
-      payload,
-    });
+    markEntityDirtyForCloud('prefs', 'main', Date.now());
+    clearTimeout(prefsPushTimer);
+    prefsPushTimer = setTimeout(() => {
+      flushPendingCloudQueue().catch(() => {});
+    }, 350);
   }
 
   async function syncAllWithCloud() {
@@ -1295,6 +1631,9 @@
     recordUsageEntry,
     clearUsageLedger,
     syncAllWithGDrive,
+    pullLatestFromCloudDelta,
+    flushPendingCloudQueue,
+    getSyncState: () => ({ status: lastSyncState, activePushes: activeCloudPushCount }),
     pushPrefsToGDrive,
     loadCloudConfig,
     saveCloudConfig,

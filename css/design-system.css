@@ -1,0 +1,1373 @@
+/* ==========================================================================
+   Dearest Chat Unified Design System (v5.0.0 — Apple HIG Information Hierarchy + Sanrio Theme Identity)
+   - 테마(쿠로미 / 마이멜로디 / 시나모롤 / 케로피)의 개성·색감·아이콘은 보존하되,
+     모든 화면·모달·토글·슬라이더·드롭다운·팝오버의 형태와 상호작용을 단일 HIG 디자인 시스템으로 통일
+   - 전용 다크 모드 팔레트 설계 (순수 검정 지양, 눈이 편안한 차콜·저채도 라벤더·은은한 핑크·부드러운 오프화이트 위계)
+   - 모달 좌측 macOS 신호등 버튼 제거 및 우측 상단 단일 닫기(✕) 패턴 통일
+   - 단계형 슬라이더(.ds-step-slider), 다중 선택 바(.story-select-bar), 모바일 바텀시트 & 44px 터치 타깃
+   ========================================================================== */
+
+:root {
+  /* 공통 디자인 토큰: 타이포그래피 / 간격 / 반경 / 높이 / 그림자 / 전환 */
+  --ds-font-ui: "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --ds-text-xs: 11.5px;
+  --ds-text-sm: 12.5px;
+  --ds-text-md: 13.5px;
+  --ds-text-lg: 15px;
+  --ds-text-xl: 17px;
+
+  --ds-sp-1: 4px;
+  --ds-sp-2: 8px;
+  --ds-sp-3: 12px;
+  --ds-sp-4: 16px;
+  --ds-sp-5: 20px;
+  --ds-sp-6: 24px;
+
+  --ds-r-xs: 6px;
+  --ds-r-sm: 9px;
+  --ds-r-md: 12px;
+  --ds-r-lg: 16px;
+  --ds-r-xl: 20px;
+  --ds-r-pill: 9999px;
+
+  --ds-btn-sm: 30px;
+  --ds-btn-md: 36px;
+  --ds-btn-lg: 42px;
+  --ds-ico-sm: 16px;
+  --ds-ico-md: 18px;
+  --ds-ico-lg: 20px;
+
+  --ds-shadow-card: 0 1px 3px rgba(32, 22, 58, 0.05);
+  --ds-shadow-pop: 0 12px 32px -6px rgba(28, 20, 52, 0.16), 0 0 0 1px rgba(28, 20, 52, 0.06);
+  --ds-shadow-modal: 0 24px 56px -12px rgba(24, 16, 46, 0.24), 0 0 0 1px rgba(255, 255, 255, 0.55);
+  --ds-backdrop: rgba(38, 30, 62, 0.36);
+  --ds-ease: 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  --chat-nar-ink: var(--label-2);
+  --vvh: 100dvh;
+}
+
+/* ==================== 1. 다크 모드 전용 테마별 팔레트 설계 (§8) ==================== */
+/* 1-A. 쿠로미 다크: 차분한 차콜/슬레이트 + 채도 낮춘 라벤더/퍼플 + 은은한 로즈핑크 포인트 + 부드러운 오프화이트 */
+html[data-color-mode="dark"][data-theme="kuromi"],
+html[data-color-mode="dark"]:not([data-theme]) {
+  color-scheme: dark;
+  --wallpaper-url: url("../icons/theme/wallpaper_kuromi.jpg");
+  --win-frame: #6a5d8e;
+  --win-border: #3f3a52;
+  --border-subtle: #2f2c3d;
+  --window: #1c1b23;
+  --sidebar: #18171f;
+  --panel: #22202b;
+  --panel-2: #292734;
+  --panel-translucent: rgba(28, 27, 35, 0.96);
+  --toolbar: #1e1d26;
+
+  --titlebar-grad: linear-gradient(90deg, #292438 0%, #342839 100%);
+  --titlebar-ink: #efeaf7;
+  --livebar-bg: #312d40;
+
+  --cta-bg: #7d67b0;
+  --cta-hover: #8c75c0;
+  --cta-active: #6e599e;
+  --cta-border: #9a84cc;
+  --cta-ink: #ffffff;
+
+  --soft-flat: #2d293b;
+  --soft-hover: #363147;
+  --soft-active: #3f3952;
+  --soft-border: #4d4566;
+  --soft-ink: #e2dbf5;
+
+  --btn-bg: #262430;
+  --btn-hover: #302d3e;
+  --btn-active: #393549;
+  --btn-border: #423d56;
+  --btn-border-hover: #7d67b0;
+
+  --input-border: #423d56;
+  --focus-ring: rgba(181, 158, 230, 0.28);
+  --selected-bg: #352f49;
+  --selected-ink: #f4effc;
+
+  --disabled-bg: #201e28;
+  --disabled-ink: #665f7a;
+  --disabled-border: #2e2b3b;
+
+  --label: #edeaf5;
+  --label-2: #aea7c4;
+  --label-3: #7d7694;
+  --sep: #2f2c3d;
+  --sep-strong: #46405c;
+  --fill: rgba(181, 158, 230, 0.10);
+  --fill-2: rgba(181, 158, 230, 0.18);
+
+  --accent: #b7a0e8;
+  --accent-2: #de94be;
+  --accent-soft: rgba(222, 148, 190, 0.16);
+
+  --chat-bg: #16151c;
+  --chat-card: #201e29;
+  --chat-ink: #ece8f4;
+  --chat-nar-ink: #aaa3bf;
+  --chat-sub: #8a83a0;
+  --user-bubble: #2a2637;
+  --user-bubble-border: #48405f;
+  --user-bubble-ink: #efeaf7;
+  --dlg-hl: rgba(222, 148, 190, 0.14);
+  --hud-bg: #23212c;
+  --hud-ink: #beb7d4;
+
+  --up: #52c493;
+  --down: #e37698;
+  --warn: #e0a858;
+
+  --ds-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.24);
+  --ds-shadow-pop: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --ds-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --ds-backdrop: rgba(8, 7, 13, 0.62);
+}
+
+/* 1-B. 마이멜로디 다크: 따뜻한 로즈 차콜 + 더스티 블러쉬 핑크 + 부드러운 크림 화이트 */
+html[data-color-mode="dark"][data-theme="mymelody"] {
+  color-scheme: dark;
+  --wallpaper-url: url("../icons/theme/wallpaper_mymelody.jpg");
+  --win-frame: #8f6076;
+  --win-border: #4f3a45;
+  --border-subtle: #382a32;
+  --window: #1f1b1e;
+  --sidebar: #1b171a;
+  --panel: #262125;
+  --panel-2: #2f282d;
+  --panel-translucent: rgba(31, 27, 30, 0.96);
+  --toolbar: #221d21;
+
+  --titlebar-grad: linear-gradient(90deg, #36262f 0%, #3d2a32 100%);
+  --titlebar-ink: #f5ecef;
+  --livebar-bg: #392e35;
+
+  --cta-bg: #a36681;
+  --cta-hover: #b37490;
+  --cta-active: #915871;
+  --cta-border: #c288a1;
+  --cta-ink: #ffffff;
+
+  --soft-flat: #342930;
+  --soft-hover: #3e3139;
+  --soft-active: #473842;
+  --soft-border: #5c4652;
+  --soft-ink: #f0dce5;
+
+  --btn-bg: #2a2428;
+  --btn-hover: #352d32;
+  --btn-active: #40353c;
+  --btn-border: #4f3c46;
+  --btn-border-hover: #a36681;
+
+  --input-border: #4f3c46;
+  --focus-ring: rgba(227, 154, 183, 0.28);
+  --selected-bg: #403039;
+  --selected-ink: #faf0f4;
+
+  --disabled-bg: #231e21;
+  --disabled-ink: #78666f;
+  --disabled-border: #362b31;
+
+  --label: #f3ecef;
+  --label-2: #baaab1;
+  --label-3: #8c7a82;
+  --sep: #382a32;
+  --sep-strong: #543f4a;
+
+  --accent: #e39ab7;
+  --accent-2: #edaec7;
+  --accent-soft: rgba(227, 154, 183, 0.16);
+
+  --chat-bg: #181518;
+  --chat-card: #231e22;
+  --chat-ink: #f1eaed;
+  --chat-nar-ink: #b5a5ac;
+  --chat-sub: #94828a;
+  --user-bubble: #32272e;
+  --user-bubble-border: #57414d;
+  --user-bubble-ink: #f5ecef;
+  --dlg-hl: rgba(227, 154, 183, 0.14);
+  --hud-bg: #262024;
+  --hud-ink: #cab8c0;
+
+  --up: #52c493;
+  --down: #e67896;
+  --warn: #e0a858;
+
+  --ds-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --ds-shadow-pop: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --ds-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --ds-backdrop: rgba(10, 7, 9, 0.62);
+}
+
+/* 1-C. 시나모롤 다크: 차분한 슬레이트 네이비 차콜 + 미스티 스카이블루 + 소프트 화이트 */
+html[data-color-mode="dark"][data-theme="cinnamoroll"] {
+  color-scheme: dark;
+  --wallpaper-url: url("../icons/theme/wallpaper_cinnamoroll.jpg");
+  --win-frame: #5b7da1;
+  --win-border: #364557;
+  --border-subtle: #293340;
+  --window: #191d24;
+  --sidebar: #161a20;
+  --panel: #20252e;
+  --panel-2: #272d38;
+  --panel-translucent: rgba(25, 29, 36, 0.96);
+  --toolbar: #1c2129;
+
+  --titlebar-grad: linear-gradient(90deg, #222d3d 0%, #293240 100%);
+  --titlebar-ink: #ebf1f8;
+  --livebar-bg: #2c3544;
+
+  --cta-bg: #547da6;
+  --cta-hover: #638cb6;
+  --cta-active: #476e95;
+  --cta-border: #7da6cf;
+  --cta-ink: #ffffff;
+
+  --soft-flat: #26303d;
+  --soft-hover: #2e3a4a;
+  --soft-active: #364457;
+  --soft-border: #435770;
+  --soft-ink: #d9e7f7;
+
+  --btn-bg: #232933;
+  --btn-hover: #2c3442;
+  --btn-active: #353f4f;
+  --btn-border: #3a495c;
+  --btn-border-hover: #547da6;
+
+  --input-border: #3a495c;
+  --focus-ring: rgba(146, 189, 232, 0.28);
+  --selected-bg: #2c394a;
+  --selected-ink: #eef4fc;
+
+  --disabled-bg: #1d222a;
+  --disabled-ink: #627185;
+  --disabled-border: #2a3340;
+
+  --label: #eaf0f7;
+  --label-2: #a3b1c2;
+  --label-3: #748396;
+  --sep: #293340;
+  --sep-strong: #3d4d61;
+
+  --accent: #92bde8;
+  --accent-2: #dfa0be;
+  --accent-soft: rgba(146, 189, 232, 0.16);
+
+  --chat-bg: #14181e;
+  --chat-card: #1d222b;
+  --chat-ink: #e8eef5;
+  --chat-nar-ink: #a0aebe;
+  --chat-sub: #7f8fa3;
+  --user-bubble: #25303f;
+  --user-bubble-border: #3e526b;
+  --user-bubble-ink: #ecf2f9;
+  --dlg-hl: rgba(146, 189, 232, 0.14);
+  --hud-bg: #1f252f;
+  --hud-ink: #b4c3d4;
+
+  --up: #52c493;
+  --down: #e37898;
+  --warn: #e0a858;
+
+  --ds-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --ds-shadow-pop: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --ds-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --ds-backdrop: rgba(7, 9, 13, 0.62);
+}
+
+/* 1-D. 케로피 다크: 차분한 세이지 차콜 + 유칼립투스 민트 + 소프트 오프화이트 */
+html[data-color-mode="dark"][data-theme="keroppi"] {
+  color-scheme: dark;
+  --wallpaper-url: url("../icons/theme/wallpaper_keroppi.jpg");
+  --win-frame: #588a6a;
+  --win-border: #344a3c;
+  --border-subtle: #28382e;
+  --window: #191e1b;
+  --sidebar: #161a18;
+  --panel: #202623;
+  --panel-2: #272f2b;
+  --panel-translucent: rgba(25, 30, 27, 0.96);
+  --toolbar: #1c221e;
+
+  --titlebar-grad: linear-gradient(90deg, #223329 0%, #2b3629 100%);
+  --titlebar-ink: #ebf4ee;
+  --livebar-bg: #2b3730;
+
+  --cta-bg: #518765;
+  --cta-hover: #5f9674;
+  --cta-active: #457657;
+  --cta-border: #7ab38f;
+  --cta-ink: #ffffff;
+
+  --soft-flat: #26332b;
+  --soft-hover: #2e3d34;
+  --soft-active: #36473d;
+  --soft-border: #425c4c;
+  --soft-ink: #daf0e2;
+
+  --btn-bg: #232a26;
+  --btn-hover: #2c3530;
+  --btn-active: #35403a;
+  --btn-border: #394f41;
+  --btn-border-hover: #518765;
+
+  --input-border: #394f41;
+  --focus-ring: rgba(142, 201, 163, 0.28);
+  --selected-bg: #2b3b31;
+  --selected-ink: #edf7f0;
+
+  --disabled-bg: #1d231f;
+  --disabled-ink: #62786a;
+  --disabled-border: #29362e;
+
+  --label: #eaf2ed;
+  --label-2: #a3b8ab;
+  --label-3: #748a7c;
+  --sep: #28382e;
+  --sep-strong: #3c5445;
+
+  --accent: #8ec9a3;
+  --accent-2: #df9ab0;
+  --accent-soft: rgba(142, 201, 163, 0.16);
+
+  --chat-bg: #141916;
+  --chat-card: #1d2320;
+  --chat-ink: #e8f0eb;
+  --chat-nar-ink: #a0b5a8;
+  --chat-sub: #7f9487;
+  --user-bubble: #25332b;
+  --user-bubble-border: #3d5948;
+  --user-bubble-ink: #ecf5ef;
+  --dlg-hl: rgba(142, 201, 163, 0.14);
+  --hud-bg: #1f2622;
+  --hud-ink: #b4c9bc;
+
+  --up: #52c493;
+  --down: #e37898;
+  --warn: #e0a858;
+
+  --ds-shadow-card: 0 2px 6px rgba(0, 0, 0, 0.25);
+  --ds-shadow-pop: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --ds-shadow-modal: 0 28px 64px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --ds-backdrop: rgba(7, 11, 8, 0.62);
+}
+
+html[data-color-mode="dark"] body {
+  background-color: var(--chat-bg);
+}
+html[data-color-mode="dark"] .nso-desktop-bg::after {
+  background: rgba(14, 13, 19, 0.80);
+}
+html[data-color-mode="dark"] .desk-ico-btn span {
+  background: rgba(34, 32, 43, 0.92);
+  border-color: var(--win-border);
+  color: var(--label);
+}
+html[data-color-mode="dark"] .desk-ico-btn:hover:not(.on) {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--win-border);
+}
+html[data-color-mode="dark"] .desk-ico-btn.on {
+  background: rgba(255, 255, 255, 0.10);
+  border-color: var(--win-frame);
+}
+html[data-color-mode="dark"] .crack-sidebar,
+html[data-color-mode="dark"] .crack-main-col {
+  outline-color: rgba(255, 255, 255, 0.05);
+}
+html[data-color-mode="dark"] .inp,
+html[data-color-mode="dark"] .gnb-search-pill,
+html[data-color-mode="dark"] .search-box input {
+  background-color: var(--panel);
+  color: var(--label);
+  border-color: var(--input-border);
+}
+html[data-color-mode="dark"] .btn.danger {
+  background: rgba(227, 118, 152, 0.15);
+  color: #f2a0b9;
+  border-color: rgba(227, 118, 152, 0.38);
+}
+html[data-color-mode="dark"] .btn.danger:hover:not(:disabled) {
+  background: rgba(227, 118, 152, 0.25);
+  border-color: rgba(227, 118, 152, 0.58);
+}
+html[data-color-mode="dark"] .tag.pink,
+html[data-color-mode="dark"] .tag.red {
+  background: rgba(227, 118, 152, 0.18);
+  color: #f4acc2;
+  border-color: rgba(227, 118, 152, 0.35);
+}
+html[data-color-mode="dark"] .tag.green {
+  background: rgba(82, 196, 147, 0.16);
+  color: #8ee0ba;
+  border-color: rgba(82, 196, 147, 0.34);
+}
+html[data-color-mode="dark"] .tag.amber {
+  background: rgba(224, 168, 88, 0.16);
+  color: #f0c98d;
+  border-color: rgba(224, 168, 88, 0.34);
+}
+html[data-color-mode="dark"] .hidden-comment-box {
+  background: rgba(224, 168, 88, 0.12);
+  color: #ebd0a4;
+  border-color: rgba(224, 168, 88, 0.38);
+}
+
+/* ==================== 2. 전 화면 공통 컴포넌트 통일 (§0, §11, §12) ==================== */
+/* 2-A. 윈도우 프레임과 모든 컨트롤의 타이포그래피·모서리 반경 일관화 (Windows 95 각진 박스와 macOS 둥근 창 혼재 제거) */
+.crack-sidebar,
+.crack-main-col {
+  border-radius: var(--ds-r-md);
+  box-shadow: var(--ds-shadow-card);
+}
+.crack-stage,
+.side-scroll-area {
+  border-radius: var(--ds-r-sm);
+}
+.mascot-card,
+.sub-card,
+.crack-poster-card,
+.home-persona-card,
+.st-persona-pick-bar,
+.st-playguide-box,
+.depth1-list,
+.empty-state,
+.drop-banner {
+  border-radius: var(--ds-r-md) !important;
+}
+.poster-thumb,
+.mascot-gif-box,
+.media-tile,
+.crack-detail-cover-sm,
+.crack-detail-cover {
+  border-radius: var(--ds-r-sm);
+}
+.side-sync-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--ds-font-ui) !important;
+  font-size: 11.5px;
+}
+
+/* 버튼 / 입력창 / 선택창 / 탭 / 태그 공통 스타일 */
+.btn,
+.tbtn,
+.inp,
+.gnb-search-pill,
+.search-box input,
+.story-sort-select,
+.nav-btn,
+.cat-pill,
+.vis-chip,
+.st-dtab,
+.st-start-chip,
+.char-pick-card,
+.win-collapse-pill,
+.win-ctrl-btn,
+.poster-mini-btn {
+  font-family: var(--ds-font-ui) !important;
+  border-radius: var(--ds-r-sm) !important;
+}
+.btn {
+  min-height: var(--ds-btn-md);
+  padding: 6px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  outline: none !important;
+  transition: background-color var(--ds-ease), border-color var(--ds-ease), color var(--ds-ease), transform 0.08s ease;
+}
+.btn.sm {
+  min-height: var(--ds-btn-sm);
+  padding: 4px 11px;
+  font-size: 12px;
+}
+.btn.big {
+  min-height: var(--ds-btn-lg);
+  padding: 9px 18px;
+  font-size: 14px;
+}
+.btn:active:not(:disabled),
+.tbtn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.tbtn.icon {
+  width: 32px;
+  height: 32px;
+  border-radius: var(--ds-r-sm) !important;
+}
+.inp {
+  min-height: 36px;
+  padding: 7px 11px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.gnb-search-pill input,
+.search-box input {
+  font-family: var(--ds-font-ui) !important;
+  font-size: 13px;
+}
+.tag {
+  font-family: var(--ds-font-ui) !important;
+  font-weight: 600;
+  border-radius: var(--ds-r-xs) !important;
+}
+.dot {
+  border-radius: var(--ds-r-pill);
+  border-width: 1px;
+}
+
+/* 세그먼트 탭 (.seg) 모든 화면 통일 */
+.seg {
+  background: var(--panel-2) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: var(--ds-r-sm) !important;
+  padding: 3px !important;
+  gap: 2px !important;
+}
+.seg > button {
+  font-family: var(--ds-font-ui) !important;
+  font-size: 12.5px !important;
+  font-weight: 500 !important;
+  border-radius: 7px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--label-2) !important;
+  padding: 5px 11px !important;
+  transition: background-color var(--ds-ease), color var(--ds-ease), box-shadow var(--ds-ease);
+}
+.seg > button:hover:not(.on) {
+  color: var(--label) !important;
+  background: rgba(127, 127, 127, 0.07) !important;
+}
+.seg > button.on {
+  background: var(--panel) !important;
+  color: var(--label) !important;
+  font-weight: 700 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+html[data-color-mode="dark"] .seg > button.on {
+  background: var(--selected-bg) !important;
+  color: var(--selected-ink) !important;
+}
+
+/* 토글 스위치 (.switch & .sw-sw) iOS/macOS 알약형 스위치로 전 화면 100% 통일 */
+.switch,
+html:not([data-shell="crack"]) #viewChatRoom .switch,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch,
+.rph-sw-shell .sw-sw {
+  appearance: none;
+  width: 38px !important;
+  height: 22px !important;
+  padding: 2px !important;
+  border-radius: var(--ds-r-pill) !important;
+  background: var(--sep-strong) !important;
+  border: 1px solid transparent !important;
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.18s ease;
+}
+.switch::after,
+html:not([data-shell="crack"]) #viewChatRoom .switch::after,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch::after,
+.rph-sw-shell .sw-sw::after {
+  content: "";
+  position: absolute;
+  top: 2px !important;
+  left: 2px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: var(--ds-r-pill) !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+.switch:checked,
+html:not([data-shell="crack"]) #viewChatRoom .switch:checked,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked,
+.rph-sw-shell .sw-sw:checked {
+  background: var(--accent) !important;
+}
+html[data-color-mode="dark"] .switch:checked,
+html[data-color-mode="dark"] .rph-sw-shell .sw-sw:checked {
+  background: var(--cta-bg) !important;
+}
+.switch:checked::after,
+html:not([data-shell="crack"]) #viewChatRoom .switch:checked::after,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after,
+.rph-sw-shell .sw-sw:checked::after {
+  background: #ffffff !important;
+  transform: translateX(16px) !important;
+}
+
+/* 라디오 카드 (.cr-radio-card) 빨간색(#ff4432) 하드코딩 제거 -> 현재 테마 색상과 조화 */
+.cr-radio-card {
+  border-radius: var(--ds-r-md) !important;
+  border: 1.5px solid var(--border-subtle) !important;
+  background: var(--panel) !important;
+  color: var(--label) !important;
+}
+.cr-radio-card:hover {
+  background: var(--panel-2) !important;
+  border-color: var(--win-border) !important;
+}
+.cr-radio-card.on {
+  border-color: var(--win-frame) !important;
+  background: var(--selected-bg) !important;
+  color: var(--selected-ink) !important;
+}
+
+/* ==================== 3. 모달 / 팝오버 / 토스트 통일 (§11) ==================== */
+.modal-backdrop {
+  background: var(--ds-backdrop) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.modal-sheet {
+  border-radius: var(--ds-r-lg) !important;
+  border: 1px solid var(--win-border) !important;
+  outline: none !important;
+  box-shadow: var(--ds-shadow-modal) !important;
+  background: var(--window) !important;
+  font-family: var(--ds-font-ui) !important;
+}
+.modal-header {
+  min-height: 48px;
+  padding: 8px 12px 8px 16px !important;
+  background: var(--toolbar) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  color: var(--label) !important;
+}
+.modal-header h2 {
+  font-family: var(--ds-font-ui) !important;
+  font-size: 15.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.015em;
+  color: var(--label) !important;
+}
+.modal-content {
+  margin: 0 !important;
+  border: 0 !important;
+  background: var(--panel) !important;
+  padding: 16px 18px !important;
+}
+.modal-footer {
+  padding: 10px 16px 12px !important;
+  background: var(--toolbar) !important;
+  border-top: 1px solid var(--border-subtle) !important;
+}
+
+/* 장기기억(통합 RP 도우미) 창: 좌측 macOS 빨강·노랑·초록 신호등 완전 제거 + Dearest Chat 모달 디자인 토큰 100% 일치 */
+.rph-sw-lights,
+.rph-mac-lights {
+  display: none !important;
+}
+.rph-sw-shell {
+  --cs-sheet: var(--panel) !important;
+  --cs-card: var(--panel-2) !important;
+  --cs-card2: var(--fill) !important;
+  --cs-line: var(--border-subtle) !important;
+  --cs-line2: var(--border-subtle) !important;
+  --cs-fg: var(--label) !important;
+  --cs-fg2: var(--label-2) !important;
+  --cs-muted: var(--label-3) !important;
+  --cs-accent: var(--accent) !important;
+  --sw-side: var(--sidebar) !important;
+  --sw-elev: var(--panel) !important;
+  --sw-elev2: var(--panel-2) !important;
+  --sw-sel: var(--selected-bg) !important;
+  --sw-hover: var(--livebar-bg) !important;
+  --sw-fill: var(--cta-bg) !important;
+  --sw-seg: var(--panel-2) !important;
+  --sw-segon: var(--panel) !important;
+  --sw-segtext: var(--label) !important;
+  --sw-track: var(--panel-2) !important;
+  --sw-b1: var(--accent) !important;
+  --sw-b2: var(--accent-2) !important;
+  --sw-b3: var(--win-frame) !important;
+  --sw-b4: var(--label-3) !important;
+  border-radius: var(--ds-r-lg) !important;
+  border: 1px solid var(--win-border) !important;
+  box-shadow: var(--ds-shadow-modal) !important;
+  background: var(--panel) !important;
+  color: var(--label) !important;
+}
+.rph-sw-shell .sw-btn.pri {
+  background: var(--cta-bg) !important;
+  color: var(--cta-ink) !important;
+  border: 1px solid var(--cta-border) !important;
+}
+.rph-sw-shell .rph-cap-chip.is-on {
+  background: var(--cta-bg) !important;
+  border-color: var(--cta-border) !important;
+  color: var(--cta-ink) !important;
+}
+
+/* 팝오버 & 토스트 통일 */
+.popover-panel,
+html:not([data-shell="crack"]):not([data-theme="dark"]) body.is-in-chat #popoverRoot,
+html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #popoverRoot {
+  background: var(--panel) !important;
+  color: var(--label) !important;
+  border: 1px solid var(--win-border) !important;
+  outline: none !important;
+  border-radius: var(--ds-r-md) !important;
+  box-shadow: var(--ds-shadow-pop) !important;
+  font-family: var(--ds-font-ui) !important;
+}
+.toast {
+  font-family: var(--ds-font-ui) !important;
+  font-weight: 600;
+  border-radius: var(--ds-r-pill) !important;
+  border: 1px solid var(--win-border) !important;
+  outline: none !important;
+  box-shadow: var(--ds-shadow-pop) !important;
+  padding: 9px 16px !important;
+}
+
+/* ==================== 4. 대화방 테마 조화 및 장시간 가독성 (§4, §8) ==================== */
+html[data-color-mode="dark"] #viewChatRoom {
+  background: var(--chat-bg) !important;
+  color: var(--chat-ink) !important;
+  --rph-mon-bg: var(--panel-2);
+  --rph-mon-ink: var(--accent);
+  --rph-mon-border: var(--border-subtle);
+  --rph-mon-trk: rgba(255, 255, 255, 0.14);
+}
+#viewChatRoom,
+#viewChatRoom .chat-layout,
+#viewChatRoom .chat-center,
+#viewChatRoom .chat-stream {
+  background: var(--chat-bg) !important;
+  color: var(--chat-ink) !important;
+}
+html[data-color-mode="light"] #viewChatRoom,
+html[data-color-mode="light"] #viewChatRoom .chat-layout,
+html[data-color-mode="light"] #viewChatRoom .chat-center,
+html[data-color-mode="light"] #viewChatRoom .chat-stream {
+  --chat-bg: #ffffff;
+  --chat-ink: #1f1c29;
+  --chat-nar-ink: #5d586e;
+  --chat-sub: #847e96;
+}
+html[data-color-mode="dark"] #viewChatRoom .chat-header {
+  background: var(--toolbar) !important;
+  border-bottom-color: var(--border-subtle) !important;
+  color: var(--label) !important;
+}
+html[data-color-mode="dark"] #viewChatRoom .chat-drawer,
+html[data-color-mode="dark"] #viewChatRoom .drawer-head,
+html[data-color-mode="dark"] #viewChatRoom .drawer-body {
+  background: var(--sidebar) !important;
+  border-color: var(--border-subtle) !important;
+  color: var(--label) !important;
+}
+html[data-color-mode="dark"] #viewChatRoom .drawer-flat-row {
+  color: var(--label) !important;
+}
+html[data-color-mode="dark"] #viewChatRoom .drawer-flat-row:hover {
+  background: var(--livebar-bg) !important;
+}
+html[data-color-mode="dark"] #viewChatRoom .drawer-row-right,
+html[data-color-mode="dark"] #viewChatRoom .drawer-sec-label,
+html[data-color-mode="dark"] #viewChatRoom .cr-drawer-meta-row span {
+  color: var(--label-2) !important;
+}
+html[data-color-mode="dark"] #viewChatRoom .cr-drawer-divider {
+  background: var(--border-subtle) !important;
+}
+html[data-color-mode="dark"] .poster-fallback-letter {
+  color: #1f1c29;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.55);
+}
+#viewChatRoom .chat-header {
+  background: var(--toolbar) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+}
+#viewChatRoom .chat-drawer {
+  width: 284px;
+  background: var(--sidebar) !important;
+  border-left: 1px solid var(--border-subtle) !important;
+}
+#viewChatRoom .drawer-head,
+#viewChatRoom .drawer-body {
+  background: var(--sidebar) !important;
+}
+/* 소설형 기본 레이아웃 (깔끔한 크랙식 가독성 + 테마 조화) */
+html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .ai-card {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 8px 0 6px !important;
+}
+html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .msg-row.user {
+  align-items: stretch !important;
+  border-top: 1px solid var(--border-subtle) !important;
+  border-bottom: 1px solid var(--border-subtle) !important;
+  padding: 14px 0 !important;
+}
+html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-msg-line {
+  justify-content: space-between !important;
+  align-items: flex-start !important;
+}
+html:not([data-crack-chat-ui="bubble"]) #viewChatRoom .user-bubble {
+  max-width: 100% !important;
+  flex: 1 !important;
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  color: var(--chat-ink) !important;
+}
+/* 채팅형 말풍선 레이아웃 */
+html[data-crack-chat-ui="bubble"] #viewChatRoom .msg-row.user {
+  align-items: flex-end !important;
+  border: 0 !important;
+  padding: 4px 0 !important;
+}
+html[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble {
+  max-width: min(82%, 600px) !important;
+  background: var(--user-bubble) !important;
+  color: var(--user-bubble-ink) !important;
+  border: 1px solid var(--user-bubble-border) !important;
+  border-radius: 18px 18px 4px 18px !important;
+  padding: 11px 16px !important;
+}
+html[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
+  background: var(--panel-2) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 4px 18px 18px 18px !important;
+  padding: 16px 20px !important;
+}
+#viewChatRoom .crack-md em.nar {
+  color: var(--chat-nar-ink);
+  opacity: 1;
+}
+#viewChatRoom .user-persona-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border-subtle);
+}
+#viewChatRoom .crack-composer-card {
+  background: var(--panel) !important;
+  border: 1.5px solid var(--input-border) !important;
+  border-radius: var(--ds-r-md) !important;
+  box-shadow: var(--ds-shadow-card);
+}
+#viewChatRoom .crack-composer-card:focus-within {
+  border-color: var(--win-frame) !important;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+#viewChatRoom .composer-textarea {
+  border: 0 !important;
+  background: transparent !important;
+  padding: 2px 3px 4px !important;
+  font-size: 14.5px;
+  color: var(--chat-ink) !important;
+}
+#viewChatRoom .model-capsule {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--ds-r-pill) !important;
+  font-family: var(--ds-font-ui) !important;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--panel-2) !important;
+  color: var(--label) !important;
+  border: 1px solid var(--border-subtle) !important;
+}
+#viewChatRoom .model-capsule:hover {
+  border-color: var(--win-border) !important;
+  background: var(--livebar-bg) !important;
+}
+#viewChatRoom .rph-mon-btn {
+  width: 30px;
+  height: 30px;
+  --rph-mon-bg: var(--panel-2);
+  --rph-mon-ink: var(--accent);
+  --rph-mon-border: var(--border-subtle);
+  --rph-mon-trk: var(--border-subtle);
+}
+#viewChatRoom .crack-send-circle {
+  width: 30px;
+  height: 30px;
+  background: var(--model-accent, var(--cta-bg));
+  color: var(--model-accent-ink, var(--cta-ink));
+}
+#viewChatRoom .crack-send-circle.stop {
+  background: var(--down) !important;
+  color: #ffffff !important;
+}
+
+/* ==================== 5. 공통 단계형 슬라이더 (.ds-step-slider — §6 답변 길이 & 생각 수준) ==================== */
+.ds-step-slider {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 6px 2px 2px;
+  user-select: none;
+  touch-action: pan-y;
+}
+.ds-step-track-wrap {
+  position: relative;
+  padding: 6px 0 2px;
+  cursor: pointer;
+}
+.ds-step-track {
+  position: absolute;
+  top: 15px;
+  left: 10%;
+  right: 10%;
+  height: 4px;
+  border-radius: var(--ds-r-pill);
+  background: var(--sep-strong);
+  overflow: hidden;
+  pointer-events: none;
+}
+.ds-step-slider[data-step-count="4"] .ds-step-track {
+  left: 12.5%;
+  right: 12.5%;
+}
+.ds-step-slider[data-step-count="3"] .ds-step-track {
+  left: 16.66%;
+  right: 16.66%;
+}
+.ds-step-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--ds-r-pill);
+  transition: width 0.15s ease;
+}
+.ds-step-nodes {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.ds-step-node {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-family: var(--ds-font-ui);
+}
+.ds-step-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 2.5px solid var(--sep-strong);
+  box-sizing: border-box;
+  transition: transform 0.14s ease, background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.ds-step-node.is-passed .ds-step-dot {
+  border-color: var(--accent);
+  background: var(--panel);
+}
+.ds-step-node.is-active .ds-step-dot {
+  width: 20px;
+  height: 20px;
+  margin-top: -1px;
+  background: var(--accent);
+  border-color: var(--panel);
+  box-shadow: 0 0 0 2.5px var(--accent), 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+.ds-step-lbl {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--label-3);
+  text-align: center;
+  white-space: nowrap;
+  word-break: keep-all;
+  line-height: 1.25;
+  transition: color 0.14s ease, font-weight 0.14s ease;
+}
+.ds-step-node.is-active .ds-step-lbl {
+  color: var(--label);
+  font-weight: 700;
+}
+.ds-step-desc-box {
+  font-size: 12.5px;
+  color: var(--label-2);
+  background: var(--panel-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-sm);
+  padding: 9px 12px;
+  line-height: 1.48;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ds-step-active-title {
+  font-size: 13px;
+  color: var(--label);
+}
+
+/* ==================== 6. 스토리 홈 다중 선택 공개 범위 관리 (§9) ==================== */
+.story-select-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  background: var(--selected-bg);
+  border: 1.5px solid var(--win-frame);
+  border-radius: var(--ds-r-md);
+}
+.story-select-left,
+.story-select-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.story-select-count {
+  font-size: 13px;
+  color: var(--selected-ink);
+}
+.crack-poster-card.is-selectable {
+  position: relative;
+}
+.crack-poster-card.is-selected {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent);
+  background: var(--selected-bg);
+}
+.poster-select-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1.5px solid var(--win-frame);
+  color: transparent;
+  display: inline-grid;
+  place-items: center;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+html[data-color-mode="dark"] .poster-select-check {
+  background: rgba(28, 27, 35, 0.90);
+}
+.crack-poster-card.is-selected .poster-select-check {
+  background: var(--cta-bg);
+  border-color: var(--cta-border);
+  color: var(--cta-ink);
+}
+
+/* ==================== 7. iOS / macOS 스타일 5분류 설정 화면 (§9) ==================== */
+.modal-sheet.hig-settings-modal {
+  width: min(820px, 95vw) !important;
+  max-width: min(820px, 95vw) !important;
+  height: min(680px, 88dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.hig-settings-shell {
+  width: 100% !important;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  background: var(--panel);
+  overflow: hidden;
+  font-family: var(--ds-font-ui);
+}
+.hig-settings-nav,
+.hig-settings-side {
+  background: var(--sidebar);
+  border-right: 1px solid var(--border-subtle);
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.hig-settings-nav-btn {
+  appearance: none;
+  border: 0;
+  border-radius: var(--ds-r-sm);
+  background: transparent;
+  color: var(--label-2);
+  padding: 9px 11px;
+  min-height: 38px;
+  font-family: var(--ds-font-ui);
+  font-size: 13.5px;
+  font-weight: 550;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: background-color var(--ds-ease), color var(--ds-ease);
+}
+.hig-snav-ico {
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.hig-settings-nav-btn svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.hig-settings-nav-btn:hover:not(.is-active):not(.on) {
+  background: var(--livebar-bg);
+  color: var(--label);
+}
+.hig-settings-nav-btn.is-active,
+.hig-settings-nav-btn.on {
+  background: var(--selected-bg);
+  color: var(--selected-ink);
+  font-weight: 700;
+}
+.hig-settings-pane,
+.hig-settings-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 18px 22px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  background: var(--panel);
+}
+.hig-settings-pane-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 750;
+  color: var(--label);
+  letter-spacing: -0.015em;
+}
+.hig-sec-group,
+.hig-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.hig-sec-label,
+.hig-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--label-2);
+  padding: 0 2px;
+}
+.hig-usage-toolbar {
+  flex-wrap: wrap !important;
+  gap: 8px !important;
+}
+.hig-usage-metrics {
+  flex-wrap: wrap !important;
+}
+.hig-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--ds-r-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.hig-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.hig-row:last-child {
+  border-bottom: 0;
+}
+.hig-row.is-stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+.hig-row-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.hig-row-label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--label);
+}
+.hig-row-desc {
+  font-size: 12px;
+  color: var(--label-2);
+  line-height: 1.45;
+}
+
+/* 기억 카드 핀(고정) 버튼 & 검색바 */
+.ltm-pin-btn {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel);
+  color: var(--label-3);
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--ds-r-xs);
+  font-size: 11.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.ltm-pin-btn.is-pinned {
+  background: var(--selected-bg);
+  border-color: var(--win-frame);
+  color: var(--selected-ink);
+}
+
+/* ==================== 8. 모바일 사용성 강화 (§13: 44px 터치 영역, 바텀시트, 가상 키보드 대응, 가로 스크롤 차단) ==================== */
+.mobile-top-title {
+  font-family: var(--ds-font-ui);
+  font-size: 15px;
+  font-weight: 700;
+  flex: 1;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 860px) {
+  html, body {
+    overflow-x: hidden !important;
+    max-width: 100vw;
+  }
+  .crack-shell {
+    height: var(--vvh, 100dvh);
+  }
+  .ios-tabbar {
+    grid-template-columns: repeat(5, 1fr) !important;
+    padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .ios-tab {
+    font-family: var(--ds-font-ui) !important;
+    font-weight: 600;
+    min-height: 46px;
+    justify-content: center;
+    border-radius: var(--ds-r-sm);
+  }
+  .mob-hit-btn,
+  .crack-hdr-icon-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  html:not([data-shell="crack"]) #viewChatRoom .comp-circle-btn,
+  #viewChatRoom .comp-circle-btn,
+  #viewChatRoom .rph-mon-btn,
+  #viewChatRoom .crack-send-circle {
+    width: 38px !important;
+    height: 38px !important;
+  }
+  html:not([data-shell="crack"]) #viewChatRoom .model-capsule,
+  #viewChatRoom .model-capsule {
+    height: 38px !important;
+    max-width: 154px !important;
+  }
+  .ds-step-lbl {
+    font-size: 10.5px;
+  }
+  .drawer-flat-row {
+    min-height: 44px;
+  }
+
+  /* 모바일 바텀시트 모달 패턴 */
+  .modal-backdrop {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .modal-sheet,
+  .modal-sheet.hig-settings-modal,
+  .rph-sw-shell {
+    width: 100vw !important;
+    max-width: 100vw !important;
+    max-height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top, 0px) - 10px) !important;
+    border-radius: var(--ds-r-xl) var(--ds-r-xl) 0 0 !important;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .modal-sheet.hig-settings-modal {
+    height: min(88dvh, calc(var(--vvh, 100dvh) - 14px));
+  }
+  .hig-settings-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .hig-settings-nav,
+  .hig-settings-side {
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
+    padding: 8px 10px;
+    flex: none;
+    scrollbar-width: none;
+  }
+  .hig-settings-nav::-webkit-scrollbar,
+  .hig-settings-side::-webkit-scrollbar {
+    display: none;
+  }
+  .hig-settings-nav-btn {
+    width: auto;
+    white-space: nowrap;
+    flex: none;
+    min-height: 38px;
+    padding: 6px 12px;
+  }
+  .hig-settings-pane {
+    padding: 14px 16px 22px;
+  }
+
+  /* 모바일 팝오버도 하단 바텀시트로 자연스럽게 표시 */
+  .popover-panel.cr-model-pop {
+    left: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    top: auto !important;
+    width: 100vw !important;
+    max-height: 82dvh !important;
+    border-radius: var(--ds-r-xl) var(--ds-r-xl) 0 0 !important;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* 호버 의존 요소 모바일 상시 노출 */
+  .room-item .room-more-btn,
+  .poster-quick-btns {
+    opacity: 1 !important;
+  }
+}

@@ -164,13 +164,25 @@
     return { tier, tierName, anlas, v5Info, freeHigh, raw: data };
   }
 
-  async function buildScenePromptFromTurn({ turnText, story, prefs, secrets }) {
-    const spec = L.resolveModelSpec(prefs?.activeModel, prefs, secrets);
+  async function buildScenePromptFromTurn({ turnText, story, room = null, prefs, secrets }) {
+    const spec =
+      global.DearestRpHelper?.pickAutoCheapModelSpec?.(prefs, secrets, room?.id) ||
+      L.resolveModelSpec(prefs?.activeModel, prefs, secrets, room?.id);
+    const styleTags =
+      room?.painterStyleTags ||
+      story?.painterStyleTags ||
+      prefs?.painterStyleTags ||
+      'masterpiece, very aesthetic, cinematic lighting';
+    const charTags =
+      room?.painterCharTags ||
+      story?.painterCharTags ||
+      prefs?.painterCharTags ||
+      '(장면 묘사에서 추론)';
     const sys = `당신은 NovelAI V4.5/V5 애니메이션 일러스트용 Danbooru 태그 설계자입니다.
 주어진 한국어 소설 장면에서 가장 시각적으로 인상적인 한 순간을 골라, 영어 Danbooru 정규 태그만 쉼표로 나열한 JSON을 출력하세요. 설명은 쓰지 마세요.`;
     const usr = `[작품 제목]: ${story?.title || ''}
-[스타일 기본 태그]: ${prefs?.painterStyleTags || 'masterpiece, very aesthetic, cinematic lighting'}
-[캐릭터 외형 메모]: ${prefs?.painterCharTags || '(장면 묘사에서 추론)'}
+[스타일 기본 태그]: ${styleTags}
+[캐릭터 외형 메모]: ${charTags}
 
 [장면 본문]
 ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
@@ -186,8 +198,8 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
 
     const reply = await L.streamLlmCall(
       spec,
-      { systemTop: sys, bottomForce: '', prefill: '', messages: [{ role: 'user', content: usr }] },
-      { ...prefs, maxTokens: 900, temperature: 0.4 }
+      { systemTop: sys, systemStatic: sys, bottomForce: '', prefill: '', messages: [{ role: 'user', content: usr }] },
+      { ...prefs, maxTokens: 900, temperature: 0.35, thinkLevel: 'off', _taskKind: 'painter_prompt' }
     );
     const m = reply.match(/```(?:json)?\s*([\s\S]*?)```/i) || reply.match(/(\{[\s\S]*\})/);
     if (!m) throw new Error('장면 태그 분석 JSON을 추출하지 못했어요.');
@@ -203,7 +215,7 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     negativePrompt = '',
     orientation = 'landscape', // 'landscape' (1216x832) | 'portrait' (832x1216) | 'square' (1024x1024)
   }) {
-    if (!naiKey) throw new Error('설정 → NAI 삽화에서 NovelAI 토큰(pst-...)을 먼저 입력해 주세요.');
+    if (!naiKey) throw new Error('채팅방 우측 메뉴 → [삽화 (NovelAI)]에서 NovelAI 토큰(pst-...)을 먼저 연결해 주세요.');
     const isV5 = /nai-diffusion-5/i.test(model);
 
     // [절대 규칙] NAI V5 호출 전 실시간 배터리(v5.freeHigh) 검사 — freeHigh <= 3이면 유료 안라스(29+5=34) 차감 방지를 위해 즉시 차단!

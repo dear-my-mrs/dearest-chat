@@ -14,49 +14,127 @@
 
   const DEFAULT_FAVORITE_MODELS = [
     'openrouter:anthropic/claude-opus-5.6',
-    'openrouter:anthropic/claude-opus-5.5',
     'openrouter:anthropic/claude-sonnet-5.6',
     'openrouter:google/gemini-4-neon',
+    'openrouter:google/gemini-4-carbon',
+    'openrouter:openai/gpt-6.3-astra',
     'openrouter:deepseek/deepseek-v4-pro',
-    'gemini:gemini-4-neon',
-    'claude:claude-opus-5-6',
-    'claude:claude-opus-5-5',
-    'claude:claude-sonnet-5-6',
-    'openai:gpt-6.3-astra',
-    'deepseek:deepseek-v4-pro',
   ];
+
+  // 구형 개별 제공사 모델 식별자 -> OpenRouter 단일 식별자 무손실 마이그레이션
+  const LEGACY_TO_OPENROUTER_MAP = {
+    'claude:claude-opus-5-6': 'openrouter:anthropic/claude-opus-5.6',
+    'claude:claude-opus-5-5': 'openrouter:anthropic/claude-opus-5.5',
+    'claude:claude-sonnet-5-6': 'openrouter:anthropic/claude-sonnet-5.6',
+    'claude:claude-sonnet-5-5': 'openrouter:anthropic/claude-sonnet-5.6',
+    'claude:claude-fable-5-2': 'openrouter:anthropic/claude-fable-5.2',
+    'claude:claude-haiku-5-5': 'openrouter:anthropic/claude-haiku-5.5',
+    'claude:claude-opus-4-6': 'openrouter:anthropic/claude-opus-4.6',
+    'claude:claude-sonnet-4-6': 'openrouter:anthropic/claude-sonnet-4.6',
+    'gemini:gemini-4-neon': 'openrouter:google/gemini-4-neon',
+    'gemini:gemini-4-carbon': 'openrouter:google/gemini-4-carbon',
+    'gemini:gemini-helium': 'openrouter:google/gemini-helium',
+    'gemini:gemini-4-hydrogen': 'openrouter:google/gemini-4-hydrogen',
+    'gemini:gemini-3.8-flash': 'openrouter:google/gemini-3.8-flash',
+    'gemini:gemini-3.6-flash': 'openrouter:google/gemini-3.8-flash',
+    'gemini:gemini-3.5-flash-lite': 'openrouter:google/gemini-3.5-flash-lite',
+    'gemini:gemini-3.1-pro-preview': 'openrouter:google/gemini-3.1-pro-preview',
+    'openai:gpt-6.3-astra': 'openrouter:openai/gpt-6.3-astra',
+    'openai:gpt-6.2-sol': 'openrouter:openai/gpt-6.2-sol',
+    'openai:gpt-6.1-terra': 'openrouter:openai/gpt-6.1-terra',
+    'openai:gpt-6-luna': 'openrouter:openai/gpt-6-luna',
+    'openai:gpt-5': 'openrouter:openai/gpt-5',
+    'openai:gpt-5-mini': 'openrouter:openai/gpt-5-mini',
+    'deepseek:deepseek-v4-pro': 'openrouter:deepseek/deepseek-v4-pro',
+    'deepseek:deepseek-flash': 'openrouter:deepseek/deepseek-v4.1-flash',
+    'deepseek:deepseek-reasoner': 'openrouter:deepseek/deepseek-r1',
+    'deepseek:deepseek-chat': 'openrouter:deepseek/deepseek-v3.2',
+    'qwen:qwen3-235b-a22b': 'openrouter:qwen/qwen3-235b-a22b',
+  };
+
+  function normalizeToOpenRouterModel(rawVal) {
+    const val = String(rawVal || '').trim();
+    if (!val) return 'openrouter:anthropic/claude-opus-5.6';
+    if (val.startsWith('openrouter:')) return val;
+    if (LEGACY_TO_OPENROUTER_MAP[val]) return LEGACY_TO_OPENROUTER_MAP[val];
+    const idx = val.indexOf(':');
+    if (idx < 0) return `openrouter:${val}`;
+    const prov = val.slice(0, idx).toLowerCase();
+    const mid = val.slice(idx + 1).trim();
+    if (!mid) return 'openrouter:anthropic/claude-opus-5.6';
+    if (mid.includes('/')) return `openrouter:${mid}`;
+    if (prov === 'gemini') return `openrouter:google/${mid}`;
+    if (prov === 'claude') return `openrouter:anthropic/${mid.replace(/-(\d+)-(\d+)$/, '-$1.$2')}`;
+    if (prov === 'openai') return `openrouter:openai/${mid}`;
+    if (prov === 'deepseek') return `openrouter:deepseek/${mid}`;
+    if (prov === 'qwen') return `openrouter:qwen/${mid}`;
+    return 'openrouter:anthropic/claude-opus-5.6';
+  }
+
+  function classifyModelFamilyGroup(modelId) {
+    const id = String(modelId || '').toLowerCase();
+    const bare = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+    if (/^(?:google\/|gemini)|gemini|neon|carbon|helium|hydrogen/.test(bare)) {
+      return { group: 'gemini', groupLabel: 'Gemini', maker: 'Google' };
+    }
+    if (/^(?:anthropic\/|claude)|claude|fable|mythos/.test(bare)) {
+      return { group: 'claude', groupLabel: 'Claude', maker: 'Anthropic' };
+    }
+    if (/^(?:openai\/|gpt-|o[134]\b|chatgpt)/.test(bare)) {
+      return { group: 'gpt', groupLabel: 'GPT', maker: 'OpenAI' };
+    }
+    if (/deepseek/.test(bare)) {
+      return { group: 'other', groupLabel: '기타 모델', maker: 'DeepSeek' };
+    }
+    if (/grok|x-ai/.test(bare)) {
+      return { group: 'other', groupLabel: '기타 모델', maker: 'xAI' };
+    }
+    if (/qwen|qwq/.test(bare)) {
+      return { group: 'other', groupLabel: '기타 모델', maker: 'Qwen' };
+    }
+    return { group: 'other', groupLabel: '기타 모델', maker: '기타' };
+  }
 
   const BUILTIN_PROVIDERS = {
     openrouter: {
-      name: 'OpenRouter (권장 중계 허브)',
+      name: 'OpenRouter',
       shortTitle: 'OpenRouter',
       baseUrl: 'https://openrouter.ai/api/v1',
       keyPlaceholder: 'sk-or-v1-...',
       keyHelpUrl: 'https://openrouter.ai/keys',
-      badge: '1키 통합 / 정지 방지 / 캐싱 지원',
+      badge: '통합 API / 프롬프트 캐싱 지원',
       sampleModel: 'anthropic/claude-opus-5.6',
       presets: [
-        ['anthropic/claude-opus-5.6', 'Claude Opus 5.6 / OpenRouter'],
-        ['anthropic/claude-opus-5.5', 'Claude Opus 5.5 / OpenRouter'],
-        ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 / OpenRouter'],
-        ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 / OpenRouter'],
-        ['anthropic/claude-mythos-5.2', 'Claude Mythos 5.2 / OpenRouter'],
-        ['anthropic/claude-opus-4.6', 'Claude Opus 4.6 / OpenRouter'],
-        ['anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6 / OpenRouter'],
-        ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5 / 초경량 보조'],
-        ['google/gemini-4-neon', 'Gemini 4 Neon / OpenRouter'],
-        ['google/gemini-4-carbon', 'Gemini 4 Carbon / OpenRouter'],
-        ['google/gemini-helium', 'Gemini 4 Helium / OpenRouter'],
-        ['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen / OpenRouter'],
-        ['google/gemini-3.8-flash', 'Gemini 3.8 Flash / 고속'],
-        ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초저가 보조'],
-        ['openai/gpt-6.3-astra', 'GPT-6.3 Astra / OpenRouter'],
-        ['openai/gpt-6.2-sol', 'GPT-6.2 Sol / OpenRouter'],
-        ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro / OpenRouter'],
-        ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash / 초저가'],
-        ['deepseek/deepseek-v3.2', 'DeepSeek V3.2 / 초저가 대화'],
-        ['x-ai/grok-4.7', 'Grok 4.7 / OpenRouter'],
-        ['qwen/qwen3-235b-a22b', 'Qwen3 235B / OpenRouter'],
+        // Gemini 계열
+        ['google/gemini-4-neon', 'Gemini 4 Neon / 고밀도 감각 서사'],
+        ['google/gemini-4-carbon', 'Gemini 4 Carbon / 최상위 플래그십'],
+        ['google/gemini-helium', 'Gemini 4 Helium / 빠른 고지능 전개'],
+        ['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen / 균형 올라운더'],
+        ['google/gemini-3.8-flash', 'Gemini 3.8 Flash / 경쾌하고 빠른 호흡'],
+        ['google/gemini-3.1-pro-preview', 'Gemini 3.1 Pro / 안정적인 장편 전개'],
+        ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초경량 저비용'],
+        // Claude 계열
+        ['anthropic/claude-opus-5.6', 'Claude Opus 5.6 / 입체적인 인물 연기'],
+        ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 / 속도와 필력 균형'],
+        ['anthropic/claude-opus-5.5', 'Claude Opus 5.5 / 섬세한 심리 묘사'],
+        ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 / 문학적 장편 서사'],
+        ['anthropic/claude-mythos-5.2', 'Claude Mythos 5.2 / 세계관 몰입 특화'],
+        ['anthropic/claude-opus-4.6', 'Claude Opus 4.6 / 밀도 높은 감정선'],
+        ['anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6 / 자연스러운 대화'],
+        ['anthropic/claude-haiku-5.5', 'Claude Haiku 5.5 / 초경량 빠른 응답'],
+        // GPT 계열
+        ['openai/gpt-6.3-astra', 'GPT-6.3 Astra / 최상위 추론과 서사'],
+        ['openai/gpt-6.2-sol', 'GPT-6.2 Sol / 탄탄한 주력 밸런스'],
+        ['openai/gpt-6.1-terra', 'GPT-6.1 Terra / 담백하고 빠른 호흡'],
+        ['openai/gpt-5', 'GPT-5 / 표준 올라운더'],
+        ['openai/gpt-5-mini', 'GPT-5 Mini / 가벼운 일상 대화'],
+        // 기타 계열
+        ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro / 고밀도 가성비 서사'],
+        ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash / 초저가 고속 대화'],
+        ['deepseek/deepseek-v3.2', 'DeepSeek V3.2 / 부담 없는 장시간 채팅'],
+        ['deepseek/deepseek-r1', 'DeepSeek R1 / 심층 추론 특화'],
+        ['x-ai/grok-4.7', 'Grok 4.7 / 제약 적은 직설적 텐션'],
+        ['qwen/qwen3-235b-a22b', 'Qwen3 235B / 대형 다중 인물 서사'],
       ],
     },
     gemini: {
@@ -64,36 +142,16 @@
       shortTitle: 'Gemini',
       keyPlaceholder: 'AIzaSy...',
       keyHelpUrl: 'https://aistudio.google.com/apikey',
-      badge: 'Gemini 4 / Neon / Carbon',
       sampleModel: 'gemini-4-neon',
-      presets: [
-        ['gemini-4-neon', 'Gemini 4 Neon / 고밀도 서사'],
-        ['gemini-4-carbon', 'Gemini 4 Carbon / 최상위 플래그십'],
-        ['gemini-helium', 'Gemini 4 Helium / 고속 고지능'],
-        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen / 균형 올라운더'],
-        ['gemini-3.8-flash', 'Gemini 3.8 Flash / 빠른 대화'],
-        ['gemini-3.6-flash', 'Gemini 3.6 Flash / 경쾌한 호흡'],
-        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초경량 보조'],
-        ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro / 탄탄한 전개'],
-      ],
+      presets: [['gemini-4-neon', 'Gemini 4 Neon']],
     },
     claude: {
       name: 'Anthropic Claude',
       shortTitle: 'Claude',
       keyPlaceholder: 'sk-ant-api03-...',
       keyHelpUrl: 'https://console.anthropic.com/settings/keys',
-      badge: 'Opus 5.6 / Sonnet 5.6',
       sampleModel: 'claude-opus-5-6',
-      presets: [
-        ['claude-opus-5-6', 'Claude Opus 5.6 / 살아 숨쉬는 캐릭터'],
-        ['claude-sonnet-5-6', 'Claude Sonnet 5.6 / 속도·필력 균형'],
-        ['claude-fable-5-2', 'Claude Fable 5.2 / 문학적 장편 서사'],
-        ['claude-opus-5-5', 'Claude Opus 5.5 / 하이퍼 서사'],
-        ['claude-sonnet-5-5', 'Claude Sonnet 5.5 / 맞춤형 스토리'],
-        ['claude-haiku-5-5', 'Claude Haiku 5.5 / 경량 보조'],
-        ['claude-opus-4-6', 'Claude Opus 4.6 / 섬세한 묘사'],
-        ['claude-sonnet-4-6', 'Claude Sonnet 4.6 / 다채로운 스토리'],
-      ],
+      presets: [['claude-opus-5-6', 'Claude Opus 5.6']],
     },
     openai: {
       name: 'OpenAI (GPT)',
@@ -101,16 +159,8 @@
       baseUrl: 'https://api.openai.com/v1',
       keyPlaceholder: 'sk-proj-...',
       keyHelpUrl: 'https://platform.openai.com/api-keys',
-      badge: 'GPT-6.3 Astra / Sol',
       sampleModel: 'gpt-6.3-astra',
-      presets: [
-        ['gpt-6.3-astra', 'GPT-6.3 Astra / 최상위 추론·서사'],
-        ['gpt-6.2-sol', 'GPT-6.2 Sol / 주력 밸런스'],
-        ['gpt-6.1-terra', 'GPT-6.1 Terra / 빠른 호흡'],
-        ['gpt-6-luna', 'GPT-6 Luna / 초경량 보조'],
-        ['gpt-5', 'GPT-5 / 표준 올라운더'],
-        ['gpt-5-mini', 'GPT-5 Mini / 경량'],
-      ],
+      presets: [['gpt-6.3-astra', 'GPT-6.3 Astra']],
     },
     deepseek: {
       name: 'DeepSeek',
@@ -118,39 +168,8 @@
       baseUrl: 'https://api.deepseek.com',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://platform.deepseek.com/api_keys',
-      badge: 'V4 Pro / 초저가',
       sampleModel: 'deepseek-v4-pro',
-      presets: [
-        ['deepseek-v4-pro', 'DeepSeek V4 Pro / 고밀도 추론'],
-        ['deepseek-flash', 'DeepSeek V4.1 Flash / 고속·초저가'],
-        ['deepseek-reasoner', 'DeepSeek R1 / 심층 추론'],
-        ['deepseek-chat', 'DeepSeek V3 / 표준 대화'],
-      ],
-    },
-    groq: {
-      name: 'Groq',
-      shortTitle: 'Groq',
-      baseUrl: 'https://api.groq.com/openai/v1',
-      keyPlaceholder: 'gsk_...',
-      keyHelpUrl: 'https://console.groq.com/keys',
-      badge: '무료 티어 지원',
-      presets: [
-        ['qwen/qwen3-32b', 'Qwen3 32B / Groq'],
-        ['llama-3.3-70b-versatile', 'Llama 3.3 70B / Groq'],
-      ],
-    },
-    qwen: {
-      name: 'Alibaba Qwen',
-      shortTitle: 'Qwen',
-      baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
-      keyPlaceholder: 'sk-...',
-      keyHelpUrl: 'https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key',
-      badge: 'Qwen3 / Max / Plus',
-      presets: [
-        ['qwen-max', 'Qwen-Max / 플래그십'],
-        ['qwen-plus', 'Qwen-Plus / 밸런스'],
-        ['qwen3-235b-a22b', 'Qwen3 235B / 대형 서사'],
-      ],
+      presets: [['deepseek-v4-pro', 'DeepSeek V4 Pro']],
     },
   };
 
@@ -459,9 +478,19 @@
           ? specOrModelId.slice(specOrModelId.indexOf(':') + 1)
           : specOrModelId
         : String(specOrModelId?.model || '');
-    return /^(?:google\/|anthropic\/|openai\/|deepseek\/|qwen\/|x-ai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$)|deepseek-(?:v4|reasoner|r1)|qwen3|qwq|grok-4)/i.test(
+    return /^(?:google\/|anthropic\/|openai\/|deepseek\/|qwen\/|x-ai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5|mythos-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$)|deepseek-(?:v4(?:-pro|\.1)?|reasoner|r1)|qwen3|qwq|grok-4)/i.test(
       raw
     );
+  }
+
+  function isStrictReasoningModel(specOrModelId) {
+    const raw =
+      typeof specOrModelId === 'string'
+        ? specOrModelId.includes(':')
+          ? specOrModelId.slice(specOrModelId.indexOf(':') + 1)
+          : specOrModelId
+        : String(specOrModelId?.model || '');
+    return /(?:^|\/)(?:o[134](?:-|$)|deepseek-(?:reasoner|r1)\b|qwq\b)/i.test(raw);
   }
 
   async function fetchLiveProviderModels(provKey, apiKey) {
@@ -546,7 +575,7 @@
     const raw = Array.isArray(prefs?.favoriteModels) ? prefs.favoriteModels : DEFAULT_FAVORITE_MODELS;
     return new Set(
       raw
-        .map((v) => String(v || '').trim())
+        .map((v) => normalizeToOpenRouterModel(v))
         .filter((v) => v && !isDeprecatedModelId(v.includes(':') ? v.slice(v.indexOf(':') + 1) : v))
     );
   }
@@ -559,82 +588,70 @@
     }
   }
 
+  // OpenRouter 단일 제공 경로 기준 제조사·계열별 중복 없는 모델 목록 반환 (§1, §3)
   function listSelectableModels(prefs, secrets) {
     const out = [];
     const keys = secrets?.keys || {};
     const extra = prefs?.extraModels || {};
     const favSet = getFavoriteModelSet(prefs);
+    const hasOrKey = Boolean(String(keys.openrouter || '').trim().length > 5);
 
-    for (const [prov, meta] of Object.entries(BUILTIN_PROVIDERS)) {
-      const hasKey = Boolean(String(keys[prov] || '').trim().length > 5);
-      const extraClean = (Array.isArray(extra[prov]) ? extra[prov] : []).filter(
-        (pair) => Array.isArray(pair) && pair[0] && !isDeprecatedModelId(pair[0])
-      );
-      const seenIds = new Set();
-      const models = [...meta.presets, ...extraClean].filter(([id]) => {
-        if (!id || seenIds.has(id)) return false;
-        seenIds.add(id);
-        return true;
-      });
-      for (const [id, rawLabel] of models) {
-        const label = String(rawLabel || id).replace(/\s*·\s*/g, ' / ');
-        const value = `${prov}:${id}`;
-        const shortName = label.split('/')[0].trim();
-        out.push({
-          value,
-          provKey: prov,
-          providerTitle: meta.shortTitle || meta.name,
-          model: id,
-          label,
-          shortName,
-          hasKey,
-          isFavorite: favSet.has(value),
-        });
-      }
-    }
+    const meta = BUILTIN_PROVIDERS.openrouter;
+    const extraClean = (Array.isArray(extra.openrouter) ? extra.openrouter : []).filter(
+      (pair) => Array.isArray(pair) && pair[0] && !isDeprecatedModelId(pair[0])
+    );
 
-    // 구글 코랩 0원 서버가 연결되어 있으면 코랩 0원 모델 자동 노출
-    const colabUrl = getColabPipelineUrl(prefs);
-    if (colabUrl) {
-      const gdColabModels = S?.loadGDriveConfig?.()?.colabModels || [];
-      const colabPresets = gdColabModels.length
-        ? gdColabModels.map((m) => [String(m), `Colab ${m} / 0원 서버`])
-        : [
-            ['colab-pro', 'Colab Gemini Pro / 0원 서버'],
-            ['colab-flash', 'Colab Gemini Flash / 0원 서버'],
-          ];
-      for (const [cid, clbl] of colabPresets) {
-        const value = `colab:${cid}`;
-        out.push({
-          value,
-          provKey: 'colab',
-          providerTitle: 'Colab 0원',
-          model: cid,
-          label: clbl,
-          shortName: clbl.split('/')[0].trim(),
-          hasKey: true,
-          isFavorite: favSet.has(value),
-        });
-      }
-    }
+    const seenIds = new Set();
+    const models = [...meta.presets, ...extraClean].filter(([id]) => {
+      const normId = String(id || '').trim().toLowerCase();
+      if (!normId || seenIds.has(normId)) return false;
+      seenIds.add(normId);
+      return true;
+    });
 
-    for (const ep of prefs?.customEndpoints || []) {
-      const value = `custom:${ep.id}`;
+    for (const [id, rawLabel] of models) {
+      const cleanLabel = String(rawLabel || id)
+        .replace(/\s*·\s*/g, ' / ')
+        .replace(/^(?:Anthropic|Google|OpenAI|DeepSeek|xAI|Qwen)\s*:\s*/i, '');
+      const parts = cleanLabel.split('/').map((s) => s.trim()).filter(Boolean);
+      const shortName = parts[0] || id;
+      const subtitle =
+        parts.slice(1).filter((p) => !/^openrouter$/i.test(p)).join(' / ') || '';
+      const value = `openrouter:${id}`;
+      const fam = classifyModelFamilyGroup(id);
+      const legacyFallbackKey =
+        fam.group === 'gemini'
+          ? keys.gemini
+          : fam.group === 'claude'
+          ? keys.claude
+          : fam.group === 'gpt'
+          ? keys.openai
+          : /deepseek/i.test(id)
+          ? keys.deepseek
+          : '';
+      const hasKey = hasOrKey || Boolean(String(legacyFallbackKey || '').trim().length > 5);
+
       out.push({
         value,
-        provKey: 'custom',
-        providerTitle: '커스텀',
-        model: ep.modelId,
-        label: `${ep.label || ep.modelId} / 커스텀 API`,
-        shortName: ep.label || ep.modelId,
-        hasKey: Boolean(ep.apiKey || ep.baseUrl),
+        provKey: 'openrouter',
+        familyGroup: fam.group,
+        familyLabel: fam.groupLabel,
+        makerLabel: fam.maker,
+        providerTitle: fam.maker,
+        model: id,
+        label: subtitle ? `${shortName} / ${subtitle}` : shortName,
+        shortName,
+        subtitle,
+        hasKey,
         isFavorite: favSet.has(value),
+        supportsThinking: supportsThinkingLevel(id),
+        strictReasoning: isStrictReasoningModel(id),
       });
     }
 
     for (const item of out) {
       item.costEst = estimateModelOneTurnCost(
-        { provKey: item.provKey, model: item.model, apiKey: '1' },
+        { provKey: 'openrouter', model: item.model, apiKey: '1' },
         prefs
       );
     }
@@ -642,67 +659,98 @@
   }
 
   function resolveModelSpec(engineValue, prefs, secrets, roomId = '') {
-    const val = String(engineValue || prefs?.activeModel || '');
-    const idx = val.indexOf(':');
+    const rawVal = String(engineValue || prefs?.activeModel || 'openrouter:anthropic/claude-opus-5.6');
+    const normalizedVal = rawVal.startsWith('colab:') || rawVal.startsWith('custom:')
+      ? rawVal
+      : normalizeToOpenRouterModel(rawVal);
+    const idx = normalizedVal.indexOf(':');
     if (idx < 0) throw new Error('사용할 AI 모델을 먼저 선택해 주세요.');
-    const prov = val.slice(0, idx);
-    const modelId = val.slice(idx + 1);
+    const prov = normalizedVal.slice(0, idx);
+    const modelId = normalizedVal.slice(idx + 1);
 
     if (prov === 'colab') {
       const colabUrl = getColabPipelineUrl(prefs, roomId);
       if (!colabUrl) {
-        const err = new Error('구글 코랩 0원 서버 주소가 연결되어 있지 않습니다. 코랩 노트북을 실행하거나 [설정 > AI 연결]에서 API 모델을 선택해 주세요.');
+        const err = new Error('OpenRouter API 키를 [설정 > API]에서 연결해 주세요.');
         err.needApiKey = true;
         throw err;
       }
       return {
         kind: 'openai-compat',
         provKey: 'colab',
-        providerName: /flash/i.test(modelId) ? 'Colab Flash (0원)' : 'Colab Pro (0원)',
+        providerName: /flash/i.test(modelId) ? 'Colab Flash' : 'Colab Pro',
         baseUrl: colabUrl,
         apiKey: 'colab-zero',
         model: modelId || 'colab-pro',
       };
     }
 
-    if (prov === 'custom') {
-      const ep = (prefs?.customEndpoints || []).find((x) => x.id === modelId);
-      if (!ep) throw new Error('선택한 커스텀 API 모델을 찾을 수 없습니다.');
+    const keys = secrets?.keys || {};
+    const orKey = String(keys.openrouter || '').trim();
+    const meta = BUILTIN_PROVIDERS.openrouter;
+    const allOrModels = [...meta.presets, ...((prefs?.extraModels && prefs.extraModels.openrouter) || [])];
+    const hit = allOrModels.find((m) => String(m[0]).toLowerCase() === modelId.toLowerCase());
+    const cleanName = hit
+      ? String(hit[1]).split(/[·/]/)[0].replace(/^(?:Anthropic|Google|OpenAI|DeepSeek|xAI|Qwen)\s*:\s*/i, '').trim()
+      : modelId.split('/').pop() || modelId;
+
+    if (orKey.length > 5) {
       return {
         kind: 'openai-compat',
-        provKey: 'custom',
-        providerName: ep.label || ep.modelId,
-        baseUrl: ep.baseUrl,
-        apiKey: ep.apiKey || '',
-        model: ep.modelId,
+        provKey: 'openrouter',
+        providerName: cleanName,
+        baseUrl: meta.baseUrl,
+        apiKey: orKey,
+        model: modelId,
       };
     }
 
-    const meta = BUILTIN_PROVIDERS[prov];
-    if (!meta) {
-      const err = new Error('먼저 [설정 > AI 연결]에서 사용할 AI 서비스와 모델을 선택해 주세요.');
-      err.needApiKey = true;
-      throw err;
+    // 기존 사용자가 OpenRouter 키 입력 전 구형 개별 키만 보유한 경우 자동 호환 폴백
+    const fam = classifyModelFamilyGroup(modelId);
+    if (fam.group === 'claude' && String(keys.claude || '').trim().length > 5) {
+      return {
+        kind: 'claude',
+        provKey: 'claude',
+        providerName: cleanName,
+        baseUrl: '',
+        apiKey: String(keys.claude).trim(),
+        model: modelId.replace(/^anthropic\//, '').replace(/\.(\d+)$/, '-$1'),
+      };
     }
-    const apiKey = (secrets?.keys && secrets.keys[prov]) || '';
-    if (!apiKey) {
-      const err = new Error(`먼저 [설정 > AI 연결]에서 ${meta.name.split('(')[0].trim()} API 키를 입력해 주세요.`);
-      err.needApiKey = true;
-      throw err;
+    if (fam.group === 'gemini' && String(keys.gemini || '').trim().length > 5) {
+      return {
+        kind: 'gemini',
+        provKey: 'gemini',
+        providerName: cleanName,
+        baseUrl: '',
+        apiKey: String(keys.gemini).trim(),
+        model: modelId.replace(/^google\//, ''),
+      };
+    }
+    if (fam.group === 'gpt' && String(keys.openai || '').trim().length > 5) {
+      return {
+        kind: 'openai-compat',
+        provKey: 'openai',
+        providerName: cleanName,
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: String(keys.openai).trim(),
+        model: modelId.replace(/^openai\//, ''),
+      };
+    }
+    if (/deepseek/i.test(modelId) && String(keys.deepseek || '').trim().length > 5) {
+      return {
+        kind: 'openai-compat',
+        provKey: 'deepseek',
+        providerName: cleanName,
+        baseUrl: 'https://api.deepseek.com',
+        apiKey: String(keys.deepseek).trim(),
+        model: modelId.replace(/^deepseek\//, '').replace('deepseek-v4.1-flash', 'deepseek-flash').replace('deepseek-v3.2', 'deepseek-chat'),
+      };
     }
 
-    const allModels = [...meta.presets, ...((prefs?.extraModels && prefs.extraModels[prov]) || [])];
-    const hit = allModels.find((m) => m[0] === modelId);
-    const cleanName = hit ? String(hit[1]).split(/[·/]/)[0].trim() : modelId;
-
-    return {
-      kind: prov === 'claude' ? 'claude' : prov === 'gemini' ? 'gemini' : 'openai-compat',
-      provKey: prov,
-      providerName: prov === 'openrouter' ? `${cleanName} (OR)` : cleanName,
-      baseUrl: meta.baseUrl || '',
-      apiKey,
-      model: modelId,
-    };
+    const err = new Error('먼저 [설정 > API]에서 OpenRouter API 키를 입력해 주세요.');
+    err.needApiKey = true;
+    throw err;
   }
 
   // ==================== 3. 크랙 순정 프롬프트 + RP 도우미 조립기 (100% 불변 systemStatic 캐시 보호) ====================
@@ -746,29 +794,55 @@
     return out;
   }
 
+  // 5단계 답변 길이 & 4단계 생각 수준 표준 정의 (§6)
+  const REPLY_LENGTH_STEPS = [
+    { key: 'compact', label: '짧게', targetChars: 900, minChars: 750, maxChars: 1050, estOutTokens: 840, desc: '빠른 대화 호흡 (약 900자)' },
+    { key: 'mid_1200', label: '조금 짧게', targetChars: 1300, minChars: 1150, maxChars: 1480, estOutTokens: 1200, desc: '경쾌한 대화와 묘사 균형 (약 1,300자)' },
+    { key: 'dearest_1500', label: '보통', targetChars: 1750, minChars: 1550, maxChars: 1950, estOutTokens: 1580, desc: '기본 소설 서사 분량 (약 1,750자)' },
+    { key: 'mid_long', label: '조금 길게', targetChars: 2200, minChars: 1950, maxChars: 2450, estOutTokens: 1980, desc: '풍부한 감정과 장면 묘사 (약 2,200자)' },
+    { key: 'long', label: '길게', targetChars: 2700, minChars: 2400, maxChars: 3000, estOutTokens: 2420, desc: '깊이 있는 장편 호흡 (약 2,700자)' },
+  ];
+
+  const THINKING_LEVEL_STEPS = [
+    { key: 'off', label: '끄기', desc: '추가 추론 비용 없이 빠르고 자연스럽게 응답합니다 (기본 권장)' },
+    { key: 'low', label: '낮음', desc: '가벼운 맥락 점검 후 답변합니다' },
+    { key: 'medium', label: '보통', desc: '인물 심리와 상황 정합성을 한 번 더 점검합니다 (추론 토큰 사용)' },
+    { key: 'high', label: '높음', desc: '장기 복선과 다중 인물 관계를 깊이 추론합니다 (추론 토큰 많이 사용)' },
+  ];
+
   // 목표 답변 분량(글자 수) 해석 — 최대 출력 토큰(maxTokens)과 완전히 분리!
   function resolveReplyLengthTarget(prefs = {}) {
     const rawMode = String(prefs?.replyLengthMode || 'dearest_1500');
-    const mode = rawMode === 'crack_std' ? 'dearest_1500' : rawMode;
+    const mode = rawMode === 'crack_std' || rawMode === 'normal' ? 'dearest_1500' : rawMode === 'short' ? 'compact' : rawMode;
+    const stepHit = REPLY_LENGTH_STEPS.find((s) => s.key === mode);
+    if (stepHit) {
+      return {
+        mode: stepHit.key,
+        label: stepHit.label,
+        targetChars: stepHit.targetChars,
+        minChars: stepHit.minChars,
+        maxChars: stepHit.maxChars,
+        estOutTokens: stepHit.estOutTokens,
+      };
+    }
     if (mode === 'free') {
-      return { mode: 'free', targetChars: 0, minChars: 0, maxChars: 0, estOutTokens: 1550 };
+      return { mode: 'free', label: '보통', targetChars: 0, minChars: 0, maxChars: 0, estOutTokens: 1550 };
     }
     if (mode === 'custom') {
-      const t = Math.max(500, Math.min(3600, Number(prefs?.replyTargetChars) || 1600));
+      const t = Math.max(500, Math.min(3600, Number(prefs?.replyTargetChars) || 1750));
       const lo = Math.round(t * 0.88);
       const hi = Math.round(t * 1.1);
-      return { mode: 'custom', targetChars: t, minChars: lo, maxChars: hi, estOutTokens: Math.round(t * 0.92) };
+      return { mode: 'custom', label: `${t.toLocaleString()}자`, targetChars: t, minChars: lo, maxChars: hi, estOutTokens: Math.round(t * 0.92) };
     }
-    if (mode === 'compact') {
-      return { mode: 'compact', targetChars: 900, minChars: 750, maxChars: 1050, estOutTokens: 840 };
-    }
-    if (mode === 'mid_1200') {
-      return { mode: 'mid_1200', targetChars: 1300, minChars: 1150, maxChars: 1480, estOutTokens: 1200 };
-    }
-    if (mode === 'long') {
-      return { mode: 'long', targetChars: 2400, minChars: 2150, maxChars: 2700, estOutTokens: 2180 };
-    }
-    return { mode: 'dearest_1500', targetChars: 1750, minChars: 1550, maxChars: 1950, estOutTokens: 1580 };
+    const def = REPLY_LENGTH_STEPS[2];
+    return {
+      mode: def.key,
+      label: def.label,
+      targetChars: def.targetChars,
+      minChars: def.minChars,
+      maxChars: def.maxChars,
+      estOutTokens: def.estOutTokens,
+    };
   }
 
   function assemblePromptPayload({
@@ -821,14 +895,19 @@
       });
     }
 
-    // 계단식 청크 슬라이딩 윈도우 (기본 16개 = 8왕복 + 8개 고정 블록 컷):
-    // 히스토리 토큰을 절반으로 줄이면서 4~8턴 연속 prefix 캐시 100% 적중 유지!
-    const baseWindow = Math.max(6, Number(prefs?.contextMessages) || 16);
-    const chunkStep = 8;
+    // 10턴 자동 요약 주기와 위상 정렬된 계단식 슬라이딩 윈도우:
+    // 요약 완료 지점과 컷 지점을 함께 움직여 미요약 턴 누락을 막고 10턴 연속 prefix 캐시 100% 적중 유지!
+    const baseWindow = Math.max(8, Number(prefs?.contextMessages) || 16);
+    const summaryEveryMsgs = Math.max(8, (Number(prefs?.rpAutoEveryTurns) || 10) * 2);
+    const chunkStep = summaryEveryMsgs;
     let sliceStart = 0;
     if (history.length > baseWindow + chunkStep) {
       const excess = history.length - baseWindow;
       sliceStart = Math.floor(excess / chunkStep) * chunkStep;
+      const summarizedMsgs = Math.max(0, (Number(room?.rpMemory?.lastSummarizedTurn) || 0) * 2);
+      if (room?.rpMemoryEnabled !== false && summarizedMsgs > 0 && history.length - summarizedMsgs <= 40) {
+        sliceStart = Math.min(sliceStart, summarizedMsgs);
+      }
       while (sliceStart < history.length - 4 && history[sliceStart]?.role !== 'user') {
         sliceStart += 1;
       }
@@ -986,13 +1065,7 @@
       sysBlocks.push(imgRuleLines.join('\n'));
     }
 
-    // 3-5) 크랙 순정 # Prose Style Policy
-    sysBlocks.push(
-      `# Prose Style Policy\n\n` +
-        `Where a <prose_style> block is present, it takes precedence over any other instruction about how the prose narrates, including the story's own. It governs narration alone: it does not change who the characters are, what they want, or how they speak.`
-    );
-
-    // 3-6) 크랙 순정 # User({user}) Information
+    // 3-6) 크랙 순정 # User({user}) Information (불필요한 문체 변경 # Prose Style Policy 제거 — §4, §5)
     const userInfoLines = [`# User(${userName}) Information`, `Name: ${userName} (main user)`];
     if (persona?.gender?.trim()) {
       userInfoLines.push(`Gender: ${persona.gender.trim()}`);
@@ -1049,12 +1122,12 @@
       staticSystemNoteParts.push(userNoteLines.join('\n\n'));
     }
 
-    // 핵심 캐싱 수정: 정적 장기 기억만 systemStatic에 넣고, 매 턴 바뀌는 최신 HUD 앵커(includeDynamicAnchor: false)는 제외!
+    // 핵심 캐싱 수정: 정적 장기 기억(최대 10만자 지원)만 systemStatic에 넣고, 매 턴 바뀌는 최신 HUD 앵커(includeDynamicAnchor: false)는 제외!
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
       const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
         includeDynamicAnchor: false,
         useEnPack: Boolean(prefs?.rpEnPackEnabled),
-        maxChars: Number(prefs?.rpMainBudgetChars) || 20000,
+        maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
       });
       if (memBlock) staticSystemNoteParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
     }
@@ -1073,18 +1146,6 @@
           `*Internal reference-only narrative context.\n` +
           `*[Story State] is externally resolved and not to be inferred, recalculated, or surfaced in [Roleplay Response].`
       );
-    }
-
-    const prosePreset = String(room?.proseStylePreset || prefs?.proseStylePreset || 'default');
-    const PROSE_STYLE_PRESETS = {
-      lyric: '감정을 단어로 직접 명명하지 않고 시선이 머무는 시간, 호흡의 미세한 떨림, 손끝의 거리감과 공간의 공기로 내면을 서정적이고 밀도 있게 묘사하라.',
-      romance: '인물 사이의 미묘한 감정 기류, 시선 교환, 설렘과 텐션, 말 뒤에 숨긴 속내의 흔들림을 섬세하게 부각해 서술하라.',
-      hardboiled: '장황한 수식과 감상적 해설을 덜어내고, 건조하고 간결한 동선·행동·날 선 대사 위주로 속도감 있게 전개하라.',
-      comic: '무겁게 가라앉지 않도록 인물 특유의 재치 있는 티키타카와 경쾌한 리듬감, 능청스러운 상황 연출을 살려 서술하라.',
-      literary: '빛과 그림자, 계절의 냄새, 촉감과 청각 등 구체적인 감각 이미지와 정교한 한국어 문학 문장으로 장면을 빚어내라.',
-    };
-    if (!isCodeBlockShortcut && PROSE_STYLE_PRESETS[prosePreset]) {
-      cutoffTailParts.push(`<prose_style>\n${PROSE_STYLE_PRESETS[prosePreset]}\n</prose_style>`);
     }
 
     const dynSystemNoteLines = [];
@@ -1438,6 +1499,11 @@
       ? R.splitVisibleAndComments(outputText || '').visible.length
       : String(outputText || '').length;
 
+    const uncachedFullUsd = pricing.isFree
+      ? 0
+      : (totalIn / 1e6) * pricing.inPerM + (outputTokens / 1e6) * pricing.outPerM;
+    const cacheSavedUsd = Math.max(0, uncachedFullUsd - costUsd);
+
     return {
       taskKind,
       modelKey: `${spec?.provKey || spec?.kind || 'api'}:${spec?.model || ''}`,
@@ -1452,6 +1518,8 @@
       visibleChars,
       costUsd,
       costKrw: costUsd * rate,
+      cacheSavedUsd,
+      cacheSavedKrw: cacheSavedUsd * rate,
       isFree: pricing.isFree || costUsd === 0,
       estimated: !hasExact,
     };
@@ -1957,7 +2025,9 @@
     const useOaPrefill = Boolean(payload.prefill && !activeReasoning && !isOpenRouter);
 
     // 핵심 수정: OpenRouter에서 Anthropic/Gemini 호출 시 명시적 3단 cache_control 브레이크포인트 주입 + bottomForce를 마지막 user 메시지에 결합하여 system 캐시 오염 원천 차단!
-    let useOrExplicitCache = Boolean(isOpenRouter && !isProbe && /(?:^|\/)(?:claude|gemini)/i.test(modelStr));
+    let useOrExplicitCache = Boolean(
+      isOpenRouter && !isProbe && /(?:^|\/)(?:anthropic|claude|google|gemini)/i.test(modelStr)
+    );
     let useOrProviderPrivacy = Boolean(isOpenRouter && prefs?.openrouterZdr !== false);
     let useOrReasoningParam = Boolean(isOpenRouter && !isProbe && (isHybridReasoningCapable || isStrictReasoner));
 
@@ -1974,8 +2044,8 @@
         const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
         const rollingIdx = turnCopies.length - 2;
         let milestoneIdx = -1;
-        if (rollingIdx >= 8) {
-          milestoneIdx = Math.floor((rollingIdx - 2) / 8) * 8 + 1;
+        if (rollingIdx >= 10) {
+          milestoneIdx = Math.floor((rollingIdx - 2) / 10) * 10 + 1;
           if (milestoneIdx >= rollingIdx) milestoneIdx = -1;
         }
         for (const bpIdx of [milestoneIdx, rollingIdx]) {
@@ -2257,6 +2327,10 @@
   global.DearestLlm = {
     BUILTIN_PROVIDERS,
     DEFAULT_FAVORITE_MODELS,
+    REPLY_LENGTH_STEPS,
+    THINKING_LEVEL_STEPS,
+    normalizeToOpenRouterModel,
+    classifyModelFamilyGroup,
     isDeprecatedModelId,
     isDearestNativePrompt,
     DEFAULT_COMMON_RULES_CFG,
@@ -2266,6 +2340,7 @@
     MODEL_TUNING_PROFILES,
     detectModelFamily,
     supportsThinkingLevel,
+    isStrictReasoningModel,
     fetchOpenRouterCatalog,
     fetchLiveProviderModels,
     getColabPipelineUrl,

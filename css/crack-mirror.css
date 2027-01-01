@@ -212,7 +212,7 @@ html:not([data-shell="crack"]) .crack-only-ui {
 }
 
 /* 홈피버전 채팅방 내부: 외곽 산리오 창은 유지하되, 채팅 캔버스는 깔끔한 순백(#FFFFFF)/순검정(#141413) 소설형으로 표시 (말풍선·보라 박스·형광펜 효과 완전 제거!) */
-html:not([data-shell="crack"]):not([data-theme="dark"]) #viewChatRoom {
+html:not([data-shell="crack"]):not([data-theme="dark"]):not([data-color-mode="dark"]) #viewChatRoom {
   --window: #ffffff;
   --toolbar: #ffffff;
   --panel: #ffffff;
@@ -294,8 +294,9 @@ html:not([data-shell="crack"]) #viewChatRoom .crack-md em.nar {
   opacity: 1 !important;
 }
 html:not([data-shell="crack"]) #viewChatRoom .dlg-quote {
-  background: transparent !important;
-  padding: 0 !important;
+  background: var(--dlg-hl, transparent);
+  padding: 0 2px;
+  border-radius: 3px;
 }
 html:not([data-shell="crack"]) #viewChatRoom .msg-row.user {
   align-items: stretch !important;
@@ -2980,7 +2981,7 @@ html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .ai-ca
 }
 
 /* 채팅방 안에서 띄우는 팝오버(대화 모델, /단축어, ⋯)가 픽셀 네모 테두리로 튀지 않고 채팅방 톤에 자연스럽게 일치 */
-html:not([data-shell="crack"]):not([data-theme="dark"]) body.is-in-chat #popoverRoot {
+html:not([data-shell="crack"]):not([data-theme="dark"]):not([data-color-mode="dark"]) body.is-in-chat #popoverRoot {
   background: #ffffff;
   border: 1px solid #e5e5e1;
   outline: none;

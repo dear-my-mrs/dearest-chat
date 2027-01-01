@@ -32,78 +32,78 @@
   const TOPICS = [
     {
       id: 'first_ai',
-      title: '1. AI 연결 / OpenRouter 중계 설정',
-      summary: 'OpenRouter 키 1개로 모든 최신 모델을 연결하거나 원하는 제공자 키를 등록합니다.',
+      title: '1. OpenRouter API 연결 및 화면 설정',
+      summary: 'OpenRouter API 키 하나로 모든 모델을 연결하고 테마와 바탕화면 아이콘을 설정합니다.',
       steps: [
         {
           target: '#stAiConnectBox',
-          prepare: (ctx) => { ctx.openSettings('ai'); },
-          title: 'OpenRouter 또는 AI 제공자 선택 후 키 입력',
-          desc: 'OpenRouter를 연결하면 키 하나로 Claude, Gemini, GPT, DeepSeek 모델을 모두 사용할 수 있으며 프롬프트 캐싱이 자동 적용됩니다.',
+          prepare: (ctx) => { ctx.openSettings('api'); },
+          title: 'OpenRouter API 키 연결',
+          desc: 'OpenRouter 키 하나만 등록하면 Gemini, Claude, GPT, DeepSeek 모델을 모두 사용할 수 있으며 프롬프트 캐싱이 자동 적용됩니다.',
         },
         {
           target: '#ponkkuSettingsSlot',
-          prepare: (ctx) => { ctx.openSettings('ponkku'); },
-          title: '바탕화면 아이콘 추가 (선택)',
-          desc: '아이폰(사파리 홈 화면에 추가)이나 안드로이드(크롬 앱 설치)로 주소창 없는 전체화면 앱으로 열 수 있습니다.',
+          prepare: (ctx) => { ctx.openSettings('appearance'); },
+          title: '테마 / 다크 모드 / 바탕화면 아이콘',
+          desc: '화면 및 테마 메뉴에서 쿠로미 등 캐릭터 테마와 다크 모드, 휴대폰 전체화면 앱 아이콘을 설정할 수 있습니다.',
         },
       ],
     },
     {
       id: 'play_story',
-      title: '2. 스토리 시작 / 내 서재 보관함 정리',
-      summary: '시작 설정과 대화 프로필을 골라 시작하고 보관함으로 분류합니다.',
+      title: '2. 스토리 시작 / 공개 범위 다중 선택 / 보관함',
+      summary: '홈에서 작품 공개 범위를 일괄 관리하고 보관함으로 대화를 분류합니다.',
       steps: [
         {
           target: '#viewStories .scroll-body',
           prepare: (ctx) => { ctx.closeModal(); ctx.switchNav('stories'); },
-          title: '스토리 홈에서 정렬 / 작품 선택',
-          desc: '최신순, 가나다순, 가나다역순, 최근 대화순으로 정렬하고 포스터를 눌러 시작 설정을 고릅니다.',
+          title: '스토리 홈 정렬 및 다중 선택 공개 범위 변경',
+          desc: '상단 [선택] 버튼을 누르면 여러 작품을 한 번에 골라 공개 범위를 일괄 변경할 수 있습니다.',
         },
         {
           target: '#leftSidebar',
           prepare: (ctx) => { ctx.closeModal(); ctx.ensureSidebarOpen(); },
-          title: '내 서재 보관함과 최근 대화',
-          desc: '대화를 보관함으로 끌어다 놓아 정리하고, 아래 최근 대화에서 바로 이어서 플레이합니다.',
+          title: '내 서재 보관함과 최근 대화 자동 동기화',
+          desc: 'PC와 모바일에서 진행한 대화와 장기기억이 별도 저장 작업 없이 자동으로 이어집니다.',
         },
       ],
     },
     {
       id: 'chat_controls',
-      title: '3. 답변 길이 / 생각 조절 / 유저 노트',
-      summary: '우측 채팅방 설정에서 목표 분량, 추론 ON/OFF, 화면 모드, 유저 노트를 조절합니다.',
+      title: '3. 모델 선택 / 답변 길이 / 우측 삽화 메뉴',
+      summary: '계열별 모델 선택창과 단계형 슬라이더, 우측 메뉴의 실시간 삽화 기능을 사용합니다.',
       steps: [
         {
           target: '#composerCardBox',
           prepare: (ctx) => { ctx.ensureDemoOrActiveChat(); },
-          title: '하단 입력창: 상황 지문(*) / 단축어(/) / 모델 선택 / RP 도우미',
-          desc: '입력창 아래에서 상황 지문(*), 단축어(/), 대화 모델과 RP 도우미를 바로 실행합니다.',
+          title: '하단 입력창: 상황 지문(*) / 단축어(/) / 계열별 모델 선택 / 장기기억',
+          desc: 'Gemini, Claude, GPT, 기타 모델로 정리된 선택창에서 원하는 모델을 고르고 바로 대화합니다.',
         },
         {
           target: '#btnToggleDrawer',
           prepare: (ctx) => { ctx.ensureDemoOrActiveChat(); },
-          title: '우측 상단 채팅방 설정 패널',
-          desc: '답변 길이 / 생각 조절(일반 RP는 추론 끄기 권장), 유저 노트, 문체, 요약 메모리, 글꼴을 설정합니다.',
+          title: '채팅방 오른쪽 메뉴 (삽화 / 답변 길이 / 유저 노트)',
+          desc: '채팅 중 자주 쓰는 NovelAI 삽화 생성, 분위기 효과, 답변 길이 및 생각 수준 슬라이더, 유저 노트를 바로 엽니다.',
         },
       ],
     },
     {
       id: 'rp_helper',
-      title: '4. 내장 RP 도우미 / 10턴 자동 정리 및 요약 AI 연결',
-      summary: 'AI에게 보내는 기억 확인, 10턴 주기 자동 정리, 답변 보정과 내 글 보내기, RP 상담을 사용합니다.',
+      title: '4. 자동화된 장기기억 (최대 10만자)',
+      summary: '별도 조작 없이 10턴마다 사건, 인물 관계, 복선이 자동 정리되고 기기 간 동기화됩니다.',
       steps: [
         {
           target: '#btnRpHelperMonitor',
           prepare: (ctx) => { ctx.ensureDemoOrActiveChat(); },
-          title: '모델 선택 옆 원형 RP 도우미 버튼',
-          desc: '크랙 RP 도우미와 동일한 구조로 매 턴 보내는 기억과 분량을 관리하고, 설정 > 연결에서 요약 맡길 AI(API / 웹 창 / 직접 붙여넣기)를 고릅니다.',
+          title: '통합 장기기억 확인 / 검색 / 중요 기억 고정',
+          desc: '평소에는 자동으로 작동하며, 필요할 때만 열어 기억을 검색·편집하거나 중요 기억을 고정할 수 있습니다.',
         },
       ],
     },
     {
       id: 'share_and_import',
-      title: '5. 작품 올리기 / 기존 크랙 로그 이어하기',
-      summary: '작품 프롬프트 일괄 업로드와 크랙 대화 로그 이어하기 방법입니다.',
+      title: '5. 작품 올리기 / 기존 대화 로그 이어하기',
+      summary: '작품 프롬프트 일괄 업로드와 기존 대화 파일 이어하기 방법입니다.',
       steps: [
         {
           target: '#builderTabs',
@@ -259,7 +259,7 @@
       document.getElementById('btnTutHub')?.addEventListener('click', () => {
         const h = activeState?.hooks;
         stopTutorial();
-        h?.openSettings?.('guide');
+        h?.openSettings?.('data');
       });
       document.getElementById('btnTutPrev')?.addEventListener('click', () => {
         if (!activeState || activeState.stepIdx <= 0) return;
@@ -277,7 +277,7 @@
           markTopicDone(finishedTopicId);
           stopTutorial();
           h?.toast?.('안내를 완료했습니다. [설정 > 사용법]에서 언제든 다시 볼 수 있습니다.');
-          h?.openSettings?.('guide');
+          h?.openSettings?.('data');
         }
       });
     });
