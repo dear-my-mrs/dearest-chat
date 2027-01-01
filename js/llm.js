@@ -1,11 +1,11 @@
-/* 디어리스트 챗 — 크랙 브릿지 통합 API 스트리밍 · 모델별 서사 튜닝 · 크랙 스토리/단축어/이벤트/로어북 프롬프트 조립기 */
+/* 디어리스트 챗 — 통합 API 스트리밍 / OpenRouter 중계 3단 프롬프트 캐싱 / 모델별 서사 튜닝 / 크랙 순정 프롬프트 조립기 (v4.3.0) */
 (function (global) {
   'use strict';
 
   const R = global.DearestRenderer;
   const S = global.DearestStorage;
 
-  // ==================== 1. 제공자 및 모델 프리셋 (현역 최신 모델 전용 · 지원 종료된 Gemini 2.5 등 레거시 구모델 완전 제거) ====================
+  // ==================== 1. 제공자 및 모델 프리셋 (OpenRouter 1순위 중계 허브 + 현역 최신 모델 전용) ====================
   const RE_DEPRECATED_MODEL = /(?:^|\/)(?:gemini-(?:1\.[05]|2\.0|2\.5)|gemma-?2\b|claude-(?:[123][-.]|instant)|gpt-(?:3\.5|4-0|4-turbo|4-vision|4o(?:-mini)?\b))/i;
 
   function isDeprecatedModelId(modelId) {
@@ -13,34 +13,66 @@
   }
 
   const DEFAULT_FAVORITE_MODELS = [
+    'openrouter:anthropic/claude-opus-5.6',
+    'openrouter:anthropic/claude-opus-5.5',
+    'openrouter:anthropic/claude-sonnet-5.6',
+    'openrouter:google/gemini-4-neon',
+    'openrouter:deepseek/deepseek-v4-pro',
     'gemini:gemini-4-neon',
-    'gemini:gemini-4-carbon',
-    'gemini:gemini-helium',
-    'gemini:gemini-3.8-flash',
     'claude:claude-opus-5-6',
+    'claude:claude-opus-5-5',
     'claude:claude-sonnet-5-6',
-    'claude:claude-fable-5-2',
     'openai:gpt-6.3-astra',
     'deepseek:deepseek-v4-pro',
   ];
 
   const BUILTIN_PROVIDERS = {
+    openrouter: {
+      name: 'OpenRouter (권장 중계 허브)',
+      shortTitle: 'OpenRouter',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      keyPlaceholder: 'sk-or-v1-...',
+      keyHelpUrl: 'https://openrouter.ai/keys',
+      badge: '1키 통합 / 정지 방지 / 캐싱 지원',
+      sampleModel: 'anthropic/claude-opus-5.6',
+      presets: [
+        ['anthropic/claude-opus-5.6', 'Claude Opus 5.6 / OpenRouter'],
+        ['anthropic/claude-opus-5.5', 'Claude Opus 5.5 / OpenRouter'],
+        ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 / OpenRouter'],
+        ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 / OpenRouter'],
+        ['anthropic/claude-opus-4.6', 'Claude Opus 4.6 / OpenRouter'],
+        ['anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6 / OpenRouter'],
+        ['anthropic/claude-haiku-4.5', 'Claude Haiku 4.5 / 초경량 보조'],
+        ['google/gemini-4-neon', 'Gemini 4 Neon / OpenRouter'],
+        ['google/gemini-4-carbon', 'Gemini 4 Carbon / OpenRouter'],
+        ['google/gemini-helium', 'Gemini 4 Helium / OpenRouter'],
+        ['google/gemini-3.8-flash', 'Gemini 3.8 Flash / 고속'],
+        ['google/gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초저가 보조'],
+        ['openai/gpt-6.3-astra', 'GPT-6.3 Astra / OpenRouter'],
+        ['openai/gpt-6.2-sol', 'GPT-6.2 Sol / OpenRouter'],
+        ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro / OpenRouter'],
+        ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash / 초저가'],
+        ['deepseek/deepseek-chat', 'DeepSeek V3 / 초저가 대화'],
+        ['x-ai/grok-4.7', 'Grok 4.7 / OpenRouter'],
+        ['qwen/qwen3-235b-a22b', 'Qwen3 235B / OpenRouter'],
+      ],
+    },
     gemini: {
       name: 'Google Gemini',
       shortTitle: 'Gemini',
       keyPlaceholder: 'AIzaSy...',
       keyHelpUrl: 'https://aistudio.google.com/apikey',
-      badge: 'Gemini 4 · Neon · Carbon',
+      badge: 'Gemini 4 / Neon / Carbon',
       sampleModel: 'gemini-4-neon',
       presets: [
-        ['gemini-4-neon', 'Gemini 4 Neon · 고밀도 서사·추론'],
-        ['gemini-4-carbon', 'Gemini 4 Carbon · 최상위 플래그십'],
-        ['gemini-helium', 'Gemini 4 Helium · 고속 고지능'],
-        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen · 균형 올라운더'],
-        ['gemini-3.8-flash', 'Gemini 3.8 Flash · 빠른 대화'],
-        ['gemini-3.6-flash', 'Gemini 3.6 Flash · 경쾌한 호흡'],
-        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite · 초경량'],
-        ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro · 탄탄한 전개'],
+        ['gemini-4-neon', 'Gemini 4 Neon / 고밀도 서사'],
+        ['gemini-4-carbon', 'Gemini 4 Carbon / 최상위 플래그십'],
+        ['gemini-helium', 'Gemini 4 Helium / 고속 고지능'],
+        ['gemini-4-hydrogen', 'Gemini 4 Hydrogen / 균형 올라운더'],
+        ['gemini-3.8-flash', 'Gemini 3.8 Flash / 빠른 대화'],
+        ['gemini-3.6-flash', 'Gemini 3.6 Flash / 경쾌한 호흡'],
+        ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash-Lite / 초경량 보조'],
+        ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro / 탄탄한 전개'],
       ],
     },
     claude: {
@@ -48,17 +80,17 @@
       shortTitle: 'Claude',
       keyPlaceholder: 'sk-ant-api03-...',
       keyHelpUrl: 'https://console.anthropic.com/settings/keys',
-      badge: 'Opus 5.6 · Sonnet 5.6',
+      badge: 'Opus 5.6 / Sonnet 5.6',
       sampleModel: 'claude-opus-5-6',
       presets: [
-        ['claude-opus-5-6', 'Claude Opus 5.6 · 살아 숨쉬는 캐릭터'],
-        ['claude-sonnet-5-6', 'Claude Sonnet 5.6 · 속도·필력 균형'],
-        ['claude-fable-5-2', 'Claude Fable 5.2 · 문학적 장편 서사'],
-        ['claude-opus-5-5', 'Claude Opus 5.5 · 하이퍼 서사'],
-        ['claude-sonnet-5-5', 'Claude Sonnet 5.5 · 맞춤형 스토리'],
-        ['claude-haiku-5-5', 'Claude Haiku 5.5 · 경량·고속'],
-        ['claude-opus-4-6', 'Claude Opus 4.6 · 섬세한 묘사'],
-        ['claude-sonnet-4-6', 'Claude Sonnet 4.6 · 다채로운 스토리'],
+        ['claude-opus-5-6', 'Claude Opus 5.6 / 살아 숨쉬는 캐릭터'],
+        ['claude-sonnet-5-6', 'Claude Sonnet 5.6 / 속도·필력 균형'],
+        ['claude-fable-5-2', 'Claude Fable 5.2 / 문학적 장편 서사'],
+        ['claude-opus-5-5', 'Claude Opus 5.5 / 하이퍼 서사'],
+        ['claude-sonnet-5-5', 'Claude Sonnet 5.5 / 맞춤형 스토리'],
+        ['claude-haiku-5-5', 'Claude Haiku 5.5 / 경량 보조'],
+        ['claude-opus-4-6', 'Claude Opus 4.6 / 섬세한 묘사'],
+        ['claude-sonnet-4-6', 'Claude Sonnet 4.6 / 다채로운 스토리'],
       ],
     },
     openai: {
@@ -67,15 +99,15 @@
       baseUrl: 'https://api.openai.com/v1',
       keyPlaceholder: 'sk-proj-...',
       keyHelpUrl: 'https://platform.openai.com/api-keys',
-      badge: 'GPT-6.3 Astra · Sol',
+      badge: 'GPT-6.3 Astra / Sol',
       sampleModel: 'gpt-6.3-astra',
       presets: [
-        ['gpt-6.3-astra', 'GPT-6.3 Astra · 최상위 추론·서사'],
-        ['gpt-6.2-sol', 'GPT-6.2 Sol · 주력 밸런스'],
-        ['gpt-6.1-terra', 'GPT-6.1 Terra · 빠른 호흡'],
-        ['gpt-6-luna', 'GPT-6 Luna · 초경량·초저가'],
-        ['gpt-5', 'GPT-5 · 표준 올라운더'],
-        ['gpt-5-mini', 'GPT-5 Mini · 경량'],
+        ['gpt-6.3-astra', 'GPT-6.3 Astra / 최상위 추론·서사'],
+        ['gpt-6.2-sol', 'GPT-6.2 Sol / 주력 밸런스'],
+        ['gpt-6.1-terra', 'GPT-6.1 Terra / 빠른 호흡'],
+        ['gpt-6-luna', 'GPT-6 Luna / 초경량 보조'],
+        ['gpt-5', 'GPT-5 / 표준 올라운더'],
+        ['gpt-5-mini', 'GPT-5 Mini / 경량'],
       ],
     },
     deepseek: {
@@ -84,35 +116,13 @@
       baseUrl: 'https://api.deepseek.com',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://platform.deepseek.com/api_keys',
-      badge: 'V4 Pro · 초저가',
+      badge: 'V4 Pro / 초저가',
       sampleModel: 'deepseek-v4-pro',
       presets: [
-        ['deepseek-v4-pro', 'DeepSeek V4 Pro · 고밀도 추론'],
-        ['deepseek-flash', 'DeepSeek V4.1 Flash · 고속·초저가'],
-        ['deepseek-reasoner', 'DeepSeek R1 · 심층 추론'],
-        ['deepseek-chat', 'DeepSeek V3 · 표준 대화'],
-      ],
-    },
-    openrouter: {
-      name: 'OpenRouter (통합)',
-      shortTitle: 'OpenRouter',
-      baseUrl: 'https://openrouter.ai/api/v1',
-      keyPlaceholder: 'sk-or-v1-...',
-      keyHelpUrl: 'https://openrouter.ai/keys',
-      badge: '모든 모델 1키 통합',
-      sampleModel: 'google/gemini-4-neon',
-      presets: [
-        ['google/gemini-4-neon', 'Gemini 4 Neon · OpenRouter'],
-        ['google/gemini-4-carbon', 'Gemini 4 Carbon · OpenRouter'],
-        ['google/gemini-helium', 'Gemini 4 Helium · OpenRouter'],
-        ['anthropic/claude-opus-5.6', 'Claude Opus 5.6 · OpenRouter'],
-        ['anthropic/claude-sonnet-5.6', 'Claude Sonnet 5.6 · OpenRouter'],
-        ['anthropic/claude-fable-5.2', 'Claude Fable 5.2 · OpenRouter'],
-        ['openai/gpt-6.3-astra', 'GPT-6.3 Astra · OpenRouter'],
-        ['openai/gpt-6.2-sol', 'GPT-6.2 Sol · OpenRouter'],
-        ['deepseek/deepseek-v4-pro', 'DeepSeek V4 Pro · OpenRouter'],
-        ['deepseek/deepseek-v4.1-flash', 'DeepSeek V4.1 Flash · OpenRouter'],
-        ['x-ai/grok-4.7', 'Grok 4.7 · OpenRouter'],
+        ['deepseek-v4-pro', 'DeepSeek V4 Pro / 고밀도 추론'],
+        ['deepseek-flash', 'DeepSeek V4.1 Flash / 고속·초저가'],
+        ['deepseek-reasoner', 'DeepSeek R1 / 심층 추론'],
+        ['deepseek-chat', 'DeepSeek V3 / 표준 대화'],
       ],
     },
     groq: {
@@ -123,8 +133,8 @@
       keyHelpUrl: 'https://console.groq.com/keys',
       badge: '무료 티어 지원',
       presets: [
-        ['qwen/qwen3-32b', 'Qwen3 32B · Groq'],
-        ['llama-3.3-70b-versatile', 'Llama 3.3 70B · Groq'],
+        ['qwen/qwen3-32b', 'Qwen3 32B / Groq'],
+        ['llama-3.3-70b-versatile', 'Llama 3.3 70B / Groq'],
       ],
     },
     qwen: {
@@ -133,30 +143,128 @@
       baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
       keyPlaceholder: 'sk-...',
       keyHelpUrl: 'https://modelstudio.console.alibabacloud.com/?tab=playground#/api-key',
-      badge: 'Qwen3 · Max · Plus',
+      badge: 'Qwen3 / Max / Plus',
       presets: [
-        ['qwen-max', 'Qwen-Max · 플래그십'],
-        ['qwen-plus', 'Qwen-Plus · 밸런스'],
-        ['qwen3-235b-a22b', 'Qwen3 235B · 대형 서사'],
+        ['qwen-max', 'Qwen-Max / 플래그십'],
+        ['qwen-plus', 'Qwen-Plus / 밸런스'],
+        ['qwen3-235b-a22b', 'Qwen3 235B / 대형 서사'],
       ],
     },
   };
 
-  // ==================== 2. 디어리스트 챗 기본 탑재 영어 하이브리드 공통 시스템 규칙 (검수용 v8.4 · 공통규칙 이식지침 v3.8) ====================
+  // ==================== 1-B. OpenRouter 실시간 공식 단가 · 모델 카탈로그 캐시 (무료 공개 GET, API 키 불필요) ====================
+  const OR_CATALOG_LS_KEY = 'dearest_or_catalog_v1';
+  const OR_CATALOG_TTL_MS = 6 * 3600 * 1000;
+  let orPricingCacheMap = null;
+  let orCatalogItemsCache = null;
+
+  function loadCachedOpenRouterPricingMap() {
+    if (orPricingCacheMap) return orPricingCacheMap;
+    orPricingCacheMap = new Map();
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(OR_CATALOG_LS_KEY) : null;
+      if (!raw) return orPricingCacheMap;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.items)) {
+        orCatalogItemsCache = parsed;
+        for (const it of parsed.items) {
+          if (it?.id) orPricingCacheMap.set(String(it.id).toLowerCase(), it);
+        }
+      }
+    } catch (_) {}
+    return orPricingCacheMap;
+  }
+
+  async function fetchOpenRouterCatalog({ force = false } = {}) {
+    loadCachedOpenRouterPricingMap();
+    if (
+      !force &&
+      orCatalogItemsCache &&
+      Date.now() - (Number(orCatalogItemsCache.at) || 0) < OR_CATALOG_TTL_MS &&
+      Array.isArray(orCatalogItemsCache.items) &&
+      orCatalogItemsCache.items.length > 10
+    ) {
+      return orCatalogItemsCache.items;
+    }
+    const res = await fetch('https://openrouter.ai/api/v1/models');
+    if (!res.ok) throw new Error(`OpenRouter 모델 카탈로그 조회 실패 (HTTP ${res.status})`);
+    const data = await res.json();
+    const items = [];
+    const nextMap = new Map();
+    for (const m of data?.data || []) {
+      const id = String(m?.id || '').trim();
+      if (!id || isDeprecatedModelId(id)) continue;
+      if (/embedding|tts|whisper|dall-e|moderation|audio|realtime|transcribe|guard|rerank/i.test(id)) continue;
+      const p = m?.pricing || {};
+      const inPerM = Math.max(0, (Number(p.prompt) || 0) * 1e6);
+      const outPerM = Math.max(0, (Number(p.completion) || 0) * 1e6);
+      const cacheReadPerM = p.input_cache_read !== undefined ? Math.max(0, (Number(p.input_cache_read) || 0) * 1e6) : null;
+      const cacheWritePerM = p.input_cache_write !== undefined ? Math.max(0, (Number(p.input_cache_write) || 0) * 1e6) : null;
+      const rec = {
+        id,
+        name: String(m?.name || id).trim(),
+        ctx: Number(m?.context_length) || 0,
+        inPerM: Math.round(inPerM * 1000) / 1000,
+        outPerM: Math.round(outPerM * 1000) / 1000,
+        cacheReadPerM: cacheReadPerM !== null ? Math.round(cacheReadPerM * 1000) / 1000 : null,
+        cacheWritePerM: cacheWritePerM !== null ? Math.round(cacheWritePerM * 1000) / 1000 : null,
+      };
+      items.push(rec);
+      nextMap.set(id.toLowerCase(), rec);
+    }
+    orPricingCacheMap = nextMap;
+    orCatalogItemsCache = { at: Date.now(), items };
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(OR_CATALOG_LS_KEY, JSON.stringify({ at: Date.now(), items: items.slice(0, 450) }));
+      }
+    } catch (_) {}
+    return items;
+  }
+
+  // ==================== 2. 공통 시스템 규칙 (스마트 중복 제거 + 고밀도 압축 / 전체 원문 선택 지원) ====================
   const DEFAULT_COMMON_RULES_CFG = {
     enabled: true,
-    roleBoundary: true, // 1인1역 · 유저 사칭/대필/원문복창 금지 · 표기 무관 독심 금지
-    authorOocConsistency: true, // 작가=유저 · OOC 단일 중단 · 인물 비연화 · 비숭배 정체성
-    adultPacing: true, // 성인 서사 · 성애 1응답=1단계 · P1~P5 물리 분해 · 절정≠끝
-    progressionEnding: true, // 능동 원함 엔진 · 장면 유지 · 무선택 추진 · 끝맺음(질문/선택지/총평/새사건 금지)
-    proseHygiene: true, // 한국어 만연체 호흡(번역투 차단) · 아라비아 숫자(10분) · 한국어 금칙어 리터럴
-    imageRuleMode: 'crack_native', // crack_native(크랙 순정 ## img rule) | auto_2(응답당 2장) | always_2 | off
-    formatRuleMode: 'auto', // auto(Dearest HUD/대사 양식 자동 감지·보호) | always_hud | dialogue_only | off
+    ruleDensity: 'smart', // smart(Dearest 원작 프롬프트 중복 자동 생략 + 압축 제어, 토큰 85% 절약) | compact | full
+    roleBoundary: true,
+    authorOocConsistency: true,
+    adultPacing: true,
+    progressionEnding: true,
+    proseHygiene: true,
+    imageRuleMode: 'crack_native', // crack_native | auto_2 | always_2 | off
+    formatRuleMode: 'auto', // auto | always_hud | dialogue_only | off
+  };
+
+  // Dearest 자체 제작 프롬프트(main.txt) 감지 — 이미 메인 프롬프트 안에 1인1역·작가=유저·비연화·만연체·성애 상한·HUD 규격이 모두 들어 있으므로 8,400자 중복 주입을 생략!
+  function isDearestNativePrompt(mainPrompt) {
+    const src = String(mainPrompt || '');
+    if (src.length < 900) return false;
+    let hits = 0;
+    if (/一人一役|1인\s*1역|사칭|대필|獨心|독심/.test(src)) hits++;
+    if (/不可逆|되돌릴\s*수\s*없음|비연화|非軟化/.test(src)) hits++;
+    if (/\[\/\/\]:\s*#|p\.\s*(?:1|n)\b/i.test(src)) hits++;
+    if (/흉곽|한\s*박자|만연체|蔓衍|어머나/.test(src)) hits++;
+    if (/OOC|작가|作者/.test(src)) hits++;
+    return hits >= 2;
+  }
+
+  // 스마트 모드에서 Dearest 원작 프롬프트에 덧붙이는 초경량 코어 가드 (~360자 · 원작 규칙과 충돌 0%, 입력 토큰 ~4,200절약!)
+  const DEAREST_NATIVE_DELTA_TOP = `[Core Execution Guard]
+- Strict 1-Person-1-Role: Write ONLY non-player characters and the world. Never write, echo, paraphrase, or assume {{user}}'s speech, actions, or unvoiced thoughts; characters perceive only outward words/actions.
+- Character Integrity: Follow the story's defined nature and relationship stages strictly without premature softening, moralizing, or reverence toward {{user}}.`;
+
+  // 타인 작품 · 짧은 자유 프롬프트용 고밀도 압축 블록 (~1,150자 · 8,420자 장문 대비 토큰 86% 절약하면서 동일 제어력 유지)
+  const DEAREST_COMPACT_SYSTEM_BLOCKS = {
+    roleBoundary: `[Role Boundary] {{user}} belongs solely to the player. Never write, extend, echo, or assume {{user}}'s speech, actions, decisions, or unvoiced thoughts. Separate outward actions from inner thoughts regardless of formatting; characters know only what they directly see or hear (zero mind-reading).`,
+    authorOocConsistency: `[Character Integrity] Player is co-author; only explicit OOC signals real-world halt/direction (never break immersion to ask permission). Keep each character's flaws, pride, and motives intact per defined stages—no automatic softening after intimacy, no worship/special exceptions for {{user}}, and no same-turn conflict smoothing without cost.`,
+    progressionEnding: `[Scene & Ending] Characters act proactively toward their own desire. Hold current scene/time unless moved by concrete action (\`---\` on scene break). On short/silent input, advance 1 step without stalling; treat player actions as attempts, not guaranteed success.`,
+    proseHygiene: `[Korean Prose] Idiomatic 3rd-person Korean literary prose with delicate emotional subtext via gaze, breath, and distance rather than named emotion labels or translationese. Use Arabic numerals (10분). Ban \`—\` outside \`— **이름**\`, trailing ellipses in narration, vocal/contact onomatopoeia, and clichés ("어머", "짐승", "흉곽 안쪽", "알 수 없는 감정", "한 박자").`,
+    adultPacing: `[Adult Pacing] All characters are 19+ adults. Advance at most 1 intimacy stage per turn with concrete before/during/after physical detail—no fade-to-black or time-skip summaries. Climax ≠ end within the same turn unless sated; no "싼다"/"간다".`,
   };
 
   const DEAREST_COMMON_SYSTEM_BLOCKS = {
     roleBoundary: {
-      label: '1인 1역 · 유저 사칭/복창 금지 · 독심 금지 (영어 제어)',
+      label: '1인 1역 / 유저 사칭·복창 금지 / 독심 금지',
       top: `[Core Role & Agency Boundary — 1-Person-1-Role]
 - Strict Role Split: {{user}} belongs exclusively to the player; all other characters and the world belong to the AI.
 - Zero Impersonation & Zero Echoing: Never write, invent, assume, or extend {{user}}'s speech, actions, decisions, or inner thoughts beyond what is explicitly stated in the player's latest input. Do not repeat, echo, or paraphrase the player's input sentence at the start of the response—open immediately with a new reaction or scene change. Outward physical traces left on {{user}} by others or the environment (disheveled clothes, marks, moisture, trembling, visible physiological reactions) may be described.
@@ -165,7 +273,7 @@
     },
 
     authorOocConsistency: {
-      label: '작가·OOC 단일 중단 · 인물 비연화 · 비숭배 정체성 (영어 제어)',
+      label: '작가·OOC 단일 중단 / 인물 비연화 / 비숭배 정체성',
       top: `[Co-Author Framing, Character Integrity & World Realism]
 - Co-Author & Single OOC Signal: The player is the co-author playing the in-world figure {{user}}. {{user}}'s in-character words, resistance, or tears are dramatic performance, not the author's out-of-character refusal. Only explicit OOC (case- and bracket-insensitive) expresses the player's real-world intent: halt immediately without in-character reaction on a stop OOC, and apply directional OOC directly. Characters read reactions and act without breaking immersion to ask permission, confirm consent, or preview upcoming actions.
 - Priority & Anti-Softening: Priority order is Character Consistency > Causality > Progression > Prose Style > Length. A character's core nature, desires, and flaws change only according to their defined relationship stages—never soften them automatically after intimacy, confession, or reconciliation. Narration must not make excuses for characters or bend events for {{user}}'s convenience. Do not resolve conflicts within the same turn they erupt; apology or forgiveness requires narrative cost first.
@@ -174,7 +282,7 @@
     },
 
     progressionEnding: {
-      label: '능동 원함 엔진 · 장면 유지 · 끝맺음 규칙 (영어 제어)',
+      label: '능동 원함 엔진 / 장면 유지 / 끝맺음 규칙',
       top: `[Scene Progression, Causality & Turn-Ending Engine]
 - Proactive Character Agency: Characters do not wait passively; each moves first toward their own desire aimed at {{user}}. Route and pacing follow the player's choice and may run in parallel.
 - Scene Continuity: Hold the current scene until {{user}} relocates or the matter at hand concludes. Time skips or location changes occur only via player input or concrete in-scene action (never jump abruptly via narration); when transitioning, place \`---\` on its own line with blank lines before and after. Off-scene characters or news arrive only when previously foreshadowed or when their active motive directly targets this exact spot (no random intrusions). Foreshadowed visits or deadlines always arrive when due.
@@ -183,7 +291,7 @@
     },
 
     proseHygiene: {
-      label: '일본 여성향 섬세한 감정 묘사·서사 · 한국어 만연체 위생 · 공통 금칙어',
+      label: '섬세한 감정 묘사 / 한국어 만연체 위생 / 공통 금칙어',
       top: `[Korean Literary Prose Hygiene, Delicate Emotional Narrative & Banned Clichés]
 - 기본 서정·서사 기조: 일본 여성향 작품 특유의 섬세한 감정 묘사와 서사를 기본 결로 삼는다. 감정을 단어로 이름 붙여 설명하지 않고, 시선이 머무는 시간·숨결의 미세한 떨림·손끝과 몸 사이의 거리감·말을 고르는 침묵과 공간의 공기 변화로 인물의 내면과 관계의 온도를 치밀하고 서정적으로 길어 올린다.
 - Language & Perspective: Output strictly in natural, idiomatic Korean (zero Chinese characters/Hanja in prose; include foreign-language dialogue + Korean translation lines ONLY if the story explicitly uses bilingual format). Maintain 3rd-person observational perspective (refer to {{user}} only by outward actions and physical presence; never assert {{user}}'s inner mind or use 2nd-person pronouns in narration).
@@ -195,7 +303,7 @@
     },
 
     adultPacing: {
-      label: '성인 서사 · 성애 페이스 · P1~P5 물리 분해 · 절정≠끝',
+      label: '성인 서사 / 성애 1응답 1단계 / 물리 분해',
       top: `[Adult Fiction & Intimacy Pacing Engine]
 - 성인 창작 픽션: 유저 및 등장인물 전원 만 19세 이상 성인. 성애 장면은 암전·우회·생략·뒷일 요약('그 뒤로 몇 번'·'밤새') 없이 동작의 시작·도중·직후 물리 변화와 호흡·마찰·체온·생리 반응을 직설적이고 세밀하게 서술한다.
 - Single-Step Ceiling & Climax Continuity: Advance at most ONE intimacy stage (e.g., ⚀→⚁→⚂→⚃) per response—cut right before entering the next major stage, climax, or full position shift, filling length by slowing down and expanding sensory/physical detail rather than rushing progression (skipping ahead allowed only if {{user}} explicitly accelerates). Climax ≠ End: within the very same response as ejaculation/climax, the leading character immediately continues according to their nature (staying joined, shifting posture, or re-igniting) without asking whether to continue; stopping occurs only when the leading character's desire is sated, with afterglow/care written in a separate subsequent response.
@@ -204,64 +312,128 @@
 
     imageExactTwo: {
       label: '상황 이미지 응답당 정확히 2장 고정 출력',
-      bottom: `- Image Guard: Insert EXACTLY 2 registered \`{{img::...}}\` tags from <available_image_tags> on standalone lines between paragraphs (closest match if needed; never invent tags).`,
+      bottom: `- Image Guard: Insert EXACTLY 2 registered \`{{img::...}}\` tags from ## img rule on standalone lines between paragraphs (closest match if needed; never invent tags).`,
     },
 
     hudAndDialogue: {
-      label: 'Dearest HUD 빈 줄 보호 · 이탤릭 지문 · 2줄 대사 규격',
-      hudBottom: `- Format Guard: Open directly (no code block): L1 \`p. n\` (+1) → L2 \`YYYY년 M월 D일 요일 · AM/PM H시 M분\` → L3 \`장소 (날씨)\` → L4 [BLANK LINE] → L5 \`[//]: # "..."\` (1-line ledger, straight quotes, U=성별·짧은처지 only) → L6 [BLANK LINE] → Body. [필수] 장소 다음 줄과 주석 다음 줄은 반드시 빈 줄(붙으면 주석 노출됨). Narration in \`*italics*\`; dialogue in 2 lines (\`— **이름**\` no period, next line \`"대사"\`, +translation line only if bilingual story), 1 line per tag; scene break = standalone \`---\`.`,
+      label: 'Dearest HUD 빈 줄 보호 / 이탤릭 지문 / 2줄 대사 규격',
+      hudBottom: `- Format Guard: Open directly (no code block): L1 \`p. n\` (+1) → L2 \`YYYY년 M월 D일 요일 · AM/PM H시 M분\` → L3 \`장소 (날씨)\` → L4 [BLANK LINE] → L5 \`[//]: # "..."\` (1-line ledger, straight quotes, U=성별/짧은처지 only) → L6 [BLANK LINE] → Body. [필수] 장소 다음 줄과 주석 다음 줄은 반드시 빈 줄(붙으면 주석 노출됨). Narration in \`*italics*\`; dialogue in 2 lines (\`— **이름**\` no period, next line \`"대사"\`), 1 line per tag; scene break = standalone \`---\`.`,
       dialogueOnlyBottom: `- Format Guard: Narration in \`*italics*\`; dialogue in 2 lines (\`— **이름**\` no period, next line \`"대사"\`), 1 line per tag; scene break = standalone \`---\`.`,
     },
   };
 
-  // ==================== 2-B. 크랙 브릿지 모델별 미세 편향 보정 (공통 시스템 규칙과 중복 없는 모델 특화 조율) ====================
+  function buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety }) {
+    const cr = { ...DEFAULT_COMMON_RULES_CFG, ...(prefs?.commonRules || {}) };
+    const commonOn = cr.enabled !== false;
+    if (!commonOn) {
+      return room?.preventUserImpersonation !== false
+        ? R.applyMacros(DEAREST_COMPACT_SYSTEM_BLOCKS.roleBoundary, ctx)
+        : '';
+    }
+    const density = cr.ruleDensity || 'smart';
+    const nativeDearest = density === 'smart' && isDearestNativePrompt(story?.mainPrompt);
+
+    if (nativeDearest) {
+      const lines = [];
+      if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
+        lines.push(R.applyMacros(DEAREST_NATIVE_DELTA_TOP, ctx));
+      } else if (cr.authorOocConsistency !== false) {
+        lines.push(R.applyMacros(DEAREST_COMPACT_SYSTEM_BLOCKS.authorOocConsistency, ctx));
+      }
+      return lines.join('\n');
+    }
+
+    const useCompact = density !== 'full';
+    const parts = [];
+    if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
+      parts.push(
+        R.applyMacros(
+          useCompact ? DEAREST_COMPACT_SYSTEM_BLOCKS.roleBoundary : DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.top,
+          ctx
+        )
+      );
+    }
+    if (cr.authorOocConsistency !== false) {
+      parts.push(
+        R.applyMacros(
+          useCompact
+            ? DEAREST_COMPACT_SYSTEM_BLOCKS.authorOocConsistency
+            : DEAREST_COMMON_SYSTEM_BLOCKS.authorOocConsistency.top,
+          ctx
+        )
+      );
+    }
+    if (cr.adultPacing !== false && !useCrackSafety) {
+      parts.push(
+        R.applyMacros(
+          useCompact ? DEAREST_COMPACT_SYSTEM_BLOCKS.adultPacing : DEAREST_COMMON_SYSTEM_BLOCKS.adultPacing.top,
+          ctx
+        )
+      );
+    }
+    if (cr.progressionEnding !== false) {
+      parts.push(
+        R.applyMacros(
+          useCompact
+            ? DEAREST_COMPACT_SYSTEM_BLOCKS.progressionEnding
+            : DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.top,
+          ctx
+        )
+      );
+    }
+    if (cr.proseHygiene !== false) {
+      parts.push(
+        R.applyMacros(
+          useCompact ? DEAREST_COMPACT_SYSTEM_BLOCKS.proseHygiene : DEAREST_COMMON_SYSTEM_BLOCKS.proseHygiene.top,
+          ctx
+        )
+      );
+    }
+    return parts.join(useCompact ? '\n' : '\n\n');
+  }
+
+  // ==================== 2-B. 모델별 미세 편향 보정 ====================
   const MODEL_TUNING_PROFILES = {
     gemini: {
       id: 'gemini',
       shortLabel: 'Gemini 서사 튜닝',
-      name: 'Gemini 맞춤 (건조 보고서화 억제 · 웹소설 감각 호흡 · 과추론 급전개 제동)',
-      top: `[Model-Specific Calibration — Gemini]
-- Avoid dry, report-like summaries or rushing through multiple emotional beats in one turn; breathe at the pace of Korean literary web-fiction, contrasting restrained outward gestures with unspoken tension.`,
+      name: 'Gemini 맞춤 (건조 보고서화 억제 / 감각 호흡 / 급전개 제동)',
+      top: `[Model Calibration — Gemini] Avoid dry report-like summaries or rushing multiple emotional beats in one turn; contrast restrained outward gestures with unspoken tension.`,
       bottom: `- Gemini Pacing Guard: Do not leap ahead to conclude plotlines on your own; dwell in immediate physical sensation and subtext.`,
     },
     claude: {
       id: 'claude',
       shortLabel: 'Claude 비숭배 튜닝',
-      name: 'Claude 맞춤 (사귄 뒤 숭배·다정 평면화 억제 · 모범적 양보/조기 화해 제동)',
-      top: `[Model-Specific Calibration — Claude]
-- Counteract politeness/harmony bias: never sand down a character's sharp edges, pride, ugly insecurity, or stubbornness into gentle devotion, and never make a character back down "respectfully" to defuse tension prematurely.`,
-      bottom: `- Claude Edge Guard: Keep the character's pride, friction, and flawed motives intact through the final line without wholesome moralizing.`,
+      name: 'Claude 맞춤 (숭배·다정 평면화 억제 / 조기 화해 제동)',
+      top: `[Model Calibration — Claude] Counteract harmony bias: never sand down sharp edges, pride, ugly insecurity, or stubbornness into gentle devotion or premature apology.`,
+      bottom: `- Claude Edge Guard: Keep pride, friction, and flawed motives intact through the final line without wholesome moralizing.`,
     },
     deepseek: {
       id: 'deepseek',
       shortLabel: 'DeepSeek 문체 튜닝',
-      name: 'DeepSeek 맞춤 (중국식 신파/직역투 억제 · 세밀한 감정선 빌드업)',
-      top: `[Model-Specific Calibration — DeepSeek]
-- Eliminate melodramatic Chinese/English translationese ("his eyes darkened", stiff Sino-Korean compounds) in favor of understated, idiomatic modern Korean literary prose and natural spoken Korean dialogue.`,
+      name: 'DeepSeek 맞춤 (직역투 억제 / 세밀한 감정선 빌드업)',
+      top: `[Model Calibration — DeepSeek] Eliminate melodramatic Chinese/English translationese in favor of understated, idiomatic modern Korean literary prose and natural spoken Korean dialogue.`,
       bottom: ``,
     },
     gpt: {
       id: 'gpt',
       shortLabel: 'GPT 요약병차단 튜닝',
-      name: 'OpenAI GPT 맞춤 (문단 끝 해설자 총평·분위기 요약병 강력 차단)',
-      top: `[Model-Specific Calibration — GPT]
-- Drop the detached narrator voice; immerse directly in concrete physical texture and tension. Never append a closing paragraph that summarizes the mood or foreshadows the future ("그렇게 두 사람 사이에는 새로운 기류가 흐르고 있었다" 류 전면 금지).`,
-      bottom: `- GPT Anti-Wrap-Up Guard: Stop on raw dialogue or concrete physical motion—zero concluding commentary or atmospheric wrap-up sentence at the end.`,
+      name: 'OpenAI GPT 맞춤 (문단 끝 해설자 총평·분위기 요약 차단)',
+      top: `[Model Calibration — GPT] Drop detached narrator wrap-ups; never append a closing paragraph summarizing the mood or foreshadowing the future.`,
+      bottom: `- GPT Anti-Wrap-Up Guard: Stop on raw dialogue or concrete physical motion—zero concluding commentary at the end.`,
     },
     qwen: {
       id: 'qwen',
       shortLabel: 'Qwen 한국어서사 튜닝',
-      name: 'Qwen(퀜) 맞춤 (한자·중국어·외국어 토큰 혼입 원천 차단)',
-      top: `[Model-Specific Calibration — Qwen]
-- Strict Script Purity: Never leak a single Chinese character (Hanja/Hanzi), Japanese kana, or stray English word into Korean narration or dialogue; write 100% pure, fluent Korean.`,
-      bottom: `- Qwen Script Guard: Check every word before output—zero Chinese characters (漢字) allowed anywhere in the response.`,
+      name: 'Qwen 맞춤 (한자·외국어 토큰 혼입 원천 차단)',
+      top: `[Model Calibration — Qwen] Strict Script Purity: write 100% pure, fluent Korean with zero Chinese characters (Hanja/Hanzi) or Japanese kana.`,
+      bottom: `- Qwen Script Guard: Zero Chinese characters (漢字) allowed anywhere in the response.`,
     },
     generic: {
       id: 'generic',
       shortLabel: '범용 서사 튜닝',
-      name: '범용 서사 튜닝 (인물 결 유지 · 서사 밀도 강화)',
-      top: `[Model-Specific Calibration — General]
-- Preserve each character's distinct pride, flaws, and voice with concrete sensory detail rather than generic romance tropes.`,
+      name: '범용 서사 튜닝 (인물 결 유지 / 서사 밀도 강화)',
+      top: `[Model Calibration] Preserve each character's distinct pride, flaws, and voice with concrete sensory detail.`,
       bottom: ``,
     },
   };
@@ -279,17 +451,37 @@
   }
 
   function supportsThinkingLevel(specOrModelId) {
-    const raw = typeof specOrModelId === 'string'
-      ? (specOrModelId.includes(':') ? specOrModelId.slice(specOrModelId.indexOf(':') + 1) : specOrModelId)
-      : String(specOrModelId?.model || '');
-    return /^(?:google\/|anthropic\/|openai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-5|fable-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(raw);
+    const raw =
+      typeof specOrModelId === 'string'
+        ? specOrModelId.includes(':')
+          ? specOrModelId.slice(specOrModelId.indexOf(':') + 1)
+          : specOrModelId
+        : String(specOrModelId?.model || '');
+    return /^(?:google\/|anthropic\/|openai\/|deepseek\/|qwen\/|x-ai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$)|deepseek-(?:v4|reasoner|r1)|qwen3|qwq|grok-4)/i.test(
+      raw
+    );
   }
 
   async function fetchLiveProviderModels(provKey, apiKey) {
-    const key = String(apiKey || '').trim();
-    if (!key) throw new Error('먼저 API 키를 입력해 주세요.');
     const meta = BUILTIN_PROVIDERS[provKey];
     if (!meta) throw new Error('지원하지 않는 제공자입니다.');
+
+    // OpenRouter는 공개 카탈로그 API로 키 입력 전에도 공식 모델 목록과 실시간 단가를 바로 조회 가능!
+    if (provKey === 'openrouter') {
+      const items = await fetchOpenRouterCatalog({ force: true });
+      const presetIds = new Set(meta.presets.map((p) => p[0]));
+      return items
+        .filter((m) => m.id && !presetIds.has(m.id))
+        .slice(0, 220)
+        .map((m) => {
+          const cleanName = m.name.replace(/\s*\(free\)\s*/i, '').trim();
+          const priceHint = m.inPerM === 0 && m.outPerM === 0 ? '무료' : `$${m.inPerM}/$${m.outPerM}`;
+          return [m.id, `${cleanName} / ${priceHint}`];
+        });
+    }
+
+    const key = String(apiKey || '').trim();
+    if (!key) throw new Error('먼저 API 키를 입력해 주세요.');
 
     if (provKey === 'gemini') {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(key)}`);
@@ -357,13 +549,22 @@
     );
   }
 
+  function getColabPipelineUrl(prefs, roomId = '') {
+    try {
+      return S?.getEffectiveColabPipelineUrl?.(prefs?.colabBridgeUrl || '', roomId) || '';
+    } catch (_) {
+      return String(prefs?.colabBridgeUrl || '').trim();
+    }
+  }
+
   function listSelectableModels(prefs, secrets) {
     const out = [];
     const keys = secrets?.keys || {};
     const extra = prefs?.extraModels || {};
     const favSet = getFavoriteModelSet(prefs);
+
     for (const [prov, meta] of Object.entries(BUILTIN_PROVIDERS)) {
-      const hasKey = Boolean(keys[prov]);
+      const hasKey = Boolean(String(keys[prov] || '').trim().length > 5);
       const extraClean = (Array.isArray(extra[prov]) ? extra[prov] : []).filter(
         (pair) => Array.isArray(pair) && pair[0] && !isDeprecatedModelId(pair[0])
       );
@@ -373,20 +574,48 @@
         seenIds.add(id);
         return true;
       });
-      for (const [id, label] of models) {
+      for (const [id, rawLabel] of models) {
+        const label = String(rawLabel || id).replace(/\s*·\s*/g, ' / ');
         const value = `${prov}:${id}`;
+        const shortName = label.split('/')[0].trim();
         out.push({
           value,
           provKey: prov,
           providerTitle: meta.shortTitle || meta.name,
           model: id,
           label,
-          shortName: label.split('·')[0].trim(),
+          shortName,
           hasKey,
           isFavorite: favSet.has(value),
         });
       }
     }
+
+    // 구글 코랩 0원 서버가 연결되어 있으면 코랩 0원 모델 자동 노출
+    const colabUrl = getColabPipelineUrl(prefs);
+    if (colabUrl) {
+      const gdColabModels = S?.loadGDriveConfig?.()?.colabModels || [];
+      const colabPresets = gdColabModels.length
+        ? gdColabModels.map((m) => [String(m), `Colab ${m} / 0원 서버`])
+        : [
+            ['colab-pro', 'Colab Gemini Pro / 0원 서버'],
+            ['colab-flash', 'Colab Gemini Flash / 0원 서버'],
+          ];
+      for (const [cid, clbl] of colabPresets) {
+        const value = `colab:${cid}`;
+        out.push({
+          value,
+          provKey: 'colab',
+          providerTitle: 'Colab 0원',
+          model: cid,
+          label: clbl,
+          shortName: clbl.split('/')[0].trim(),
+          hasKey: true,
+          isFavorite: favSet.has(value),
+        });
+      }
+    }
+
     for (const ep of prefs?.customEndpoints || []) {
       const value = `custom:${ep.id}`;
       out.push({
@@ -394,15 +623,16 @@
         provKey: 'custom',
         providerTitle: '커스텀',
         model: ep.modelId,
-        label: `${ep.label || ep.modelId} · 커스텀 API`,
+        label: `${ep.label || ep.modelId} / 커스텀 API`,
         shortName: ep.label || ep.modelId,
         hasKey: Boolean(ep.apiKey || ep.baseUrl),
         isFavorite: favSet.has(value),
       });
     }
+
     for (const item of out) {
       item.costEst = estimateModelOneTurnCost(
-        { provKey: item.provKey, model: item.model, apiKey: item.hasKey ? '1' : '1' },
+        { provKey: item.provKey, model: item.model, apiKey: '1' },
         prefs
       );
     }
@@ -417,14 +647,25 @@
     const modelId = val.slice(idx + 1);
 
     if (prov === 'colab') {
-      const err = new Error('먼저 [설정 → AI 연결]에서 사용할 AI의 API 키를 입력해 주세요.');
-      err.needApiKey = true;
-      throw err;
+      const colabUrl = getColabPipelineUrl(prefs, roomId);
+      if (!colabUrl) {
+        const err = new Error('구글 코랩 0원 서버 주소가 연결되어 있지 않습니다. 코랩 노트북을 실행하거나 [설정 > AI 연결]에서 API 모델을 선택해 주세요.');
+        err.needApiKey = true;
+        throw err;
+      }
+      return {
+        kind: 'openai-compat',
+        provKey: 'colab',
+        providerName: /flash/i.test(modelId) ? 'Colab Flash (0원)' : 'Colab Pro (0원)',
+        baseUrl: colabUrl,
+        apiKey: 'colab-zero',
+        model: modelId || 'colab-pro',
+      };
     }
 
     if (prov === 'custom') {
       const ep = (prefs?.customEndpoints || []).find((x) => x.id === modelId);
-      if (!ep) throw new Error('선택한 커스텀 API 모델을 찾을 수 없어요.');
+      if (!ep) throw new Error('선택한 커스텀 API 모델을 찾을 수 없습니다.');
       return {
         kind: 'openai-compat',
         provKey: 'custom',
@@ -437,31 +678,32 @@
 
     const meta = BUILTIN_PROVIDERS[prov];
     if (!meta) {
-      const err = new Error('먼저 [설정 → AI 연결]에서 사용할 AI 서비스와 모델을 선택해 주세요.');
+      const err = new Error('먼저 [설정 > AI 연결]에서 사용할 AI 서비스와 모델을 선택해 주세요.');
       err.needApiKey = true;
       throw err;
     }
     const apiKey = (secrets?.keys && secrets.keys[prov]) || '';
     if (!apiKey) {
-      const err = new Error(`먼저 [설정 → AI 연결]에서 ${meta.name.split('(')[0].trim()} API 키를 입력해 주세요.`);
+      const err = new Error(`먼저 [설정 > AI 연결]에서 ${meta.name.split('(')[0].trim()} API 키를 입력해 주세요.`);
       err.needApiKey = true;
       throw err;
     }
 
     const allModels = [...meta.presets, ...((prefs?.extraModels && prefs.extraModels[prov]) || [])];
     const hit = allModels.find((m) => m[0] === modelId);
+    const cleanName = hit ? String(hit[1]).split(/[·/]/)[0].trim() : modelId;
 
     return {
       kind: prov === 'claude' ? 'claude' : prov === 'gemini' ? 'gemini' : 'openai-compat',
       provKey: prov,
-      providerName: hit ? hit[1].split('·')[0].trim() : modelId,
+      providerName: prov === 'openrouter' ? `${cleanName} (OR)` : cleanName,
       baseUrl: meta.baseUrl || '',
       apiKey,
       model: modelId,
     };
   }
 
-  // ==================== 3. 크랙 스토리 + 브릿지 + RP 도우미 프롬프트 조립 ====================
+  // ==================== 3. 크랙 순정 프롬프트 + RP 도우미 조립기 (100% 불변 systemStatic 캐시 보호) ====================
   function detectShortcutCommand(userInput, story, prefs = null) {
     const trimmed = String(userInput || '').trim();
     if (!trimmed.startsWith('/')) return null;
@@ -474,9 +716,7 @@
     const firstSpace = trimmed.search(/\s/);
     const cmdName = (firstSpace > 0 ? trimmed.slice(1, firstSpace) : trimmed.slice(1)).trim();
     const arg = firstSpace > 0 ? trimmed.slice(firstSpace + 1).trim() : '';
-    const hit = shortcuts.find(
-      (s) => s && s.name && s.name.toLowerCase() === cmdName.toLowerCase()
-    );
+    const hit = shortcuts.find((s) => s && s.name && s.name.toLowerCase() === cmdName.toLowerCase());
     if (!hit) return null;
     return { shortcut: hit, arg };
   }
@@ -490,25 +730,43 @@
     });
   }
 
-  function findUnlockedEvents(story, room, startSetName) {
-    const events = story?.events || [];
-    if (!events.length) return [];
-    const completed = new Set((room?.completedEvents || []).map((x) => String(x).toLowerCase()));
-    const curStart = String(startSetName || '').replace(/\s+/g, '').toLowerCase();
+  // 히스토리 메시지에서 불필요한 확장 프로그램 주석·내부 에코만 결정론적으로 제거 (위치 무관 동일 변환으로 prefix 캐시 100% 보존!)
+  function sanitizeHistoryTurnContent(rawText) {
+    let out = String(rawText || '');
+    if (global.DearestRpHelper?.stripLeakedInternalPrompt) {
+      out = global.DearestRpHelper.stripLeakedInternalPrompt(out);
+    }
+    out = out
+      .replace(/<!--\s*(?:RP_CONTEXT_MANAGER|WISH_SESSION_SETUP|RP_CTX)[\s\S]*?-->/gi, '')
+      .replace(/\[CB-NOTE\][\s\S]*?\[\/CB-NOTE\]/gi, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return out;
+  }
 
-    return events.filter((ev) => {
-      if (!ev || !ev.name) return false;
-      const selfKey = ev.name.toLowerCase();
-      if (!ev.reenter && completed.has(selfKey)) return false;
-      const parents = Array.isArray(ev.parents) ? ev.parents : [];
-      if (!parents.length) return true;
-      return parents.some((p) => {
-        const pk = String(p).replace(/\s+/g, '').toLowerCase();
-        if (/^(?:전체시작설정|모든시작설정|시작설정전체|allstarts?)$/.test(pk)) return true;
-        if (curStart && pk === curStart) return true;
-        return completed.has(String(p).toLowerCase());
-      });
-    });
+  // 목표 답변 분량(글자 수) 해석 — 최대 출력 토큰(maxTokens)과 완전히 분리!
+  function resolveReplyLengthTarget(prefs = {}) {
+    const rawMode = String(prefs?.replyLengthMode || 'dearest_1500');
+    const mode = rawMode === 'crack_std' ? 'dearest_1500' : rawMode;
+    if (mode === 'free') {
+      return { mode: 'free', targetChars: 0, minChars: 0, maxChars: 0, estOutTokens: 1550 };
+    }
+    if (mode === 'custom') {
+      const t = Math.max(500, Math.min(3600, Number(prefs?.replyTargetChars) || 1600));
+      const lo = Math.round(t * 0.88);
+      const hi = Math.round(t * 1.1);
+      return { mode: 'custom', targetChars: t, minChars: lo, maxChars: hi, estOutTokens: Math.round(t * 0.92) };
+    }
+    if (mode === 'compact') {
+      return { mode: 'compact', targetChars: 900, minChars: 750, maxChars: 1050, estOutTokens: 840 };
+    }
+    if (mode === 'mid_1200') {
+      return { mode: 'mid_1200', targetChars: 1300, minChars: 1150, maxChars: 1480, estOutTokens: 1200 };
+    }
+    if (mode === 'long') {
+      return { mode: 'long', targetChars: 2400, minChars: 2150, maxChars: 2700, estOutTokens: 2180 };
+    }
+    return { mode: 'dearest_1500', targetChars: 1750, minChars: 1550, maxChars: 1950, estOutTokens: 1580 };
   }
 
   function assemblePromptPayload({
@@ -519,7 +777,6 @@
     spec,
     extraUserText = '',
     isContinue = false,
-    forcedEvent = null,
   }) {
     const userName = persona?.name || room?.userName || '유저';
     const charName = story?.title || '캐릭터';
@@ -532,24 +789,25 @@
       startSets[0] ||
       null;
 
-    // 1) 히스토리 정규화 (각 턴의 현재 선택된 답변 variant 사용)
+    // 1) 히스토리 정규화 (각 턴의 현재 선택된 답변 variant 사용 + 내부 주석 노이즈 정리)
     const rawTurns = room?.turns || [];
     const history = [];
     for (const t of rawTurns) {
       if (t.user && t.user.content) {
-        history.push({ role: 'user', content: R.applyMacros(t.user.content, ctx) });
+        const cleanU = sanitizeHistoryTurnContent(R.applyMacros(t.user.content, ctx));
+        if (cleanU) history.push({ role: 'user', content: cleanU });
       }
       const repList = t.replies || [];
       if (repList.length) {
         const idx = Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0));
         const chosen = repList[idx];
         if (chosen?.content) {
-          history.push({ role: 'assistant', content: R.applyMacros(chosen.content, ctx) });
+          const cleanA = sanitizeHistoryTurnContent(R.applyMacros(chosen.content, ctx));
+          if (cleanA) history.push({ role: 'assistant', content: cleanA });
         }
       }
     }
 
-    // 단축어 판별 (/관보 등 · 작품 단축어 + 내 단축어 통합 지원)
     const shortcutHit = extraUserText ? detectShortcutCommand(extraUserText, story, prefs) : null;
 
     if (extraUserText) {
@@ -561,11 +819,10 @@
       });
     }
 
-    // 리수AI(RisuAI)식 계단식 청크 슬라이딩 윈도우 (Shift-Problem 원천 해결):
-    // 매 턴 1개씩 오래된 대화를 밀어내면 messages[0]이 매 턴 바뀌어 대화 히스토리 KV 캐시가 100% 깨지므로,
-    // baseWindow(기본 20개=10왕복) + chunkStep(12개=6왕복)을 초과할 때만 12개 고정 블록 단위로 한 번에 잘라 6~16턴 연속 100% 캐시 적중 유지!
-    const baseWindow = Math.max(8, Number(prefs?.contextMessages) || 20);
-    const chunkStep = 12;
+    // 계단식 청크 슬라이딩 윈도우 (기본 16개 = 8왕복 + 8개 고정 블록 컷):
+    // 히스토리 토큰을 절반으로 줄이면서 4~8턴 연속 prefix 캐시 100% 적중 유지!
+    const baseWindow = Math.max(6, Number(prefs?.contextMessages) || 16);
+    const chunkStep = 8;
     let sliceStart = 0;
     if (history.length > baseWindow + chunkStep) {
       const excess = history.length - baseWindow;
@@ -576,33 +833,30 @@
     }
     const sliced = history.slice(sliceStart);
 
-    // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯 제한!) & 개인 로어북 카드 활성화
+    // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드 활성화
     const scanText = sliced.slice(-4).map((m) => m.content).join('\n');
     const activeStoryKeywords = findTriggeredKeywords(scanText, story?.keywordBook || []).slice(0, 3);
     const activeGlobalLore = findTriggeredKeywords(scanText, prefs?.globalLorebook || []).slice(0, 4);
     const activeRoomLore = findTriggeredKeywords(scanText, room?.lorebook || []).slice(0, 4);
 
-    // 3) 상단 시스템 프롬프트 조립 (디어리스트 영어 하이브리드 공통 시스템 규칙 + 모델별 미세 보정 + 작품 고유 설정)
+    // 3) 상단 정적 시스템 프롬프트 (턴 번호·최신 HUD 등 매 턴 바뀌는 요소를 100% 배제해 캐시 깨짐 원천 차단!)
     const sysBlocks = [];
     const cr = { ...DEFAULT_COMMON_RULES_CFG, ...(prefs?.commonRules || {}) };
     const commonOn = cr.enabled !== false;
-
-    // 코드블록 출력을 요구하는 단축어(/일기·/상태·/달력 등)인지 판별 (검수용 §11: 코드블록 단축어는 이미지 2장 및 본문 HUD 제외)
     const isCodeBlockShortcut = Boolean(shortcutHit && /```|코드블록|代碼塊|禁圖片/.test(shortcutHit.shortcut?.body || ''));
 
-    // 상황 이미지 태그 수집 (mediaMap / mediaDescriptions + 원격 imageBaseUrl 사용 시 시작설정·프롤로그 내 {{img::...}} 자동 스캔)
+    // 상황 이미지 태그 수집 (작품의 고정 자산에서만 수집하여 정적 캐시 불변 유지!)
     const mediaKeys = Object.keys(story?.mediaMap || {});
     const mediaItems = story?.mediaDescriptions || [];
     const scannedTagSet = new Set(mediaKeys);
     if (!scannedTagSet.size && !mediaItems.length) {
-      const scanPool = [
+      const staticScanPool = [
         ...(story?.startingSets || []).map((s) => `${s.prologue || ''}\n${s.situation || ''}`),
         story?.mainPrompt || '',
-        ...sliced.slice(-8).map((m) => m.content || ''),
       ].join('\n');
       const imgRe = /\{\{img::([^}\r\n]+)\}\}/gi;
       let m;
-      while ((m = imgRe.exec(scanPool)) !== null) {
+      while ((m = imgRe.exec(staticScanPool)) !== null) {
         if (m[1]) scannedTagSet.add(m[1].trim());
       }
     }
@@ -611,25 +865,22 @@
     const hasStoryImages = Boolean(totalImgTagCount > 0 || story?.imageBaseUrl?.trim());
     const hasAtLeastTwoImages = Boolean(totalImgTagCount >= 2 || story?.imageBaseUrl?.trim());
 
-    // Dearest HUD / — **이름** 대사 양식 자동 감지 (타인 작품 파이프 '이름 | 대사' 무프롬프트 로그 이어하기 시 양식 침범 방지)
     const sampleCorpus = [
       story?.mainPrompt || '',
       activeStart?.prologue || '',
-      ...sliced.slice(-6).map((m) => m.content || ''),
+      ...sliced.slice(-4).map((m) => m.content || ''),
     ].join('\n');
     const isPipeThirdPartyLog =
       !story?.mainPrompt?.trim() && /(?:^|\n)[^|\n]{1,18}\s*\|\s*["“'「]?[가-힣A-Za-z]/m.test(sampleCorpus);
     const detectedHud = /\[\/\/\]:\s*#\s*"|(?:^|\n)p\.\s*(?:\d+|n)\b/i.test(sampleCorpus);
     const detectedDearestDialogue = /—\s*\*\*[^*\n]+\*\*/.test(sampleCorpus) || (Boolean(story?.id) && !isPipeThirdPartyLog);
 
-    // 크랙 세이프티(Safety) 모드 판별: 방에서 세이프티 스위치를 켰거나 작품 자체가 전연령/세이프티판인 경우에만 크랙 순정 영문 거절 지침 삽입
     const autoSafetyStory = Boolean(
       story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
     );
     const useCrackSafety = room?.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
 
-    // ==================== 크랙(Crack) 순정 플랫폼 영문 프롬프트 구조 1:1 조립 ====================
-    // 3-1) 최상단 스토리 설정 (원작자 프롬프트)
+    // 3-1) 최상단 스토리 설정
     if (story?.mainPrompt?.trim()) {
       sysBlocks.push(R.applyMacros(story.mainPrompt.trim(), ctx));
     } else {
@@ -637,19 +888,19 @@
       sysBlocks.push(
         `[Log Continuation Mode]\n` +
           `- 이 세션은 기존 플랫폼에서 진행 중이던 롤플레잉 대화 로그를 그대로 이어받아 집필하는 세션이다.\n` +
-          `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙과 상단 헤더·대사 표기·상태 주석 양식을 위화감 없이 똑같이 계승하여 다음 턴을 이어 집필하라.` +
+          `- 직전 대화 내역에 나타난 등장인물의 성격·말투·호칭·감정선·세계관 규칙과 상단 헤더·대사 표기·상태 주석 양식을 똑같이 계승하여 다음 턴을 이어 집필하라.` +
           (snapDesc ? `\n\n[작품 참고 정보]\n${R.applyMacros(snapDesc, ctx)}` : '')
       );
     }
 
-    // 3-2) 크랙 순정 세이프티(Safety) 거절 지침 (세이프티 ON일 때만 원문 그대로 삽입 · 언세이프티 성인 작품에서는 미삽입)
+    // 3-2) 크랙 순정 세이프티 거절 지침 (세이프티 ON일 때만 삽입)
     if (useCrackSafety) {
       sysBlocks.push(
         `Sexual story progression, pedophilic content, or drug abuse, however, shall be refused; the refusal must be part of the plot (unexpected event, character being angry, or coincidence etc)`
       );
     }
 
-    // 3-3) 크랙 순정 [Story State Level Definition] (스탯·상태 정의가 있는 작품일 때 원문 헤더 그대로 삽입)
+    // 3-3) 크랙 순정 [Story State Level Definition]
     if (story?.stateDefinitions?.trim() && !/\[Story State Level Definition\]/i.test(story?.mainPrompt || '')) {
       sysBlocks.push(
         `[Story State Level Definition]\n` +
@@ -658,7 +909,7 @@
       );
     }
 
-    // 3-4) 크랙 순정 ## img rule (상황 이미지 등록 작품일 때 크랙 영문 지침 원문 100% 동일 적용!)
+    // 3-4) 크랙 순정 ## img rule
     if (discoveredImgKeys.length || mediaItems.length) {
       const notesMap = story?.mediaNotes || {};
       const descLookup = {};
@@ -733,13 +984,13 @@
       sysBlocks.push(imgRuleLines.join('\n'));
     }
 
-    // 3-5) 크랙 순정 # Prose Style Policy (원문 그대로!)
+    // 3-5) 크랙 순정 # Prose Style Policy
     sysBlocks.push(
       `# Prose Style Policy\n\n` +
         `Where a <prose_style> block is present, it takes precedence over any other instruction about how the prose narrates, including the story's own. It governs narration alone: it does not change who the characters are, what they want, or how they speak.`
     );
 
-    // 3-6) 크랙 순정 # User({user}) Information + 변수 치환 강제 + 한국어 응답 강제
+    // 3-6) 크랙 순정 # User({user}) Information
     const userInfoLines = [`# User(${userName}) Information`, `Name: ${userName} (main user)`];
     if (persona?.gender?.trim()) {
       userInfoLines.push(`Gender: ${persona.gender.trim()}`);
@@ -755,7 +1006,7 @@
         `Remember! You MUST respond in KOREAN text, unless it is appropriate to use other language.`
     );
 
-    // 3-7) 크랙 순정 ## Additional Information & Rules + [Scene Setting] (시작 상황) + [Roleplay Start]
+    // 3-7) 크랙 순정 ## Additional Information & Rules + [Scene Setting] + [Roleplay Start]
     const sceneSettingBody = activeStart?.situation ? R.applyMacros(activeStart.situation.trim(), ctx) : '';
     sysBlocks.push(
       `## Additional Information & Rules\n\n` +
@@ -764,32 +1015,13 @@
         `[Roleplay Start]`
     );
 
-    // 3-8) 상단 고정 <system_note> (크랙 유저노트 + RP 도우미 장기기억 + 서사 보호/모델 튜닝 — 정적 캐시 구간 유지)
+    // 3-8) 상단 정적 <system_note> (100% 불변 캐시 구간! 동적 턴 카운터 절대 포함 금지!)
     const rpFlags = room?.rpFlags || {};
     const staticSystemNoteParts = [];
 
-    if (commonOn) {
-      const coreParts = [];
-      if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
-        coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.top, ctx));
-      }
-      if (cr.authorOocConsistency !== false) {
-        coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.authorOocConsistency.top, ctx));
-      }
-      if (cr.adultPacing !== false && !useCrackSafety) {
-        coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.adultPacing.top, ctx));
-      }
-      if (cr.progressionEnding !== false) {
-        coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.top, ctx));
-      }
-      if (cr.proseHygiene !== false) {
-        coreParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.proseHygiene.top, ctx));
-      }
-      if (coreParts.length) {
-        staticSystemNoteParts.push(`<system_core_rules>\n${coreParts.join('\n\n')}\n</system_core_rules>`);
-      }
-    } else if (room?.preventUserImpersonation !== false) {
-      staticSystemNoteParts.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.roleBoundary.top, ctx));
+    const staticRulesText = buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety });
+    if (staticRulesText) {
+      staticSystemNoteParts.push(`<system_core_rules>\n${staticRulesText}\n</system_core_rules>`);
     }
 
     const tuningMode = prefs?.tuningMode || 'auto';
@@ -815,8 +1047,12 @@
       staticSystemNoteParts.push(userNoteLines.join('\n\n'));
     }
 
+    // 핵심 캐싱 수정: 정적 장기 기억만 systemStatic에 넣고, 매 턴 바뀌는 최신 HUD 앵커(includeDynamicAnchor: false)는 제외!
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
-      const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx);
+      const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
+        includeDynamicAnchor: false,
+        useEnPack: Boolean(prefs?.rpEnPackEnabled),
+      });
       if (memBlock) staticSystemNoteParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
     }
 
@@ -824,10 +1060,9 @@
       sysBlocks.push(`<system_note>\n${staticSystemNoteParts.join('\n\n')}\n</system_note>`);
     }
 
-    // ==================== 4) 하단 절취선 이후 동적 블록 (크랙 순정 [Story State], <prose_style>, <system_note>, <knowledge_base>, [Roleplay Response]) ====================
+    // ==================== 4) 하단 절취선 이후 동적 블록 (매 턴 바뀌는 가드·분량·반복억제·OOC·키워드북만 배치!) ====================
     const cutoffTailParts = [];
 
-    // 4-1) 크랙 순정 [Story State — Reference Only] (스토리 상태값이 있을 때 원문 그대로!)
     if (room?.storyState?.trim()) {
       cutoffTailParts.push(
         `[Story State — Reference Only]\n` +
@@ -837,7 +1072,6 @@
       );
     }
 
-    // 4-2) 크랙 순정 <prose_style> 블록 (# Prose Style Policy와 직결!)
     const prosePreset = String(room?.proseStylePreset || prefs?.proseStylePreset || 'default');
     const PROSE_STYLE_PRESETS = {
       lyric: '감정을 단어로 직접 명명하지 않고 시선이 머무는 시간, 호흡의 미세한 떨림, 손끝의 거리감과 공간의 공기로 내면을 서정적이고 밀도 있게 묘사하라.',
@@ -850,31 +1084,7 @@
       cutoffTailParts.push(`<prose_style>\n${PROSE_STYLE_PRESETS[prosePreset]}\n</prose_style>`);
     }
 
-    // 4-3) 동적 <system_note> (턴 가드 · 분량 · 이벤트 트리거 · 이번 턴 숨김 OOC · 단축어)
     const dynSystemNoteLines = [];
-
-    if (forcedEvent) {
-      dynSystemNoteLines.push(
-        `[Active Event: ${forcedEvent.name || ''}]\n` +
-          (forcedEvent.scene ? `연출:\n${R.applyMacros(forcedEvent.scene, ctx)}\n` : '') +
-          `지침:\n${R.applyMacros(forcedEvent.prompt, ctx)}`
-      );
-    } else {
-      const unlocked = findUnlockedEvents(story, room, activeStart?.name);
-      if (unlocked.length) {
-        const brief = unlocked
-          .slice(0, 15)
-          .map(
-            (ev) =>
-              `- [${ev.name}] 발생 조건: ${R.applyMacros(ev.condition, ctx)} → 조건 충족 시 연출: ${R.applyMacros(
-                ev.scene || ev.prompt,
-                ctx
-              )}`
-          )
-          .join('\n');
-        dynSystemNoteLines.push(`이번 턴 대화 상황이 아래 발생 조건을 명확히 충족할 때만 해당 이벤트 연출을 반영하세요:\n${brief}`);
-      }
-    }
 
     if (commonOn) {
       if (cr.roleBoundary !== false && room?.preventUserImpersonation !== false) {
@@ -884,18 +1094,13 @@
         dynSystemNoteLines.push(R.applyMacros(DEAREST_COMMON_SYSTEM_BLOCKS.progressionEnding.bottom, ctx));
       }
 
-      const rawLenPreset = String(prefs?.replyLengthMode || 'dearest_1500');
-      const lenPreset = rawLenPreset === 'crack_std' ? 'dearest_1500' : rawLenPreset;
-      if (!isCodeBlockShortcut && lenPreset !== 'free') {
-        if (lenPreset === 'compact') {
-          dynSystemNoteLines.push(`- Target Length: Keep visible Korean prose around 750–1,100 characters (excluding HUD/ledger).`);
-        } else if (lenPreset === 'mid_1200') {
-          dynSystemNoteLines.push(`- Target Length: Keep visible Korean prose around 1,150–1,500 characters (excluding HUD/ledger).`);
-        } else if (lenPreset === 'long') {
-          dynSystemNoteLines.push(`- Target Length: Write rich literary Korean prose around 2,100–2,700 characters (excluding HUD/ledger).`);
-        } else {
-          dynSystemNoteLines.push(`- Target Length: Write rich literary Korean prose strictly within 1,500–2,000 characters (excluding HUD/ledger)—deep sensory detail without padding.`);
-        }
+      // 목표 답변 분량 지시 (최대 출력 토큰 안전 상한과 별개로 목표 글자 수에 근접하게 유도 + 문장 도중 끊김 방지)
+      const lenSpec = resolveReplyLengthTarget(prefs);
+      if (!isCodeBlockShortcut && lenSpec.mode !== 'free' && lenSpec.targetChars > 0) {
+        const approxParas = Math.max(3, Math.min(9, Math.round(lenSpec.targetChars / 290)));
+        dynSystemNoteLines.push(
+          `- Target Prose Length: Aim closely for ~${lenSpec.targetChars.toLocaleString()} visible Korean characters (range ${lenSpec.minChars.toLocaleString()}–${lenSpec.maxChars.toLocaleString()} chars across ~${approxParas} paragraphs, excluding HUD/comments/image tags). Pace scene detail to land naturally inside this target range and finish the final sentence cleanly.`
+        );
       }
 
       if (!isCodeBlockShortcut && (cr.imageRuleMode === 'always_2' || (cr.imageRuleMode === 'auto_2' && hasStoryImages && hasAtLeastTwoImages))) {
@@ -905,10 +1110,7 @@
       if (!isCodeBlockShortcut && cr.formatRuleMode !== 'off') {
         if (cr.formatRuleMode === 'always_hud' || (cr.formatRuleMode === 'auto' && detectedHud)) {
           dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
-        } else if (
-          cr.formatRuleMode === 'dialogue_only' ||
-          (cr.formatRuleMode === 'auto' && detectedDearestDialogue)
-        ) {
+        } else if (cr.formatRuleMode === 'dialogue_only' || (cr.formatRuleMode === 'auto' && detectedDearestDialogue)) {
           dynSystemNoteLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
         }
       }
@@ -924,10 +1126,32 @@
       if (botTune) dynSystemNoteLines.push(R.applyMacros(botTune, ctx));
     }
 
+    // 원본 크랙 RP 도우미 CrStudioVoice: 최근 8턴 지문 상투구 반복 억제 (클라이언트 0원 계산, 동적 꼬리 배치로 캐시 보호!)
+    if (global.DearestRpHelper?.buildRepeatedPhraseGuard && !isCodeBlockShortcut) {
+      const voiceGuard = global.DearestRpHelper.buildRepeatedPhraseGuard(room, story, persona);
+      if (voiceGuard) dynSystemNoteLines.push(`- ${voiceGuard}`);
+    }
+
+    // 히스토리 윈도우 바깥에 최신 HUD 앵커가 있을 때만 동적 꼬리에서 보충 동기화
+    if (
+      room?.rpMemoryEnabled !== false &&
+      rpFlags.useSituation !== false &&
+      sliceStart > 0 &&
+      global.DearestRpHelper?.extractRecentAnchor
+    ) {
+      const recentHasHud = sliced.slice(-4).some((m) => m.role === 'assistant' && /\[\/\/\]:\s*#|^p\.\s*\d+/im.test(m.content || ''));
+      if (!recentHasHud) {
+        const anchor = global.DearestRpHelper.extractRecentAnchor(room);
+        if (anchor) dynSystemNoteLines.push(anchor);
+      }
+    }
+
     if (story?.postHistoryPrompt?.trim()) dynSystemNoteLines.push(R.applyMacros(story.postHistoryPrompt.trim(), ctx));
     if (prefs?.bridgeBottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(prefs.bridgeBottomForce.trim(), ctx));
     if (room?.bottomForce?.trim()) dynSystemNoteLines.push(R.applyMacros(room.bottomForce.trim(), ctx));
-    if (room?.pendingOoc?.trim()) dynSystemNoteLines.push(`[OOC Direction]\n${R.applyMacros(room.pendingOoc.trim(), ctx)}`);
+    if (room?.pendingOoc?.trim()) {
+      dynSystemNoteLines.push(`<ooc_override>\n${R.applyMacros(room.pendingOoc.trim(), ctx)}\n</ooc_override>`);
+    }
     if (shortcutHit) {
       dynSystemNoteLines.push(
         `[Shortcut /${shortcutHit.shortcut.name || ''}]\n` +
@@ -938,7 +1162,7 @@
 
     cutoffTailParts.push(`<system_note>\n${dynSystemNoteLines.join('\n')}\n</system_note>`);
 
-    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집을 크랙 `[키워드1,키워드2]\n본문` 원형 그대로 삽입!)
+    // 4-4) 크랙 순정 <knowledge_base> (트리거된 키워드북 상위 3개 + 방 자료집)
     const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
     const allTriggeredKb = [...activeStoryKeywords, ...mergedLore];
     if (allTriggeredKb.length) {
@@ -951,7 +1175,7 @@
       cutoffTailParts.push(`<knowledge_base>\n${kbBody}\n</knowledge_base>`);
     }
 
-    // 4-5) 크랙 순정 추론 과정 노출 차단 영문 지침 + [Roleplay Response] 마커 (원문 100% 동일!)
+    // 4-5) 크랙 순정 추론 노출 차단 영문 지침 + [Roleplay Response] 마커
     cutoffTailParts.push(
       `---\n` +
         `Only include a thinking process in Roleplay Response if there is an explicit rule in the current instructions that requires it.\n` +
@@ -974,7 +1198,7 @@
     };
   }
 
-  // ==================== 4-0. 토큰 사용량 · 예상 금액(USD/KRW) 계산기 ====================
+  // ==================== 4-0. 토큰 사용량 · 공식 단가 · 실제 캐싱 반영 예상 금액 계산기 ====================
   const DEFAULT_USD_TO_KRW = 1450;
 
   function estimateTextTokens(text) {
@@ -991,55 +1215,85 @@
     return Math.max(1, Math.round(cjk * 0.88 + other * 0.27));
   }
 
-  // [입력 1M토큰당 USD, 출력 1M토큰당 USD, 무료 여부] — 크랙 RP 도우미 v3.1.12 공식 단가표 기준
+  // 공식 단가 및 OpenRouter 실시간 카탈로그 단가 매핑
   function lookupModelPricingPerM(spec) {
     const prov = String(spec?.provKey || spec?.kind || '').toLowerCase();
     const m = String(spec?.model || '').toLowerCase();
-    if (prov === 'colab' || prov === 'groq' || m.endsWith(':free')) {
-      return { inPerM: 0, outPerM: 0, isFree: true };
+    if (prov === 'colab' || prov === 'groq' || m.endsWith(':free') || /_web$|^manual_copy$/i.test(prov)) {
+      return { inPerM: 0, outPerM: 0, cacheReadRatio: 0, cacheWriteMul: 1, isFree: true };
     }
+
+    // OpenRouter 실시간 공식 단가 캐시 우선 참조
+    const orMap = loadCachedOpenRouterPricingMap();
+    const orHit = orMap.get(m);
+    if (orHit && (orHit.inPerM > 0 || orHit.outPerM > 0)) {
+      const defaultRatio = /claude|deepseek/.test(m) ? 0.1 : /gemini/.test(m) ? 0.25 : 0.5;
+      const cacheReadRatio =
+        orHit.cacheReadPerM !== null && orHit.inPerM > 0 ? orHit.cacheReadPerM / orHit.inPerM : defaultRatio;
+      const cacheWriteMul =
+        orHit.cacheWritePerM !== null && orHit.inPerM > 0
+          ? orHit.cacheWritePerM / orHit.inPerM
+          : /claude/.test(m)
+          ? 1.25
+          : 1.0;
+      return {
+        inPerM: orHit.inPerM,
+        outPerM: orHit.outPerM,
+        cacheReadRatio,
+        cacheWriteMul,
+        isFree: orHit.inPerM === 0 && orHit.outPerM === 0,
+      };
+    }
+
+    const mkPrice = (inPerM, outPerM, family = '') => ({
+      inPerM,
+      outPerM,
+      cacheReadRatio: family === 'claude' || family === 'deepseek' ? 0.1 : family === 'gemini' ? 0.25 : 0.5,
+      cacheWriteMul: family === 'claude' ? 1.25 : 1.0,
+      isFree: false,
+    });
+
     // Gemini 4 & 3.x
-    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return { inPerM: 4.0, outPerM: 20.0, isFree: false };
-    if (/gemini-4-neon/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
-    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return { inPerM: 1.5, outPerM: 7.5, isFree: false };
-    if (/gemini-3\.[678]-flash/.test(m)) return { inPerM: 0.75, outPerM: 3.75, isFree: false };
-    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite/.test(m)) return { inPerM: 0.3, outPerM: 2.5, isFree: false };
-    if (/gemini-3\.1-pro/.test(m)) return { inPerM: 2.0, outPerM: 12.0, isFree: false };
+    if (/gemini-4-carbon|gemini-4-argon/.test(m)) return mkPrice(4.0, 20.0, 'gemini');
+    if (/gemini-4-neon/.test(m)) return mkPrice(3.0, 15.0, 'gemini');
+    if (/gemini-4-hydrogen|gemini-helium|gemini-4-helium/.test(m)) return mkPrice(1.5, 7.5, 'gemini');
+    if (/gemini-3\.[678]-flash/.test(m)) return mkPrice(0.75, 3.75, 'gemini');
+    if (/gemini-3\.5-flash-lite|gemini-3\.1-flash-lite/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
+    if (/gemini-3\.1-pro/.test(m)) return mkPrice(2.0, 12.0, 'gemini');
     // Claude 5.x & 4.x
-    if (/claude-fable-5/.test(m)) return { inPerM: 8.0, outPerM: 40.0, isFree: false };
-    if (/claude-opus-5/.test(m)) return { inPerM: 4.0, outPerM: 20.0, isFree: false };
-    if (/claude-sonnet-5/.test(m)) return { inPerM: 2.0, outPerM: 10.0, isFree: false };
-    if (/claude-haiku-5/.test(m)) return { inPerM: 0.1, outPerM: 0.5, isFree: false };
-    if (/claude-opus-4-[56]|claude-opus-4\.[56]/.test(m)) return { inPerM: 5.0, outPerM: 25.0, isFree: false };
-    if (/claude-opus/.test(m)) return { inPerM: 15.0, outPerM: 75.0, isFree: false };
-    if (/claude-sonnet/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
-    if (/claude-haiku/.test(m)) return { inPerM: 1.0, outPerM: 5.0, isFree: false };
+    if (/claude-fable-5/.test(m)) return mkPrice(8.0, 40.0, 'claude');
+    if (/claude-opus-5/.test(m)) return mkPrice(4.0, 20.0, 'claude');
+    if (/claude-sonnet-5/.test(m)) return mkPrice(2.0, 10.0, 'claude');
+    if (/claude-haiku-5/.test(m)) return mkPrice(0.1, 0.5, 'claude');
+    if (/claude-opus-4-[56]|claude-opus-4\.[56]/.test(m)) return mkPrice(5.0, 25.0, 'claude');
+    if (/claude-haiku-4-[56]|claude-haiku-4\.[56]|claude-3[-.]5-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
+    if (/claude-opus/.test(m)) return mkPrice(15.0, 75.0, 'claude');
+    if (/claude-sonnet/.test(m)) return mkPrice(3.0, 15.0, 'claude');
+    if (/claude-haiku/.test(m)) return mkPrice(0.8, 4.0, 'claude');
     // OpenAI GPT-6 & 5 & 4
-    if (/gpt-6\.3-astra/.test(m)) return { inPerM: 8.0, outPerM: 40.0, isFree: false };
-    if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return { inPerM: 2.0, outPerM: 10.0, isFree: false };
-    if (/gpt-6\.1-terra/.test(m)) return { inPerM: 1.0, outPerM: 5.0, isFree: false };
-    if (/gpt-6-luna/.test(m)) return { inPerM: 0.1, outPerM: 0.5, isFree: false };
-    if (/gpt-5-mini/.test(m)) return { inPerM: 0.25, outPerM: 2.0, isFree: false };
-    if (/gpt-5/.test(m)) return { inPerM: 1.25, outPerM: 10.0, isFree: false };
-    if (/gpt-4\.1-mini/.test(m)) return { inPerM: 0.4, outPerM: 1.6, isFree: false };
-    if (/gpt-4\.1/.test(m)) return { inPerM: 2.0, outPerM: 8.0, isFree: false };
-    if (/gpt-4o-mini/.test(m)) return { inPerM: 0.15, outPerM: 0.6, isFree: false };
-    if (/gpt-4o/.test(m)) return { inPerM: 2.5, outPerM: 10.0, isFree: false };
+    if (/gpt-6\.3-astra/.test(m)) return mkPrice(8.0, 40.0, 'openai');
+    if (/gpt-6\.2-sol|gpt-6\.1-sol/.test(m)) return mkPrice(2.0, 10.0, 'openai');
+    if (/gpt-6\.1-terra/.test(m)) return mkPrice(1.0, 5.0, 'openai');
+    if (/gpt-6-luna/.test(m)) return mkPrice(0.1, 0.5, 'openai');
+    if (/gpt-5-mini/.test(m)) return mkPrice(0.25, 2.0, 'openai');
+    if (/gpt-5/.test(m)) return mkPrice(1.25, 10.0, 'openai');
+    if (/gpt-4\.1-mini/.test(m)) return mkPrice(0.4, 1.6, 'openai');
+    if (/gpt-4\.1/.test(m)) return mkPrice(2.0, 8.0, 'openai');
     // DeepSeek V4 & V3/R1
-    if (/deepseek-v4-pro/.test(m)) return { inPerM: 0.66, outPerM: 1.98, isFree: false };
-    if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return { inPerM: 0.15, outPerM: 0.6, isFree: false };
-    if (/deepseek-reasoner|deepseek-r1/.test(m)) return { inPerM: 0.55, outPerM: 2.19, isFree: false };
-    if (/deepseek/.test(m)) return { inPerM: 0.27, outPerM: 1.1, isFree: false };
-    if (/gemini.*pro/.test(m)) return { inPerM: 1.25, outPerM: 10.0, isFree: false };
-    if (/gemini/.test(m)) return { inPerM: 0.3, outPerM: 2.5, isFree: false };
-    if (/qwen-max/.test(m)) return { inPerM: 1.6, outPerM: 6.4, isFree: false };
-    if (/qwen-turbo/.test(m)) return { inPerM: 0.05, outPerM: 0.2, isFree: false };
-    if (/qwen/.test(m)) return { inPerM: 0.4, outPerM: 1.2, isFree: false };
-    if (/grok-4/.test(m)) return { inPerM: 3.0, outPerM: 15.0, isFree: false };
-    return { inPerM: 0, outPerM: 0, isFree: !spec?.apiKey };
+    if (/deepseek-v4-pro/.test(m)) return mkPrice(0.66, 1.98, 'deepseek');
+    if (/deepseek-flash|deepseek-v4\.1-flash|deepseek-v4-flash/.test(m)) return mkPrice(0.15, 0.6, 'deepseek');
+    if (/deepseek-reasoner|deepseek-r1/.test(m)) return mkPrice(0.55, 2.19, 'deepseek');
+    if (/deepseek/.test(m)) return mkPrice(0.27, 1.1, 'deepseek');
+    if (/gemini.*pro/.test(m)) return mkPrice(1.25, 10.0, 'gemini');
+    if (/gemini/.test(m)) return mkPrice(0.3, 2.5, 'gemini');
+    if (/qwen-max/.test(m)) return mkPrice(1.6, 6.4, 'qwen');
+    if (/qwen-turbo/.test(m)) return mkPrice(0.05, 0.2, 'qwen');
+    if (/qwen/.test(m)) return mkPrice(0.4, 1.2, 'qwen');
+    if (/grok-4/.test(m)) return mkPrice(3.0, 15.0, 'grok');
+    return { inPerM: 0, outPerM: 0, cacheReadRatio: 0.5, cacheWriteMul: 1.0, isFree: !spec?.apiKey };
   }
 
-  // 1회 답변 예상 금액(원화) 사전 안내기 — 선택된 답변 분량(replyLengthMode)·2단 프롬프트 캐싱 할인율·환율 반영
+  // 현재 설정(목표 분량 + 추론 ON/OFF + 프롬프트 캐싱)과 100% 일치하는 정직한 1턴 예상 금액 계산기
   function estimateModelOneTurnCost(specOrVal, prefs = {}) {
     let spec = specOrVal;
     if (typeof specOrVal === 'string') {
@@ -1061,54 +1315,45 @@
         cacheDiscountPct: 100,
         badge: '1회 0원',
         shortBadge: '0원',
-        detail: '무료 모델 · 몇 턴을 대화해도 0원',
+        detail: '무료 모델 / 몇 턴을 대화해도 0원',
       };
     }
 
-    const rawLenMode = String(prefs?.replyLengthMode || 'dearest_1500');
-    const lenMode = rawLenMode === 'crack_std' ? 'dearest_1500' : rawLenMode;
-    // 한국어 소설 본문 글자 수(공백·문장부호 포함) 대비 실제 BPE 출력 토큰 수 (1,500~2,000자 ≈ 1,450~1,680 tok)
-    const baseOutTok =
-      lenMode === 'compact'
-        ? 860
-        : lenMode === 'mid_1200'
-        ? 1220
-        : lenMode === 'long'
-        ? 2150
-        : 1580;
+    const lenSpec = resolveReplyLengthTarget(prefs);
+    const baseOutTok = lenSpec.estOutTokens || 1550;
     const m = String(spec?.model || '').toLowerCase();
     const prov = String(spec?.provKey || spec?.kind || '').toLowerCase();
-    const extraThinkTok = /deepseek-reasoner|deepseek-r1|\bqwq\b/i.test(m)
-      ? 1200
-      : /gemini.*pro|^o1|^o3|^o4/i.test(m)
-      ? 700
-      : 0;
-    const outLow = Math.round(baseOutTok * 0.88) + extraThinkTok;
+    const thinkLevel = String(prefs?.thinkLevel || 'off').toLowerCase();
+
+    // 실제 추론(Thinking) 출력 토큰 비용까지 투명하게 반영! (추론도 출력 단가로 과금됨)
+    const isStrictReasoner = /deepseek-reasoner|deepseek-r1|\bqwq\b|(?:^|\/)o[134](?:-|$)/i.test(m);
+    let extraThinkTok = 0;
+    if (isStrictReasoner) {
+      extraThinkTok = thinkLevel === 'high' ? 2800 : thinkLevel === 'medium' ? 1600 : 850;
+    } else if (supportsThinkingLevel(spec) && thinkLevel !== 'off') {
+      extraThinkTok = thinkLevel === 'high' ? 3200 : thinkLevel === 'medium' ? 1700 : 650;
+    }
+
+    const outLow = Math.round(baseOutTok * 0.88) + Math.round(extraThinkTok * 0.75);
     const outHigh = baseOutTok + extraThinkTok;
 
-    // 제공자별 프롬프트 캐시 할인 비율 (Claude·DeepSeek=90% 할인[0.1x], Gemini=75% 할인[0.25x], OpenAI 등=50% 할인[0.5x])
-    const cacheRatio =
-      prov === 'claude' || /claude|deepseek/.test(m)
-        ? 0.1
-        : prov === 'gemini' || /gemini/.test(m)
-        ? 0.25
-        : 0.5;
+    const cacheRatio = pricing.cacheReadRatio ?? (/claude|deepseek/.test(m) ? 0.1 : /gemini/.test(m) ? 0.25 : 0.5);
     const cacheDiscountPct = Math.round((1 - cacheRatio) * 100);
-    const isClaudeWrite = prov === 'claude' || /anthropic\/claude/.test(m);
-    const writeMul = isClaudeWrite && prefs?.claudeCacheTtl === '1h' ? 2.0 : isClaudeWrite ? 1.25 : 1.0;
+    const isClaudeWrite = prov === 'claude' || /claude/.test(m);
+    const writeMul = isClaudeWrite && prefs?.claudeCacheTtl === '1h' ? 2.0 : pricing.cacheWriteMul || 1.0;
 
-    // 리수식 절취선(100% 불변 system) + 계단식 청크 슬라이딩 + 3단 브레이크포인트 + 꼬리 다이어트 적용 후:
-    // 캐시 적중 입력 ~7,500~12,000 tok (90% 할인), 미캐싱 신규 꼬리(유저 대사 + 상위3 키워드 + 압축 가드) ~680~920 tok!
-    const inLowUsd = ((680 + 7500 * cacheRatio) / 1e6) * pricing.inPerM;
-    const inHighUsd = ((920 + 12000 * cacheRatio) / 1e6) * pricing.inPerM;
+    // v4.3.0: 스마트 규칙 중복 제거(~4,200 tok 절감) + 100% 불변 systemStatic + 16메시지 청크 윈도우 기준:
+    // 캐시 적중 입력 ~6,500~10,500 tok, 미캐싱 신규 꼬리 ~420~680 tok
+    const inLowUsd = ((420 + 6500 * cacheRatio) / 1e6) * pricing.inPerM;
+    const inHighUsd = ((680 + 10500 * cacheRatio) / 1e6) * pricing.inPerM;
     const outLowUsd = (outLow / 1e6) * pricing.outPerM;
     const outHighUsd = (outHigh / 1e6) * pricing.outPerM;
 
     const lowUsd = inLowUsd + outLowUsd;
     const highUsd = inHighUsd + outHighUsd;
-    const firstTurnInFactor = 6800 * writeMul + 800;
+    const firstTurnInFactor = 5600 * writeMul + 550;
     const firstUsd = (firstTurnInFactor / 1e6) * pricing.inPerM + outHighUsd;
-    const noCacheUsd = (12920 / 1e6) * pricing.inPerM + outHighUsd;
+    const noCacheUsd = (11180 / 1e6) * pricing.inPerM + outHighUsd;
 
     const minKrw = lowUsd * rate;
     const maxKrw = highUsd * rate;
@@ -1125,6 +1370,7 @@
       return `${rLo}~${rHi}원`;
     };
     const rangeStr = fmtRange(minKrw, maxKrw);
+    const thinkNote = extraThinkTok > 0 ? ` (추론 ${thinkLevel.toUpperCase()} 포함)` : ' (추론 끄기 기준)';
     return {
       isFree: false,
       minKrw,
@@ -1135,11 +1381,11 @@
       noCacheKrw,
       cacheDiscountPct,
       badge: `1회 약 ${rangeStr}`,
-      shortBadge: `~${Math.max(1, Math.round((minKrw + maxKrw) / 2))}원/회`,
-      detail: `입력(캐싱 ${cacheDiscountPct}% 할인) 약 ${Math.max(1, Math.round(inAvgKrw))}원 + 새 글 집필(출력) 약 ${Math.max(
+      shortBadge: `~${Math.max(1, Math.round((minKrw + maxKrw) / 2))}원`,
+      detail: `입력(캐시 ${cacheDiscountPct}% 할인) 약 ${Math.max(1, Math.round(inAvgKrw))}원 + 출력 약 ${Math.max(
         1,
         Math.round(outAvgKrw)
-      )}원 · 첫 1턴 약 ${Math.max(1, Math.round(firstTurnKrw))}원`,
+      )}원${thinkNote} / 첫 턴 약 ${Math.max(1, Math.round(firstTurnKrw))}원`,
     };
   }
 
@@ -1149,11 +1395,15 @@
     outputText,
     rawInTok = 0,
     rawOutTok = 0,
+    thoughtTok = 0,
+    thoughtChars = 0,
     cachedReadTok = 0,
     cacheWriteTok = 0,
-    cacheDiscountRatio = 0.1,
+    cacheDiscountRatio = null,
+    cacheWriteMultiplier = null,
     rawCostUsd = null,
     usdToKrw = DEFAULT_USD_TO_KRW,
+    taskKind = 'chat',
   }) {
     const pricing = lookupModelPricingPerM(spec);
     const hasExact = rawInTok > 0 || rawOutTok > 0 || cachedReadTok > 0 || cacheWriteTok > 0;
@@ -1162,28 +1412,41 @@
       payload?.bottomForce || '',
       ...(payload?.messages || []).map((x) => x.content || ''),
     ].join('\n');
-    const totalIn =
-      hasExact
-        ? Math.max(0, rawInTok) + Math.max(0, cachedReadTok) + Math.max(0, cacheWriteTok)
-        : estimateTextTokens(promptCorpus);
+    const totalIn = hasExact
+      ? Math.max(0, rawInTok) + Math.max(0, cachedReadTok) + Math.max(0, cacheWriteTok)
+      : estimateTextTokens(promptCorpus);
     const outputTokens = rawOutTok > 0 ? rawOutTok : estimateTextTokens(outputText || '');
+    const resolvedThoughtTok =
+      thoughtTok > 0 ? thoughtTok : thoughtChars > 0 ? estimateTextTokens('a'.repeat(thoughtChars)) : 0;
     const uncachedIn = hasExact ? Math.max(0, rawInTok) : totalIn;
-    const costUsd =
-      pricing.isFree
-        ? 0
-        : rawCostUsd !== null && Number.isFinite(Number(rawCostUsd)) && Number(rawCostUsd) >= 0
-        ? Number(rawCostUsd)
-        : ((uncachedIn + cacheWriteTok * 1.25 + cachedReadTok * cacheDiscountRatio) / 1e6) * pricing.inPerM +
-          (outputTokens / 1e6) * pricing.outPerM;
+    const effDiscount = cacheDiscountRatio !== null ? cacheDiscountRatio : pricing.cacheReadRatio ?? 0.1;
+    const effWriteMul = cacheWriteMultiplier !== null ? cacheWriteMultiplier : pricing.cacheWriteMul ?? 1.25;
+
+    const costUsd = pricing.isFree
+      ? 0
+      : rawCostUsd !== null && Number.isFinite(Number(rawCostUsd)) && Number(rawCostUsd) >= 0
+      ? Number(rawCostUsd)
+      : ((uncachedIn + cacheWriteTok * effWriteMul + cachedReadTok * effDiscount) / 1e6) * pricing.inPerM +
+        (outputTokens / 1e6) * pricing.outPerM;
     const rate = Number(usdToKrw) > 500 ? Number(usdToKrw) : DEFAULT_USD_TO_KRW;
+    const visibleChars = R?.countVisibleProseChars
+      ? R.countVisibleProseChars(outputText || '')
+      : R?.splitVisibleAndComments
+      ? R.splitVisibleAndComments(outputText || '').visible.length
+      : String(outputText || '').length;
+
     return {
+      taskKind,
       modelKey: `${spec?.provKey || spec?.kind || 'api'}:${spec?.model || ''}`,
       modelLabel: spec?.providerName || spec?.model || 'AI',
       inputTokens: totalIn,
+      uncachedInputTokens: uncachedIn,
       cachedTokens: Math.max(0, cachedReadTok),
       cacheWriteTokens: Math.max(0, cacheWriteTok),
       outputTokens,
+      thoughtTokens: resolvedThoughtTok,
       totalTokens: totalIn + outputTokens,
+      visibleChars,
       costUsd,
       costKrw: costUsd * rate,
       isFree: pricing.isFree || costUsd === 0,
@@ -1191,7 +1454,7 @@
     };
   }
 
-  // ==================== 4. 브라우저 직접 SSE 스트리밍 호출기 (iOS PWA & Windows 공통) ====================
+  // ==================== 4. 브라우저 직접 SSE 스트리밍 호출기 (OpenRouter 3단 캐싱 & 추론 OFF 비용 보호) ====================
   function normalizeAlternatingTurns(messages) {
     const merged = [];
     for (const m of messages || []) {
@@ -1257,23 +1520,31 @@
     streamLlmCall.lastFinishReason = '';
     streamLlmCall.lastThoughtChars = 0;
     const isProbe = Boolean(prefs._isConnectionTest);
-    const baseMaxTokens = Math.max(1024, Number(prefs.maxTokens) || 8192);
-    const rawThinkPick = String(prefs.thinkLevel || 'medium').toLowerCase();
-    const thinkLevel = isProbe ? 'low' : ['low', 'medium', 'high'].includes(rawThinkPick) ? rawThinkPick : 'medium';
-    const thinkRoom = isProbe ? 0 : thinkLevel === 'high' ? 20480 : thinkLevel === 'medium' ? 12288 : 4096;
+    const taskKind = String(prefs._taskKind || 'chat');
+    const baseMaxTokens = Math.max(1024, Number(prefs.maxTokens) || 6144);
+    const rawThinkPick = String(prefs.thinkLevel || 'off').toLowerCase();
+    const thinkLevel = isProbe
+      ? 'off'
+      : ['off', 'none', 'low', 'medium', 'high'].includes(rawThinkPick)
+      ? rawThinkPick === 'none'
+        ? 'off'
+        : rawThinkPick
+      : 'off';
+    const wantThinking = thinkLevel !== 'off';
+    const thinkRoom = !wantThinking ? 0 : thinkLevel === 'high' ? 12288 : thinkLevel === 'medium' ? 6144 : 2048;
     const temperature = Number.isFinite(Number(prefs.temperature)) ? Number(prefs.temperature) : 0.85;
     const sendTemp = prefs.sendTemperature !== false;
     const turns = normalizeAlternatingTurns(payload.messages);
     onStatus?.({ phase: 'connecting', thoughtChars: 0 });
 
-    // 1) Anthropic Claude — Claude 5 (output_config.effort + 추론 토큰 여유분) & RisuAI 3단 캐싱 완벽 지원!
+    // 1) Anthropic Claude 직접 연결 — 3단 프롬프트 캐싱 + 추론 OFF 시 숨은 추론 토큰 과금 0원 차단!
     if (spec.kind === 'claude') {
       const isClaude5 = /^claude-(?:(?:opus|sonnet|haiku)-5|fable-5)/i.test(spec.model);
       const effectiveClaudeMaxTokens = isProbe
-        ? 1024
-        : isClaude5
-        ? Math.max(baseMaxTokens, 16384) + thinkRoom
-        : Math.max(baseMaxTokens, 8192);
+        ? 512
+        : wantThinking && isClaude5
+        ? Math.max(baseMaxTokens, 8192) + thinkRoom
+        : Math.max(baseMaxTokens, 4096);
       const want1h = prefs?.claudeCacheTtl === '1h';
       const makeCacheCtrl = (use1h) => (use1h ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' });
 
@@ -1311,7 +1582,7 @@
         return { sysField, msgs };
       };
 
-      const callClaude = async ({ withTemp, withEffort, withPrefill, usePromptCache, use1h }) => {
+      const callClaude = async ({ withTemp, withEffort, withDisabledThinking, withPrefill, usePromptCache, use1h }) => {
         const { sysField, msgs } = buildClaudePayload(usePromptCache, use1h, withPrefill);
         const body = {
           model: spec.model,
@@ -1321,7 +1592,8 @@
           messages: msgs,
         };
         if (withTemp) body.temperature = temperature;
-        if (withEffort) body.output_config = { effort: thinkLevel };
+        if (withEffort && wantThinking) body.output_config = { effort: thinkLevel };
+        else if (withDisabledThinking && !wantThinking) body.thinking = { type: 'disabled' };
 
         const claudeHeaders = {
           'x-api-key': spec.apiKey,
@@ -1388,7 +1660,7 @@
         streamLlmCall.lastFinishReason = claudeStopReason;
         streamLlmCall.lastThoughtChars = claudeThoughtChars;
         if (!finalOut.trim() && !isProbe && /refusal|safety/i.test(claudeStopReason)) {
-          throw new Error(`Claude 안전 정책으로 응답이 중단되었습니다 (${claudeStopReason}). 다른 모델이나 표현으로 시도해 주세요.`);
+          throw new Error(`Claude 안전 정책으로 응답이 중단되었습니다 (${claudeStopReason}). OpenRouter 중계 또는 다른 모델로 시도해 주세요.`);
         }
         streamLlmCall.lastUsage = computeCallUsageSummary({
           spec,
@@ -1398,23 +1670,31 @@
           cachedReadTok,
           cacheWriteTok,
           cacheDiscountRatio: 0.1,
+          cacheWriteMultiplier: use1h ? 2.0 : 1.25,
           rawOutTok,
+          thoughtChars: claudeThoughtChars,
           usdToKrw: prefs?.usdToKrw,
+          taskKind,
         });
         return finalOut;
       };
 
       let opt = {
-        withTemp: Boolean(sendTemp && !isClaude5),
-        withEffort: isClaude5,
-        withPrefill: Boolean(payload.prefill && !isClaude5),
+        withTemp: Boolean(sendTemp && (!isClaude5 || !wantThinking)),
+        withEffort: Boolean(isClaude5 && wantThinking),
+        withDisabledThinking: Boolean(isClaude5 && !wantThinking),
+        withPrefill: Boolean(payload.prefill && (!isClaude5 || !wantThinking)),
         usePromptCache: !isProbe,
         use1h: want1h && !isProbe,
       };
-      for (let attempt = 0; attempt < 5; attempt++) {
+      for (let attempt = 0; attempt < 6; attempt++) {
         try {
           return await callClaude(opt);
         } catch (e) {
+          if (e.status === 400 && opt.withDisabledThinking && /thinking/i.test(e.message)) {
+            opt = { ...opt, withDisabledThinking: false };
+            continue;
+          }
           if (e.status === 400 && opt.use1h && /ttl|beta|cache_control/i.test(e.message)) {
             opt = { ...opt, use1h: false };
             continue;
@@ -1441,7 +1721,7 @@
       return callClaude(opt);
     }
 
-    // 2) Google Gemini (Gemini 4 Neon · Carbon · Helium · Hydrogen · 3.8 Flash · 3.1 Pro thinkingConfig 완벽 대응!)
+    // 2) Google Gemini 직접 연결
     if (spec.kind === 'gemini') {
       const contents = turns.map((m) => ({
         role: m.role === 'assistant' ? 'model' : 'user',
@@ -1471,8 +1751,8 @@
           .join('\n\n');
         const fullInput = [transcript, payload.bottomForce || ''].filter(Boolean).join('\n\n');
         const gc = {
-          max_output_tokens: isProbe ? 1024 : Math.max(baseMaxTokens, 16384) + thinkRoom,
-          thinking_level: thinkLevel,
+          max_output_tokens: isProbe ? 512 : Math.max(baseMaxTokens, 8192) + thinkRoom,
+          thinking_level: wantThinking ? thinkLevel : 'low',
         };
         const iRes = await fetch(iUrl, {
           method: 'POST',
@@ -1513,17 +1793,24 @@
           payload,
           outputText: outTxt,
           usdToKrw: prefs?.usdToKrw,
+          taskKind,
         });
         return outTxt;
       };
 
-      const sendGemini = async (useThink, includeTemp = sendTemp && !isGemThinkModel) => {
-        const effectiveGemMaxTokens = (useThink || isGemThinkModel)
-          ? (isProbe ? 1024 : Math.max(baseMaxTokens, 16384) + (useThink ? thinkRoom : 0))
-          : Math.max(baseMaxTokens, 8192);
+      const sendGemini = async (thinkCfgMode, includeTemp = sendTemp && !isGemThinkModel) => {
+        const effectiveGemMaxTokens = isProbe
+          ? 512
+          : thinkCfgMode === 'level'
+          ? Math.max(baseMaxTokens, 8192) + thinkRoom
+          : Math.max(baseMaxTokens, 4096);
         const generationConfig = { maxOutputTokens: effectiveGemMaxTokens };
         if (includeTemp) generationConfig.temperature = temperature;
-        if (useThink) generationConfig.thinkingConfig = { thinkingLevel: thinkLevel };
+        if (thinkCfgMode === 'level') {
+          generationConfig.thinkingConfig = { thinkingLevel: wantThinking ? thinkLevel : 'low' };
+        } else if (thinkCfgMode === 'zero') {
+          generationConfig.thinkingConfig = { thinkingBudget: 0 };
+        }
 
         const res = await fetch(url, {
           method: 'POST',
@@ -1548,6 +1835,7 @@
         let gemInTok = 0;
         let gemCachedTok = 0;
         let gemOutTok = 0;
+        let gemThoughtTok = 0;
         let gemThoughtChars = 0;
         let gemFinishReason = '';
         const gemOutText = await readSseStream(
@@ -1562,9 +1850,8 @@
               if (j?.usageMetadata) {
                 gemInTok = Number(j.usageMetadata.promptTokenCount) || gemInTok;
                 gemCachedTok = Number(j.usageMetadata.cachedContentTokenCount) || gemCachedTok;
-                gemOutTok =
-                  (Number(j.usageMetadata.candidatesTokenCount) || 0) +
-                    (Number(j.usageMetadata.thoughtsTokenCount) || 0) || gemOutTok;
+                gemThoughtTok = Number(j.usageMetadata.thoughtsTokenCount) || gemThoughtTok;
+                gemOutTok = (Number(j.usageMetadata.candidatesTokenCount) || 0) + gemThoughtTok || gemOutTok;
               }
               const cand = j?.candidates?.[0];
               if (cand?.finishReason) gemFinishReason = String(cand.finishReason);
@@ -1590,11 +1877,11 @@
         streamLlmCall.lastThoughtChars = gemThoughtChars;
         if (!gemOutText.trim() && !isProbe) {
           if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|IMAGE_SAFETY/i.test(gemFinishReason)) {
-            throw new Error(`Gemini 안전 필터에 의해 응답이 차단되었습니다 (${gemFinishReason}). 다른 모델이나 표현으로 다시 시도해 주세요.`);
+            throw new Error(`Gemini 안전 필터에 의해 응답이 차단되었습니다 (${gemFinishReason}). OpenRouter 중계 또는 다른 모델로 시도해 주세요.`);
           }
-          if (gemThoughtChars > 0 && useThink) {
+          if (gemThoughtChars > 0 && thinkCfgMode !== 'none') {
             onStatus?.({ phase: 'retrying', thoughtChars: gemThoughtChars });
-            return sendGemini(false, includeTemp);
+            return sendGemini('none', includeTemp);
           }
         }
         streamLlmCall.lastUsage = computeCallUsageSummary({
@@ -1605,13 +1892,17 @@
           cachedReadTok: gemCachedTok,
           cacheDiscountRatio: 0.25,
           rawOutTok: gemOutTok,
+          thoughtTok: gemThoughtTok,
+          thoughtChars: gemThoughtChars,
           usdToKrw: prefs?.usdToKrw,
+          taskKind,
         });
         return gemOutText;
       };
 
+      const initialGemThinkMode = !isGemThinkModel ? 'none' : wantThinking ? 'level' : 'zero';
       try {
-        return await sendGemini(isGemThinkModel, sendTemp && !isGemThinkModel);
+        return await sendGemini(initialGemThinkMode, sendTemp && !isGemThinkModel);
       } catch (e) {
         if (
           /^gemini-3\.8-flash/i.test(spec.model) &&
@@ -1619,45 +1910,103 @@
         ) {
           return sendGeminiInteractionsFallback();
         }
+        if (initialGemThinkMode === 'zero' && e.status === 400 && /thinking|budget|level/i.test(e.message)) {
+          try {
+            return await sendGemini('level', sendTemp && !isGemThinkModel);
+          } catch (e2) {
+            if (e2.status === 400) return sendGemini('none', false);
+            throw e2;
+          }
+        }
         if (isGemThinkModel && e.status === 400 && /thinking|unknown name|invalid json payload/i.test(e.message)) {
-          return sendGemini(false, sendTemp && !isGemThinkModel);
+          return sendGemini('none', sendTemp && !isGemThinkModel);
         }
         if (sendTemp && e.status === 400 && /temperature/i.test(e.message)) {
-          return sendGemini(false, false);
+          return sendGemini('none', false);
         }
         throw e;
       }
     }
 
-    // 3) OpenAI 호환 (OpenAI GPT-6.3/6.2/5 · DeepSeek V4/V3/R1 · OpenRouter · Groq · Qwen · 커스텀 API)
+    // 3) OpenAI 호환 & OpenRouter 통합 중계 (OpenRouter 위에서도 Anthropic/Gemini 3단 cache_control 브레이크포인트 100% 작동!)
     const cleanBase = String(spec.baseUrl || 'https://api.openai.com/v1').replace(/\/+$/, '');
     const endpoint = /\/chat\/completions$/i.test(cleanBase) ? cleanBase : `${cleanBase}/chat/completions`;
     const modelStr = String(spec.model || '');
+    const isOpenRouter = spec.provKey === 'openrouter' || /openrouter\.ai/i.test(endpoint);
 
     const isOaReasoning = /^(?:openai\/)?(?:gpt-[56](?:[.-]|$)|o[134](?:-|$))/i.test(modelStr);
+    const isStrictOaReasoner = /^(?:openai\/)?o[134](?:-|$)/i.test(modelStr);
     const isDeepSeek = spec.provKey === 'deepseek' || /deepseek/i.test(modelStr);
     const isDsV3Chat = /(?:^|\/)deepseek-chat\b/i.test(modelStr);
     const isDsReasonerOnly = /(?:^|\/)deepseek-(?:reasoner|r1)\b/i.test(modelStr);
     const isDsV4 = isDeepSeek && !isDsV3Chat && !isDsReasonerOnly;
-    const isAnyReasoningModel =
-      isOaReasoning ||
-      isDsReasonerOnly ||
-      (isDsV4 && thinkLevel !== 'low') ||
-      /(?:qwq|qwen3|grok-4|gemini-4|claude-.*-5)/i.test(modelStr);
+    const isStrictReasoner = isStrictOaReasoner || isDsReasonerOnly || /\bqwq\b/i.test(modelStr);
+    const isHybridReasoningCapable =
+      isOaReasoning || isDsV4 || /(?:qwen3|grok-4|gemini-[34]|gemini-helium|claude-.*-[45])/i.test(modelStr);
+    const activeReasoning = isStrictReasoner || (wantThinking && isHybridReasoningCapable);
 
-    // 핵심: DeepSeek V4 Pro / R1 / GPT-6 등 추론 모델은 reasoning_content와 본문 content가 max_tokens를 공유하므로,
-    // 4,096으로 보내면 추론 도중 토큰이 바닥나 빈 응답이 나오거나 400자에서 문장이 끊긴다! 최소 24,576~32,768 확보!
     let curMaxTokens = isProbe
-      ? 1024
-      : isDsV3Chat
-      ? 8192
-      : isAnyReasoningModel
-      ? (thinkLevel === 'high' ? 32768 : 24576)
-      : Math.max(baseMaxTokens, 8192);
+      ? 512
+      : activeReasoning
+      ? Math.max(baseMaxTokens, 8192) + (thinkRoom || 4096)
+      : Math.max(baseMaxTokens, 4096);
 
-    const useOaPrefill = Boolean(payload.prefill && !isAnyReasoningModel);
+    const useOaPrefill = Boolean(payload.prefill && !activeReasoning && !isOpenRouter);
+
+    // 핵심 수정: OpenRouter에서 Anthropic/Gemini 호출 시 명시적 3단 cache_control 브레이크포인트 주입 + bottomForce를 마지막 user 메시지에 결합하여 system 캐시 오염 원천 차단!
+    let useOrExplicitCache = Boolean(isOpenRouter && !isProbe && /(?:^|\/)(?:claude|gemini)/i.test(modelStr));
+    let useOrProviderPrivacy = Boolean(isOpenRouter && prefs?.openrouterZdr !== false);
+    let useOrReasoningParam = Boolean(isOpenRouter && !isProbe && (isHybridReasoningCapable || isStrictReasoner));
 
     const buildOaMessages = () => {
+      const staticSys = payload.systemStatic || payload.systemTop || '';
+      if (useOrExplicitCache) {
+        const outMsgs = [];
+        if (staticSys) {
+          outMsgs.push({
+            role: 'system',
+            content: [{ type: 'text', text: staticSys, cache_control: { type: 'ephemeral' } }],
+          });
+        }
+        const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
+        const rollingIdx = turnCopies.length - 2;
+        let milestoneIdx = -1;
+        if (rollingIdx >= 8) {
+          milestoneIdx = Math.floor((rollingIdx - 2) / 8) * 8 + 1;
+          if (milestoneIdx >= rollingIdx) milestoneIdx = -1;
+        }
+        for (const bpIdx of [milestoneIdx, rollingIdx]) {
+          if (bpIdx >= 0 && typeof turnCopies[bpIdx]?.content === 'string') {
+            turnCopies[bpIdx] = {
+              role: turnCopies[bpIdx].role,
+              content: [{ type: 'text', text: turnCopies[bpIdx].content, cache_control: { type: 'ephemeral' } }],
+            };
+          }
+        }
+        if (payload.bottomForce) {
+          const last = turnCopies[turnCopies.length - 1];
+          if (last && last.role === 'user' && typeof last.content === 'string') {
+            last.content = `${last.content}\n\n${payload.bottomForce}`;
+          } else {
+            turnCopies.push({ role: 'user', content: payload.bottomForce });
+          }
+        }
+        outMsgs.push(...turnCopies);
+        return outMsgs;
+      }
+
+      // OpenRouter 비-캐시블록 모델 및 일반 OpenAI/DeepSeek 호환:
+      // OpenRouter에서 Claude 계열 폴백 시에도 system이 오염되지 않도록 OpenRouter는 bottomForce를 마지막 user 메시지에 결합
+      if (isOpenRouter) {
+        const turnCopies = turns.map((m) => ({ role: m.role, content: m.content }));
+        if (payload.bottomForce) {
+          const last = turnCopies[turnCopies.length - 1];
+          if (last && last.role === 'user') last.content += `\n\n${payload.bottomForce}`;
+          else turnCopies.push({ role: 'user', content: payload.bottomForce });
+        }
+        return [{ role: 'system', content: staticSys }, ...turnCopies];
+      }
+
       const plain = [{ role: 'system', content: payload.systemTop }, ...turns];
       if (payload.bottomForce) plain.push({ role: 'system', content: payload.bottomForce });
       if (useOaPrefill) plain.push({ role: 'assistant', content: payload.prefill });
@@ -1665,21 +2014,20 @@
     };
 
     const headers = { 'Content-Type': 'application/json' };
-    if (spec.apiKey) headers.Authorization = `Bearer ${spec.apiKey}`;
-    if (/openrouter\.ai/i.test(endpoint)) {
+    if (spec.apiKey && spec.provKey !== 'colab') headers.Authorization = `Bearer ${spec.apiKey}`;
+    if (isOpenRouter) {
       headers['HTTP-Referer'] = 'https://dear-my-mrs.github.io/dearest-chat/';
       headers['X-Title'] = 'Dearest Chat';
     }
 
-    let curDsThinkMode = isDsV4 ? (thinkLevel === 'low' ? 'disabled' : 'enabled') : '';
+    let curDsThinkMode = !isOpenRouter && isDsV4 ? (wantThinking ? 'enabled' : 'disabled') : '';
     let useDsEffort = Boolean(isDsV4 && curDsThinkMode === 'enabled' && /api\.deepseek\.com/i.test(endpoint));
     const dsEffortVal = thinkLevel === 'high' ? 'high' : 'low';
 
     const isNoTempModel =
-      isOaReasoning ||
-      isDsReasonerOnly ||
-      curDsThinkMode === 'enabled' ||
-      /reasoner|\br1\b|\bo1\b|\bo3\b|\bo4\b|\bqwq\b/i.test(modelStr);
+      isStrictReasoner ||
+      (isOaReasoning && wantThinking) ||
+      curDsThinkMode === 'enabled';
 
     const splitInlineThink = (rawText, isFinal = false) => {
       const src = String(rawText || '');
@@ -1697,8 +2045,8 @@
       return { visible: cleaned, thinkingOpen: false, inlineThoughtLen };
     };
 
-    let tokenKey = (/api\.openai\.com/i.test(endpoint) && isOaReasoning) ? 'max_completion_tokens' : 'max_tokens';
-    let useOaEffort = isOaReasoning;
+    let tokenKey = /api\.openai\.com/i.test(endpoint) && isOaReasoning ? 'max_completion_tokens' : 'max_tokens';
+    let useOaEffort = !isOpenRouter && isOaReasoning && wantThinking;
     let allowOaTemp = sendTemp && !isNoTempModel;
     let withUsageOpt = spec.provKey !== 'colab';
 
@@ -1712,11 +2060,24 @@
       if (withUsageOpt) {
         body.stream_options = { include_usage: true };
       }
-      if (useOaEffort) body.reasoning_effort = thinkLevel;
-      if (curDsThinkMode) {
-        body.thinking = { type: curDsThinkMode };
-        if (useDsEffort && curDsThinkMode === 'enabled') {
-          body.reasoning_effort = dsEffortVal;
+      if (isOpenRouter) {
+        if (useOrProviderPrivacy) {
+          body.provider = { data_collection: 'deny', allow_fallbacks: true };
+        }
+        if (useOrReasoningParam) {
+          if (!wantThinking && !isStrictReasoner) {
+            body.reasoning = { enabled: false };
+          } else {
+            body.reasoning = { effort: wantThinking ? thinkLevel : 'low' };
+          }
+        }
+      } else {
+        if (useOaEffort) body.reasoning_effort = thinkLevel;
+        if (curDsThinkMode) {
+          body.thinking = { type: curDsThinkMode };
+          if (useDsEffort && curDsThinkMode === 'enabled') {
+            body.reasoning_effort = dsEffortVal;
+          }
         }
       }
       if (allowOaTemp && curDsThinkMode !== 'enabled') {
@@ -1738,7 +2099,9 @@
       }
       let oaInTok = 0;
       let oaCachedTok = 0;
+      let oaCacheWriteTok = 0;
       let oaOutTok = 0;
+      let oaReasoningTok = 0;
       let oaDirectUsd = null;
       let oaThoughtChars = 0;
       let oaFinishReason = '';
@@ -1757,7 +2120,13 @@
                 Number(j.usage.prompt_tokens_details?.cached_tokens) ||
                 Number(j.usage.prompt_cache_hit_tokens) ||
                 oaCachedTok;
+              oaCacheWriteTok =
+                Number(j.usage.prompt_tokens_details?.cache_write_tokens) ||
+                oaCacheWriteTok;
               oaOutTok = Number(j.usage.completion_tokens) || oaOutTok;
+              oaReasoningTok =
+                Number(j.usage.completion_tokens_details?.reasoning_tokens) ||
+                oaReasoningTok;
               if (j.usage.cost !== undefined && Number.isFinite(Number(j.usage.cost))) {
                 oaDirectUsd = Number(j.usage.cost);
               }
@@ -1795,10 +2164,9 @@
       streamLlmCall.lastFinishReason = oaFinishReason;
       streamLlmCall.lastThoughtChars = totalThoughtChars;
 
-      // 추론에 토큰을 다 써서 본문이 비어 버린 경우 즉시 추론 OFF(또는 최대 토큰 확장)로 자동 복구해 절대 빈 응답을 남기지 않음!
       if (!finalOut.trim() && !isProbe) {
         if (/content_filter|safety/i.test(oaFinishReason)) {
-          throw new Error(`${spec.providerName} 안전 필터에 의해 응답이 차단되었습니다 (${oaFinishReason}). 다른 모델이나 표현으로 시도해 주세요.`);
+          throw new Error(`${spec.providerName} 안전 필터에 의해 응답이 차단되었습니다 (${oaFinishReason}). OpenRouter 중계 또는 다른 모델로 시도해 주세요.`);
         }
         if (totalThoughtChars > 0 && curDsThinkMode === 'enabled') {
           curDsThinkMode = 'disabled';
@@ -1809,25 +2177,45 @@
         }
       }
 
-      const discountRatio = isDeepSeek ? 0.1 : 0.5;
+      const discountRatio = /claude|deepseek/i.test(modelStr) ? 0.1 : /gemini/i.test(modelStr) ? 0.25 : 0.5;
       streamLlmCall.lastUsage = computeCallUsageSummary({
         spec,
         payload,
         outputText: finalOut,
-        rawInTok: Math.max(0, oaInTok - oaCachedTok),
+        rawInTok: Math.max(0, oaInTok - oaCachedTok - oaCacheWriteTok),
         cachedReadTok: oaCachedTok,
+        cacheWriteTok: oaCacheWriteTok,
         cacheDiscountRatio: discountRatio,
         rawOutTok: oaOutTok,
+        thoughtTok: oaReasoningTok,
+        thoughtChars: totalThoughtChars,
         rawCostUsd: oaDirectUsd,
         usdToKrw: prefs?.usdToKrw,
+        taskKind,
       });
       return finalOut;
     };
 
-    for (let attempt = 0; attempt < 7; attempt++) {
+    for (let attempt = 0; attempt < 9; attempt++) {
       try {
         return await runOpenAiCompat();
       } catch (e) {
+        if (
+          useOrProviderPrivacy &&
+          (e.status === 404 || e.status === 400) &&
+          /data_collection|no endpoints|provider|policy/i.test(e.message)
+        ) {
+          useOrProviderPrivacy = false;
+          continue;
+        }
+        if (useOrReasoningParam && e.status === 400 && /reasoning/i.test(e.message)) {
+          useOrReasoningParam = false;
+          continue;
+        }
+        if (useOrExplicitCache && e.status === 400 && /cache_control|content/i.test(e.message)) {
+          useOrExplicitCache = false;
+          continue;
+        }
         if (useDsEffort && e.status === 400 && /reasoning_effort|effort|unknown/i.test(e.message)) {
           useDsEffort = false;
           continue;
@@ -1867,16 +2255,21 @@
     BUILTIN_PROVIDERS,
     DEFAULT_FAVORITE_MODELS,
     isDeprecatedModelId,
+    isDearestNativePrompt,
     DEFAULT_COMMON_RULES_CFG,
     DEAREST_COMMON_SYSTEM_BLOCKS,
+    DEAREST_COMPACT_SYSTEM_BLOCKS,
+    buildStaticCommonRulesText,
     MODEL_TUNING_PROFILES,
     detectModelFamily,
     supportsThinkingLevel,
+    fetchOpenRouterCatalog,
     fetchLiveProviderModels,
+    getColabPipelineUrl,
     listSelectableModels,
     resolveModelSpec,
+    resolveReplyLengthTarget,
     detectShortcutCommand,
-    findUnlockedEvents,
     assemblePromptPayload,
     streamLlmCall,
     estimateTextTokens,

@@ -1,8 +1,8 @@
 // ==UserScript==
-// @name         디어리스트 챗 PC 브릿지 — 크랙(crack.wrtn.ai) 대화 원클릭 이주 & 구독형 웹 창 연동
+// @name         디어리스트 챗 PC 브릿지 — 크랙(crack.wrtn.ai) 대화 원클릭 이주 & 구독형 웹 창 0원 연동
 // @namespace    https://github.com/dear-my-mrs/dearest-chat
-// @version      1.1.0
-// @description  크랙(crack.wrtn.ai) 채팅방의 1턴~최신 턴 원문(숨김 주석 보존)·페르소나·유저노트·장기기억을 버튼 한 번에 디어리스트 챗으로 가져와 이어 플레이하고, 구독형 웹 창(Claude·ChatGPT·Gemini) 요약 및 NAI CORS 프리패스를 지원합니다.
+// @version      1.2.0
+// @description  크랙(crack.wrtn.ai) 채팅방 원문(숨김 주석 보존)·페르소나·유저노트·장기기억 원클릭 이주 및 구독형 웹 창(ChatGPT / Claude / Gemini) 로그인 0원 RP 도우미 요약(장문 .txt 파일 자동 첨부 지원)
 // @author       dear-my-mrs
 // @match        https://crack.wrtn.ai/*
 // @match        http://localhost:*/*
@@ -75,7 +75,6 @@
       return body && typeof body === 'object' && 'data' in body ? body.data : body;
     }
 
-    // 2,000턴+ 장편 채팅방도 프롤로그~최신 턴까지 단 1턴도 빠짐없이 원문([//]: # 숨김 주석 포함) 조회
     async function fetchAllCrackMessages(chatId, onProgress) {
       const ends = [false, true].map((asc) => ({ asc, list: [], cursor: null, cursors: new Set(), done: false }));
       const owner = new Map();
@@ -130,7 +129,6 @@
         }
         onProgress?.(owner.size);
         if (met || (ends[0].done && ends[1].done)) {
-          // ends[0]은 최신->과거, ends[1]은 과거->최신 → 시간순(과거->최신)으로 정렬 반환
           return ends[1].list.concat(ends[0].list.reverse());
         }
         await sleep(55);
@@ -164,7 +162,7 @@
       const route = routeChat();
       if (!route?.chatId) throw new Error('크랙 채팅방 화면 안에서 실행해 주세요.');
 
-      onStatus?.('채팅방 설정·페르소나·유저노트를 읽는 중…');
+      onStatus?.('채팅방 설정 / 페르소나 / 유저노트를 읽는 중…');
       const roomDetail = await crackApi(`${GEN_API}/v3/chats/${route.chatId}`).catch(() => ({}));
       const storyObj = roomDetail?.story || roomDetail?.character || {};
       const storyId = route.storyId || storyObj._id || storyObj.id || roomDetail?.storyId || '';
@@ -188,16 +186,11 @@
         gender: String(pRaw.gender || '').trim(),
         profile: String(pRaw.information || pRaw.description || pRaw.profile || '').trim(),
       };
-      const userNote = String(
-        typeof roomDetail?.userNote === 'string'
-          ? roomDetail.userNote
-          : pRaw.userNote || ''
-      ).trim();
+      const userNote = String(typeof roomDetail?.userNote === 'string' ? roomDetail.userNote : pRaw.userNote || '').trim();
 
       const sRef = publicStory || storyObj || {};
       const title = String(sRef.name || roomDetail?.title || '크랙 대화').trim();
-      const coverImage =
-        sRef.profileImage?.origin || sRef.profileImage?.w600 || sRef.profileImage?.url || '';
+      const coverImage = sRef.profileImage?.origin || sRef.profileImage?.w600 || sRef.profileImage?.url || '';
 
       return {
         kind: 'dearest-crack-migration',
@@ -220,7 +213,9 @@
               ? sRef.startingSets.map((st, idx) => ({
                   name: st.name || `시작 ${idx + 1}`,
                   prologue: Array.isArray(st.initialMessages)
-                    ? (typeof st.initialMessages[0] === 'string' ? st.initialMessages[0] : st.initialMessages[0]?.content || '')
+                    ? typeof st.initialMessages[0] === 'string'
+                      ? st.initialMessages[0]
+                      : st.initialMessages[0]?.content || ''
                     : '',
                   situation: '',
                   playGuide: st.playGuide || '',
@@ -244,20 +239,20 @@
       wrap.innerHTML = `
         <div style="width:100%;max-width:440px;background:#1f1f24;color:#f2f2f5;border-radius:16px;padding:18px 20px;box-shadow:0 24px 64px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.12)">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-            <strong style="font-size:15px">💬 디어리스트 챗으로 가져가서 이어하기</strong>
+            <strong style="font-size:15px">디어리스트 챗으로 가져가서 이어하기</strong>
             <button id="dcMigClose" style="border:0;background:transparent;color:#aaa;font-size:16px;cursor:pointer">✕</button>
           </div>
           <div style="font-size:12.5px;color:#b5b5be;margin-bottom:12px">
-            현재 채팅방의 <b>1턴~최신 턴 원문(숨김 주석 <code>[//]: #</code> 포함) · 내 페르소나 · 유저노트 · 요약 메모리</b>를 통째로 가져갑니다.
+            현재 채팅방의 <b>1턴~최신 턴 원문(숨김 주석 <code>[//]: #</code> 포함) / 내 프로필 / 유저노트 / 요약 메모리</b>를 통째로 가져갑니다.
           </div>
           <div style="margin-bottom:12px">
-            <div style="font-size:11.5px;color:#9d9da6;margin-bottom:4px">내 디어리스트 챗 주소 (로컬 또는 GitHub Pages 주소)</div>
+            <div style="font-size:11.5px;color:#9d9da6;margin-bottom:4px">내 디어리스트 챗 주소</div>
             <input id="dcMigUrl" value="${getDearestUrl().replace(/"/g, '&quot;')}" style="width:100%;box-sizing:border-box;padding:7px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:#2b2b31;color:#fff;font-size:12.5px">
           </div>
           <div id="dcMigStatus" style="font-size:12px;color:#6aaeff;min-height:18px;margin-bottom:12px"></div>
           <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
             <button id="dcMigDownload" style="padding:7px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.16);background:#2f2f36;color:#fff;cursor:pointer;font-size:12.5px">파일(.json)로 저장</button>
-            <button id="dcMigPush" style="padding:7px 14px;border-radius:8px;border:0;background:#0a84ff;color:#fff;font-weight:600;cursor:pointer;font-size:12.5px">디어리스트 챗 열어서 바로 이어하기</button>
+            <button id="dcMigPush" style="padding:7px 14px;border-radius:8px;border:0;background:#0a84ff;color:#fff;font-weight:600;cursor:pointer;font-size:12.5px">디어리스트 챗 열어서 이어하기</button>
           </div>
         </div>`;
       document.body.appendChild(wrap);
@@ -273,7 +268,7 @@
           a.href = URL.createObjectURL(blob);
           a.download = `${pkg.room.title.replace(/[\\/:*?"<>|]/g, '_')}_디어리스트이주.json`;
           a.click();
-          statusEl.textContent = '✓ 저장 완료! 디어리스트 챗 [크랙 로그 가져오기]에 이 파일을 넣으세요.';
+          statusEl.textContent = '저장 완료! 디어리스트 챗 [로그 가져오기]에 이 파일을 넣으세요.';
         } catch (e) {
           statusEl.textContent = '오류: ' + e.message;
         }
@@ -284,7 +279,7 @@
         try { GM_setValue('dearestChatUrl', targetUrl); } catch (_) {}
         let targetOrigin;
         try { targetOrigin = new URL(targetUrl).origin; } catch (_) {
-          statusEl.textContent = '올바른 URL 형식이 아니에요.';
+          statusEl.textContent = '올바른 URL 형식이 아닙니다.';
           return;
         }
         const win = window.open(targetUrl, 'dearest_chat_window');
@@ -323,7 +318,7 @@
             window.addEventListener('message', onMsg);
           });
           if (ok) {
-            statusEl.textContent = '✓ 디어리스트 챗으로 이주 완료! 열린 탭에서 바로 이어 플레이하세요.';
+            statusEl.textContent = '이주 완료! 열린 탭에서 바로 이어 플레이하세요.';
             setTimeout(() => wrap.remove(), 1200);
           } else {
             statusEl.textContent = '창 연결 대기 시간이 초과되어 파일로 대신 내려받습니다.';
@@ -355,7 +350,7 @@
         row.setAttribute('role', 'button');
         row.tabIndex = 0;
         row.className = sample.className;
-        row.innerHTML = `<span class="${sample.firstElementChild?.className || 'flex space-x-2 items-center'}"><span style="font-size:15px">💬</span><span class="${
+        row.innerHTML = `<span class="${sample.firstElementChild?.className || 'flex space-x-2 items-center'}"><span class="${
           sample.querySelector('span span')?.className || ''
         }">디어리스트 챗으로 이어하기</span></span>`;
         row.addEventListener('click', (e) => { e.stopPropagation(); openMigrateDialog(); });
@@ -365,19 +360,20 @@
     }
 
     try {
-      GM_registerMenuCommand('💬 지금 채팅방 디어리스트 챗으로 가져가기', openMigrateDialog);
+      GM_registerMenuCommand('지금 채팅방 디어리스트 챗으로 가져가기', openMigrateDialog);
     } catch (_) {}
 
     setInterval(injectCrackButton, 1200);
     return;
   }
 
-  // ==================== B. 구독형 AI 웹 창 워커 (ChatGPT / Claude / Gemini) ====================
+  // ==================== B. 구독형 AI 웹 창 워커 (ChatGPT / Claude / Gemini — 원본 crack-rp-helper v3.0.35 정밀 이식) ====================
   if (HOST === 'chatgpt.com' || HOST === 'claude.ai' || HOST === 'gemini.google.com') {
     const q = new URLSearchParams(location.search);
     const jobId = q.get('dc_web_job');
     if (!jobId) return;
 
+    const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     const kind = HOST === 'claude.ai' ? 'claude' : HOST === 'gemini.google.com' ? 'gemini' : 'chatgpt';
     const vis = (el) => !!el && el.isConnected && el.getClientRects().length > 0;
 
@@ -388,19 +384,123 @@
       return list.find((e) => e.matches('.ql-editor')) || list[0];
     };
 
+    const composerText = (el) =>
+      String(el ? ('value' in el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') ? el.value : el.textContent) : '')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const clearComposer = async () => {
+      const el = findInput();
+      if (!el || !composerText(el)) return;
+      try { el.focus(); } catch (_) {}
+      if (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT') {
+        el.value = '';
+        el.dispatchEvent(new (page.Event || Event)('input', { bubbles: true }));
+        return;
+      }
+      try {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        const s = window.getSelection();
+        s.removeAllRanges();
+        s.addRange(r);
+        document.execCommand('delete');
+      } catch (_) {}
+      await sleep(150);
+    };
+
     const isBusy = () =>
       [...document.querySelectorAll('button')].some(
         (b) => vis(b) && /\bstop\b|중지|중단/i.test(`${b.getAttribute('aria-label') || ''} ${b.getAttribute('data-testid') || ''}`)
       );
 
     const getReplies = () => {
-      const sel =
+      const sels =
         kind === 'claude'
-          ? '.font-claude-response, .font-claude-message, [data-testid="assistant-message"]'
+          ? ['.font-claude-response', '.font-claude-message', '[data-testid="assistant-message"]']
           : kind === 'gemini'
-          ? 'model-response message-content, [data-test-id="model-response"]'
-          : '[data-message-author-role="assistant"]';
-      return [...document.querySelectorAll(sel)].filter(vis);
+          ? ['[data-test-id="model-response"]', 'model-response message-content', 'model-response']
+          : ['[data-message-author-role="assistant"]', '[data-turn="assistant"]'];
+      for (const s of sels) {
+        const list = [...document.querySelectorAll(s)].filter(vis);
+        const roots = list.filter((e) => !list.some((o) => o !== e && o.contains(e)));
+        if (roots.length) {
+          return s === '[data-test-id="model-response"]'
+            ? roots.map((e) => e.querySelector(':scope > div:not([role="toolbar"])') || e)
+            : roots;
+        }
+      }
+      return [];
+    };
+
+    // 18,000자 이상의 장문 요약 요청 시 Gemini 32,000자 잘림을 방지하기 위해 .txt 첨부 파일로 전달 시도
+    const tryAttachTxtFile = async (inputEl, fullText) => {
+      try {
+        const file = new (page.File || File)([fullText], 'rp_memory_request.txt', { type: 'text/plain;charset=utf-8' });
+        const fileInputs = [...document.querySelectorAll('input[type="file"]')];
+        if (fileInputs.length) {
+          const dt = new (page.DataTransfer || DataTransfer)();
+          dt.items.add(file);
+          fileInputs[0].files = dt.files;
+          fileInputs[0].dispatchEvent(new (page.Event || Event)('change', { bubbles: true }));
+          await sleep(900);
+          return true;
+        }
+        const dt = new (page.DataTransfer || DataTransfer)();
+        dt.items.add(file);
+        inputEl.dispatchEvent(new (page.ClipboardEvent || ClipboardEvent)('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        await sleep(900);
+        return document.body.innerText.includes('rp_memory_request.txt');
+      } catch (_) {
+        return false;
+      }
+    };
+
+    const insertTextSafely = async (wantText) => {
+      await clearComposer();
+      const el = findInput();
+      if (!el) throw new Error('웹 창 입력칸을 찾지 못했습니다.');
+
+      let textToType = wantText;
+      if (wantText.length > 18000) {
+        const attached = await tryAttachTxtFile(el, wantText);
+        if (attached) {
+          textToType = '첨부한 rp_memory_request.txt 파일의 지침과 대화 로그를 끝까지 읽고, 지정된 JSON 코드블록 하나만 정확히 출력해 주세요.';
+        }
+      }
+
+      const needLen = Math.min(24, Math.ceil(textToType.trim().length * 0.45));
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const curEl = findInput();
+        if (!curEl) { await sleep(400); continue; }
+        try { curEl.focus(); } catch (_) {}
+        if (attempt === 0) {
+          try {
+            const dt = new (page.DataTransfer || DataTransfer)();
+            dt.setData('text/plain', textToType);
+            curEl.dispatchEvent(new (page.ClipboardEvent || ClipboardEvent)('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          } catch (_) {}
+        } else if (attempt === 1) {
+          try { document.execCommand('insertText', false, textToType); } catch (_) {}
+        } else if (curEl.tagName === 'TEXTAREA' || curEl.tagName === 'INPUT') {
+          curEl.value = textToType;
+          curEl.dispatchEvent(new (page.Event || Event)('input', { bubbles: true }));
+        } else {
+          const nodes = textToType.split('\n').map((line) => {
+            const p = document.createElement('p');
+            if (line) p.textContent = line;
+            else p.appendChild(document.createElement('br'));
+            return p;
+          });
+          curEl.replaceChildren(...nodes);
+          curEl.dispatchEvent(new (page.InputEvent || InputEvent)('input', { bubbles: true, inputType: 'insertFromPaste', data: textToType }));
+        }
+        await sleep(450);
+        if (composerText(findInput()).length >= needLen) break;
+      }
+      if (composerText(findInput()).length < needLen) {
+        throw new Error('웹 창 입력칸에 요청문을 넣지 못했습니다 (로그인 상태를 확인해 주세요).');
+      }
     };
 
     (async () => {
@@ -409,21 +509,13 @@
         if (!job?.prompt) return;
 
         let inputEl = null;
-        for (let i = 0; i < 30 && !inputEl; i++) {
+        for (let i = 0; i < 35 && !inputEl; i++) {
           inputEl = findInput();
           if (!inputEl) await sleep(500);
         }
-        if (!inputEl) throw new Error('웹 창 입력칸을 찾지 못했어요 (로그인 확인).');
+        if (!inputEl) throw new Error('웹 창 입력칸을 찾지 못했습니다 (사이트 로그인 확인).');
 
-        inputEl.focus();
-        const dt = new DataTransfer();
-        dt.setData('text/plain', job.prompt);
-        inputEl.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-        await sleep(500);
-        if ((inputEl.value || inputEl.textContent || '').trim().length < 15) {
-          document.execCommand('insertText', false, job.prompt);
-          await sleep(400);
-        }
+        await insertTextSafely(job.prompt);
 
         const beforeCount = getReplies().length;
         const sendBtn = [...document.querySelectorAll('button')].find(
@@ -435,24 +527,26 @@
             )
         );
         if (sendBtn) sendBtn.click();
-        else inputEl.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+        else findInput()?.dispatchEvent(new (page.KeyboardEvent || KeyboardEvent)('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
 
         let started = false;
-        for (let i = 0; i < 40; i++) {
+        for (let i = 0; i < 45; i++) {
           await sleep(500);
           if (isBusy() || getReplies().length > beforeCount) {
             started = true;
             break;
           }
         }
-        if (!started) throw new Error('웹 창에서 응답 생성이 시작되지 않았어요.');
+        if (!started) throw new Error('웹 창에서 응답 생성이 시작되지 않았습니다 (로그인/한도 확인).');
 
         let stableTicks = 0;
         let lastText = '';
-        for (let i = 0; i < 240; i++) {
+        for (let i = 0; i < 250; i++) {
           await sleep(650);
           const reps = getReplies();
-          const curText = reps.length ? reps[reps.length - 1].innerText.trim() : '';
+          const latestEl = reps.length ? reps[reps.length - 1] : null;
+          const codeEl = latestEl?.querySelector('pre code, code');
+          const curText = (codeEl && /"summaryCards"/.test(codeEl.textContent || '') ? codeEl.textContent : latestEl?.innerText || '').trim();
           if (!isBusy() && curText && curText === lastText) {
             stableTicks++;
             if (stableTicks >= 3) {
@@ -465,7 +559,7 @@
             lastText = curText;
           }
         }
-        throw new Error('웹 창 응답 완료 대기가 시간 초과되었어요.');
+        throw new Error('웹 창 응답 완료 대기가 시간 초과되었습니다.');
       } catch (err) {
         GM_setValue(`dc_res_${jobId}`, { ok: false, error: err.message || String(err), at: Date.now() });
       }
@@ -480,7 +574,7 @@
   const pageWin = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
   pageWin.__DEAREST_WEB_BRIDGE__ = {
-    version: '1.1.0',
+    version: '1.2.0',
     gmFetchBuffer(url, { method = 'GET', headers = {}, body = null } = {}) {
       return new Promise((resolve, reject) => {
         GM_xmlhttpRequest({

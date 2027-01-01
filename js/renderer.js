@@ -120,8 +120,8 @@
 
     const mediaMap = story?.mediaMap || {};
     const aliasMap = story?.mediaAliases || {};
-    if (mediaMap[cleanKey]) return { url: mediaMap[cleanKey], label: cleanKey.replace(/::/g, ' · ') };
-    if (aliasMap[cleanKey]) return { url: aliasMap[cleanKey], label: cleanKey.replace(/::/g, ' · ') };
+    if (mediaMap[cleanKey]) return { url: mediaMap[cleanKey], label: cleanKey.replace(/::/g, ' / ') };
+    if (aliasMap[cleanKey]) return { url: aliasMap[cleanKey], label: cleanKey.replace(/::/g, ' / ') };
 
     const targetNorm = normImgKey(cleanKey);
     const targetTight = targetNorm.replace(/\s+/g, '');
@@ -131,7 +131,7 @@
         if (!url) continue;
         const kn = normImgKey(k);
         if (kn === targetNorm || kn.replace(/\s+/g, '') === targetTight) {
-          return { url, label: cleanKey.replace(/::/g, ' · ') };
+          return { url: mediaMap[k] || aliasMap[k], label: cleanKey.replace(/::/g, ' / ') };
         }
       }
     }
@@ -145,11 +145,11 @@
       const encoded = fileStem.split('/').map(encodeURIComponent).join('/');
       return {
         url: `${slashBase}/${encoded}.${ext}`,
-        label: cleanKey.replace(/::/g, ' · '),
+        label: cleanKey.replace(/::/g, ' / '),
       };
     }
 
-    return { url: '', label: cleanKey.replace(/::/g, ' · ') };
+    return { url: '', label: cleanKey.replace(/::/g, ' / ') };
   }
 
   // ==================== 3. 인라인 마크다운 포매터 ====================
@@ -249,6 +249,22 @@
     if (t.startsWith('|')) t = t.slice(1);
     if (t.endsWith('|')) t = t.slice(0, -1);
     return t.split('|').map((c) => c.trim());
+  }
+
+  // 실제 화면에 표시되는 순수 본문 글자 수 (숨김 주석 · 이미지 태그 · 긴 이미지 URL 제외)
+  function countVisibleProseChars(rawContent, opts = {}) {
+    const withMacros = opts.applyMacro ? applyMacros(rawContent, opts.ctx || {}) : String(rawContent ?? '');
+    const { visible } = splitVisibleAndComments(withMacros);
+    if (!visible) return 0;
+    const proseOnly = visible
+      .replace(/\{\{\s*(?:img|image|이미지)\s*(?:::|:)[^}\n]+?\}\}/gi, '')
+      .replace(/!\[[^\]]*\]\(\s*(?:https?:\/\/|data:image\/|\.?\/?)[^\s)]+(?:\s+"[^"]*")?\s*\)/gi, '')
+      .replace(/!\[[^\][\n]+::[^\][\n]+\](?!\s*\()/g, '')
+      .replace(/^[ \t]*https?:\/\/\S+\.(?:png|jpe?g|webp|gif|avif)(?:\?\S*)?[ \t]*$/gim, '')
+      .replace(/\r/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+    return proseOnly.length;
   }
 
   function renderMarkdown(rawContent, opts = {}) {
@@ -410,7 +426,7 @@
     return {
       html: `<div class="crack-md">${htmlParts.join('\n')}</div>`,
       comments,
-      charCount: visible.replace(/\s+/g, ' ').trim().length,
+      charCount: countVisibleProseChars(withMacros, { applyMacro: false }),
     };
   }
 
@@ -419,6 +435,7 @@
     splitVisibleAndComments,
     applyMacros,
     resolveStoryMediaUrl,
+    countVisibleProseChars,
     renderMarkdown,
   };
 })(window);

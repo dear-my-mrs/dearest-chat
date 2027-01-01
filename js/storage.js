@@ -515,28 +515,54 @@
     const saved = await getKv(key, null);
     return saved && typeof saved === 'object'
       ? saved
-      : { totalInputTokens: 0, totalOutputTokens: 0, totalUsd: 0, totalCalls: 0, byModel: {}, history: [] };
+      : {
+          totalInputTokens: 0,
+          totalCachedTokens: 0,
+          totalOutputTokens: 0,
+          totalThoughtTokens: 0,
+          totalUsd: 0,
+          totalCalls: 0,
+          byModel: {},
+          history: [],
+        };
   }
 
   async function recordUsageEntry(entry) {
     const key = `usageLedger:${currentUserId()}`;
     const cur = await getUsageLedger();
     const inTok = Math.max(0, Number(entry?.inputTokens) || 0);
+    const cachedTok = Math.max(0, Number(entry?.cachedTokens) || 0);
+    const cacheWriteTok = Math.max(0, Number(entry?.cacheWriteTokens) || 0);
     const outTok = Math.max(0, Number(entry?.outputTokens) || 0);
+    const thoughtTok = Math.max(0, Number(entry?.thoughtTokens) || 0);
+    const visChars = Math.max(0, Number(entry?.visibleChars) || 0);
     const usd = Math.max(0, Number(entry?.costUsd) || 0);
     const modelKey = String(entry?.modelKey || entry?.modelLabel || 'unknown');
     const modelLabel = String(entry?.modelLabel || modelKey);
+    const taskKind = String(entry?.taskKind || 'chat');
 
     cur.totalInputTokens = (Number(cur.totalInputTokens) || 0) + inTok;
+    cur.totalCachedTokens = (Number(cur.totalCachedTokens) || 0) + cachedTok;
     cur.totalOutputTokens = (Number(cur.totalOutputTokens) || 0) + outTok;
+    cur.totalThoughtTokens = (Number(cur.totalThoughtTokens) || 0) + thoughtTok;
     cur.totalUsd = (Number(cur.totalUsd) || 0) + usd;
     cur.totalCalls = (Number(cur.totalCalls) || 0) + 1;
     cur.byModel = cur.byModel || {};
-    const mRow = cur.byModel[modelKey] || { label: modelLabel, calls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    const mRow = cur.byModel[modelKey] || {
+      label: modelLabel,
+      calls: 0,
+      inputTokens: 0,
+      cachedTokens: 0,
+      outputTokens: 0,
+      thoughtTokens: 0,
+      costUsd: 0,
+    };
     mRow.label = modelLabel;
     mRow.calls += 1;
     mRow.inputTokens += inTok;
+    mRow.cachedTokens = (Number(mRow.cachedTokens) || 0) + cachedTok;
     mRow.outputTokens += outTok;
+    mRow.thoughtTokens = (Number(mRow.thoughtTokens) || 0) + thoughtTok;
     mRow.costUsd += usd;
     cur.byModel[modelKey] = mRow;
 
@@ -545,10 +571,15 @@
       ts: Number(entry?.ts) || Date.now(),
       storyTitle: String(entry?.storyTitle || ''),
       roomTitle: String(entry?.roomTitle || ''),
+      taskKind,
       modelKey,
       modelLabel,
       inputTokens: inTok,
+      cachedTokens: cachedTok,
+      cacheWriteTokens: cacheWriteTok,
       outputTokens: outTok,
+      thoughtTokens: thoughtTok,
+      visibleChars: visChars,
       costUsd: usd,
       isFree: Boolean(entry?.isFree),
       estimated: Boolean(entry?.estimated),
@@ -560,7 +591,16 @@
 
   async function clearUsageLedger() {
     const key = `usageLedger:${currentUserId()}`;
-    const empty = { totalInputTokens: 0, totalOutputTokens: 0, totalUsd: 0, totalCalls: 0, byModel: {}, history: [] };
+    const empty = {
+      totalInputTokens: 0,
+      totalCachedTokens: 0,
+      totalOutputTokens: 0,
+      totalThoughtTokens: 0,
+      totalUsd: 0,
+      totalCalls: 0,
+      byModel: {},
+      history: [],
+    };
     await setKv(key, empty);
     return empty;
   }

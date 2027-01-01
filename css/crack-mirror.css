@@ -1041,13 +1041,38 @@ html[data-shell="crack"] .dot {
   border: 0;
 }
 
-/* 크랙 스토리 카드 & 카테고리 탭 & 제작/모달 디테일 (중복 검색바·픽셀·점선 테두리 완전 제거) */
+/* 크랙 스토리 카드 & 내 피드 헤더 & 제작/모달 디테일 (중복 검색바·픽셀·점선 테두리 완전 제거) */
 html[data-shell="crack"] #viewStories .story-home-toolbar .gnb-search-pill {
   display: none !important;
 }
 html[data-shell="crack"] #viewStories .story-home-toolbar {
-  justify-content: flex-end;
-  margin-bottom: 8px;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--cr-outline-tertiary);
+}
+html[data-shell="crack"] .story-feed-count {
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .story-sort-select {
+  border-radius: 8px;
+  background-color: var(--cr-surface-elevated);
+  border: 1px solid var(--cr-outline-secondary);
+  color: var(--cr-text-primary);
+  height: 34px;
+}
+html[data-shell="crack"] .side-sec-icon-btn {
+  border-radius: 6px;
+  color: var(--cr-text-tertiary);
+}
+html[data-shell="crack"] .side-sec-icon-btn:hover {
+  background: var(--cr-hover);
+  border-color: transparent;
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .crack-detail-cover-sm {
+  border-radius: 10px;
+  border: 1px solid var(--cr-outline-tertiary);
 }
 html[data-shell="crack"] .gnb-search-pill {
   border-radius: 9999px;
@@ -2989,4 +3014,196 @@ html[data-shell="crack"] .home-persona-card {
 .home-persona-card.is-default {
   background: var(--cr-surface-elevated, var(--panel));
   border-color: var(--cr-surface-primary, var(--win-frame));
+}
+
+/* ==========================================================================
+   11. v4.3 — 테마별 맞춤 RP 도우미 팔레트 (쿠로미 / 마이멜로디 / 시나모롤 / 케로피 / 밤모드 / 크랙 라이트·다크)
+   ========================================================================== */
+.rph-sw-bmark .rph-theme-mascot {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  display: block;
+}
+.rph-sw-shell:not([data-rph-theme^="crack"]) .rph-sw-bmark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--sw-sel);
+  border: 0.5px solid var(--cs-line);
+}
+
+/* 1) 크랙 라이트: 따뜻한 크랙 무채색 모노크롬 (파란색 완전 배제) */
+.rph-sw-shell[data-rph-theme="crack_light"] {
+  --cs-sheet: #f8f7f4;
+  --cs-card: #ffffff;
+  --cs-line: rgba(20, 20, 19, 0.10);
+  --cs-line2: rgba(20, 20, 19, 0.07);
+  --cs-fg: #1a1918;
+  --cs-fg2: #575650;
+  --cs-muted: #82807a;
+  --cs-accent: #1a1918;
+  --sw-side: #f1f0ec;
+  --sw-elev: #ffffff;
+  --sw-elev2: #e9e8e3;
+  --sw-sel: rgba(20, 20, 19, 0.08);
+  --sw-hover: rgba(20, 20, 19, 0.04);
+  --sw-fill: #1a1918;
+  --sw-swon: #1a1918;
+  --sw-b1: #1a1918;
+  --sw-b2: #6e6c65;
+  --sw-b3: #a3a097;
+  --sw-b4: #cfccc3;
+}
+
+/* 2) 크랙 다크: 크랙 다크 차콜 모노크롬 */
+.rph-sw-shell[data-rph-theme="crack_dark"] {
+  --cs-sheet: #181716;
+  --cs-card: #232220;
+  --cs-line: rgba(255, 255, 255, 0.09);
+  --cs-line2: rgba(255, 255, 255, 0.06);
+  --cs-fg: #f0efeb;
+  --cs-fg2: #b5b3aa;
+  --cs-muted: #8c8a82;
+  --cs-accent: #f0efeb;
+  --sw-side: #1e1d1b;
+  --sw-elev: #282725;
+  --sw-elev2: #343330;
+  --sw-sel: rgba(255, 255, 255, 0.11);
+  --sw-hover: rgba(255, 255, 255, 0.05);
+  --sw-fill: #f0efeb;
+  --sw-swon: #30d158;
+  --sw-b1: #f0efeb;
+  --sw-b2: #b5b3aa;
+  --sw-b3: #7d7b74;
+  --sw-b4: #52504b;
+}
+.rph-sw-shell[data-rph-theme="crack_dark"] .sw-btn.pri {
+  color: #141413;
+}
+
+/* 3) 쿠로미 테마: 밀키 파스텔 라벤더 & 베리 핑크 macOS 창 */
+.rph-sw-shell[data-rph-theme="kuromi"] {
+  --cs-sheet: #faf7ff;
+  --cs-card: #ffffff;
+  --cs-line: rgba(127, 92, 201, 0.16);
+  --cs-line2: rgba(127, 92, 201, 0.10);
+  --cs-fg: #3f2d6e;
+  --cs-fg2: #69559c;
+  --cs-muted: #8b79ba;
+  --cs-accent: #7f5cc9;
+  --sw-side: #f2ebff;
+  --sw-elev: #ffffff;
+  --sw-elev2: #ebe1ff;
+  --sw-sel: #e5d6ff;
+  --sw-hover: rgba(127, 92, 201, 0.07);
+  --sw-fill: #7f5cc9;
+  --sw-swon: #8f6be0;
+  --sw-swoff: #d9cef2;
+  --sw-track: #ede5fc;
+  --sw-b1: #7f5cc9;
+  --sw-b2: #e374b2;
+  --sw-b3: #8fa3e8;
+  --sw-b4: #cbb6f8;
+}
+
+/* 4) 마이멜로디 테마: 파스텔 딸기우유 & 피치 블라썸 macOS 창 */
+.rph-sw-shell[data-rph-theme="mymelody"] {
+  --cs-sheet: #fff8fb;
+  --cs-card: #ffffff;
+  --cs-line: rgba(204, 92, 140, 0.16);
+  --cs-line2: rgba(204, 92, 140, 0.10);
+  --cs-fg: #612743;
+  --cs-fg2: #944f6f;
+  --cs-muted: #b37893;
+  --cs-accent: #cc5c8c;
+  --sw-side: #ffecf3;
+  --sw-elev: #ffffff;
+  --sw-elev2: #ffdce9;
+  --sw-sel: #ffd1e3;
+  --sw-hover: rgba(204, 92, 140, 0.07);
+  --sw-fill: #cc5c8c;
+  --sw-swon: #df6b9d;
+  --sw-swoff: #f2cadb;
+  --sw-track: #fce3ee;
+  --sw-b1: #cc5c8c;
+  --sw-b2: #f089b5;
+  --sw-b3: #efb08c;
+  --sw-b4: #f7c4da;
+}
+
+/* 5) 시나모롤 테마: 밀키 베이비 스카이 & 솜사탕 구름 macOS 창 */
+.rph-sw-shell[data-rph-theme="cinnamoroll"] {
+  --cs-sheet: #f7fbff;
+  --cs-card: #ffffff;
+  --cs-line: rgba(88, 147, 204, 0.17);
+  --cs-line2: rgba(88, 147, 204, 0.10);
+  --cs-fg: #2b4e73;
+  --cs-fg2: #557ca3;
+  --cs-muted: #7da0c4;
+  --cs-accent: #5893cc;
+  --sw-side: #ebf5ff;
+  --sw-elev: #ffffff;
+  --sw-elev2: #daedff;
+  --sw-sel: #cde6ff;
+  --sw-hover: rgba(88, 147, 204, 0.08);
+  --sw-fill: #5893cc;
+  --sw-swon: #68a4de;
+  --sw-swoff: #c8dff5;
+  --sw-track: #e1f0fc;
+  --sw-b1: #5893cc;
+  --sw-b2: #85baed;
+  --sw-b3: #f09bc0;
+  --sw-b4: #badbfa;
+}
+
+/* 6) 케로피 테마: 메론우유 민트 & 버터크림 macOS 창 */
+.rph-sw-shell[data-rph-theme="keroppi"] {
+  --cs-sheet: #f7fdf9;
+  --cs-card: #ffffff;
+  --cs-line: rgba(82, 156, 107, 0.17);
+  --cs-line2: rgba(82, 156, 107, 0.10);
+  --cs-fg: #255235;
+  --cs-fg2: #4f8060;
+  --cs-muted: #76a385;
+  --cs-accent: #529c6b;
+  --sw-side: #ebfaef;
+  --sw-elev: #ffffff;
+  --sw-elev2: #d8f3e0;
+  --sw-sel: #c9eed4;
+  --sw-hover: rgba(82, 156, 107, 0.08);
+  --sw-fill: #529c6b;
+  --sw-swon: #62b07c;
+  --sw-swoff: #c4e6cf;
+  --sw-track: #dff5e6;
+  --sw-b1: #529c6b;
+  --sw-b2: #7ec796;
+  --sw-b3: #eb839d;
+  --sw-b4: #b5e8c6;
+}
+
+/* 7) 홈피 밤 모드(dark): 딥 벨벳 플럼 & 로즈 라벤더 macOS 창 */
+.rph-sw-shell[data-rph-theme="dark"] {
+  --cs-sheet: #19132b;
+  --cs-card: #241c3d;
+  --cs-line: rgba(196, 168, 255, 0.14);
+  --cs-line2: rgba(196, 168, 255, 0.09);
+  --cs-fg: #f3ecff;
+  --cs-fg2: #c5b4e8;
+  --cs-muted: #9583bd;
+  --cs-accent: #f092c8;
+  --sw-side: #201836;
+  --sw-elev: #2b2247;
+  --sw-elev2: #382c5c;
+  --sw-sel: rgba(196, 168, 255, 0.18);
+  --sw-hover: rgba(196, 168, 255, 0.08);
+  --sw-fill: #7f5cc9;
+  --sw-swon: #b18cf5;
+  --sw-swoff: rgba(196, 168, 255, 0.22);
+  --sw-track: rgba(196, 168, 255, 0.12);
+  --sw-b1: #a482f0;
+  --sw-b2: #f092c8;
+  --sw-b3: #83a8f0;
+  --sw-b4: #655294;
 }

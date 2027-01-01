@@ -794,8 +794,111 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
+  flex-wrap: nowrap;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.story-home-feed-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.story-feed-count {
+  font-family: var(--font);
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--label);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  flex: none;
+}
+.story-home-controls {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: nowrap;
+  margin-left: auto;
+  min-width: 0;
+}
+.story-home-controls .gnb-search-pill {
+  flex: 0 1 200px;
+  min-width: 120px;
+  max-width: 220px;
+}
+.story-home-controls #btnNewStoryTop {
+  flex: none;
+}
+.story-sort-select {
+  height: 31px;
+  padding: 0 24px 0 9px;
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--label);
+  background-color: var(--panel);
+  border: 1px solid var(--input-border);
+  cursor: pointer;
+  width: auto;
+  flex: none;
+}
+@media (max-width: 720px) {
+  .story-home-toolbar,
+  .story-home-controls {
+    flex-wrap: wrap;
+  }
+  .story-home-controls .gnb-search-pill {
+    flex: 1 1 160px;
+    max-width: none;
+  }
+}
+.side-sec-toggle {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  color: var(--label-2);
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.side-sec-toggle:hover {
+  color: var(--label);
+}
+.side-sec-chev {
+  display: inline-block;
+  font-size: 11px;
+  line-height: 1;
+  transition: transform 0.16s ease;
+}
+.side-sec-chev.is-collapsed {
+  transform: rotate(-90deg);
+}
+.side-sec-icon-btn {
+  appearance: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--label-2);
+  font-family: var(--font);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.side-sec-icon-btn:hover {
+  background: var(--livebar-bg);
+  border-color: var(--win-border);
+  color: var(--label);
 }
 
 .gnb-search-pill {
@@ -1104,24 +1207,28 @@
 }
 
 .poster-footer {
-  padding: 2px 3px 1px;
+  padding: 4px 4px 2px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .poster-title {
-  font-family: var(--font-pixel);
-  font-size: 13px;
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
   color: var(--label);
-  line-height: 1.32;
+  line-height: 1.36;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  word-break: keep-all;
 }
 .poster-meta {
-  font-family: var(--font-pixel);
-  font-size: 11px;
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--label-2);
   display: flex;
   align-items: center;
@@ -1129,6 +1236,24 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* 크랙 '스토리 정보' 컴팩트 헤더 */
+.crack-detail-compact-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 4px;
+}
+.crack-detail-cover-sm {
+  width: 68px;
+  height: 102px;
+  position: relative;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+  border: 1px solid var(--win-border);
+  flex: none;
 }
 
 /* ==================== 크랙 '스토리 정보' 상세 모달 ==================== */
@@ -1236,14 +1361,15 @@
 .drop-banner.dragover { background: var(--livebar-bg); }
 .builder-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
-  overflow-x: auto;
   padding-bottom: 10px;
   margin-bottom: 12px;
   border-bottom: 1px dashed var(--win-border);
-  scrollbar-width: none;
 }
-.builder-tabs::-webkit-scrollbar { display: none; }
+.builder-tabs .cat-pill {
+  padding: 0 10px;
+}
 .builder-section { display: flex; flex-direction: column; gap: 12px; max-width: 940px; min-width: 0; }
 .builder-section > * { flex: none; }
 .field-block { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
@@ -3157,4 +3283,270 @@
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+/* ==================== v4.3 Apple HIG 버튼 3계층 (아이콘+텍스트 > 텍스트 > 아이콘만) & 사용량 대시보드 ==================== */
+/* 계층 1: 아이콘 + 텍스트 Primary CTA (솔리드 강조, 시각적 최우선) */
+.btn.primary {
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(40, 20, 80, 0.10);
+}
+/* 계층 2: 텍스트 보조 버튼 (배경 대비를 낮춰 Primary와 절대 경쟁하지 않음) */
+.btn:not(.primary):not(.danger) {
+  font-weight: 500;
+  border-color: var(--border-subtle);
+}
+.btn:not(.primary):not(.danger):hover:not(:disabled) {
+  border-color: var(--win-border);
+}
+/* 계층 3: 아이콘 전용 유틸리티 버튼 (평소 테두리/배경 없는 고스트, 호버 시에만 은은하게 반응) */
+.tbtn.icon,
+.room-more-btn {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+.room-item .room-more-btn {
+  opacity: 0;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+.room-item:hover .room-more-btn,
+.room-item .room-more-btn:focus-visible,
+.folder-row:hover .room-more-btn {
+  opacity: 1;
+}
+.poster-quick-btns {
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.crack-poster-card:hover .poster-quick-btns,
+.crack-poster-card:focus-within .poster-quick-btns {
+  opacity: 1;
+}
+@media (hover: none) {
+  .room-item .room-more-btn,
+  .poster-quick-btns {
+    opacity: 0.92;
+  }
+}
+
+/* 홈피버전 내 서재도 크랙 UX 흐름(원형 38px 썸네일 + Pretendard 가독성 + 깔끔한 행 간격)과 통일하되 파스텔 색감 유지 */
+html:not([data-shell="crack"]) .room-thumb {
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  font-family: var(--font);
+  font-weight: 700;
+}
+html:not([data-shell="crack"]) .folder-collage {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+}
+html:not([data-shell="crack"]) .room-title,
+html:not([data-shell="crack"]) .folder-name {
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 700;
+}
+html:not([data-shell="crack"]) .room-item,
+html:not([data-shell="crack"]) .folder-row {
+  border-color: transparent;
+  background: transparent;
+  padding: 6px 7px;
+}
+html:not([data-shell="crack"]) .room-item:hover,
+html:not([data-shell="crack"]) .folder-row:hover {
+  background: var(--livebar-bg);
+  border-color: var(--border-subtle);
+}
+html:not([data-shell="crack"]) .room-item.on,
+html:not([data-shell="crack"]) .folder-row.on {
+  background: var(--selected-bg);
+  border-color: var(--win-border);
+}
+
+/* Apple HIG / macOS 사용량 대시보드 (설정 > 사용량 / 예상 금액) */
+.hig-usage-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hig-period-seg > button {
+  min-width: 62px;
+}
+.hig-month-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  font-family: var(--font);
+  font-size: 13px;
+}
+.hig-rate-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+}
+.hig-rate-inline .inp {
+  width: 78px;
+  height: 28px;
+  padding: 2px 7px;
+  font-size: 12.5px;
+  text-align: right;
+}
+.hig-usage-hero {
+  display: grid;
+  grid-template-columns: minmax(190px, 1.15fr) minmax(240px, 1.4fr);
+  gap: 12px;
+  padding: 15px 16px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  .hig-usage-hero {
+    grid-template-columns: 1fr;
+  }
+}
+.hig-usage-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.hig-usage-hero-amount {
+  font-family: var(--font);
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--label);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+.hig-usage-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.hig-metric-box {
+  padding: 10px 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--font);
+}
+.hig-metric-box strong {
+  font-size: 14.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+.hig-good {
+  color: var(--up, #2e9e68);
+  font-weight: 650;
+}
+.hig-usage-card {
+  border-radius: 12px;
+  padding: 13px 15px;
+  gap: 10px;
+  font-family: var(--font);
+}
+.hig-model-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hig-model-row {
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.hig-model-row-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.hig-model-cost {
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  color: var(--label);
+}
+.hig-model-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.hig-model-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+.hig-hist-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hig-hist-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  background: var(--panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+.hig-hist-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hig-hist-title-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hig-task-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--accent-soft);
+  color: var(--label);
+}
+.hig-task-pill.is-aux {
+  background: var(--panel-2);
+  color: var(--label-2);
+  border: 1px solid var(--border-subtle);
+}
+.hig-hist-cost {
+  flex: none;
+  font-size: 13.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
 }

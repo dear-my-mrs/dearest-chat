@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>스토리 홈</title>
-  <meta name="description" content="2D 파스텔 픽셀 OS · 쿠로미 · 마이멜로디 · 시나모롤 · 케로피 스토리 채팅">
+  <meta name="description" content="2D 파스텔 픽셀 OS / 쿠로미 / 마이멜로디 / 시나모롤 / 케로피 스토리 채팅">
   <meta name="theme-color" content="#f3ecff" id="themeColorMeta">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=4.2.1" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.3.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.2.1" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=4.2.1">
-  <link rel="stylesheet" href="./css/app.css?v=4.2.1">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.2.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.3.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/app.css?v=4.3.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.3.0">
   <script>
     try {
       var _qs = location.search || '';
@@ -39,10 +39,10 @@
   </script>
 </head>
 <body>
-  <!-- 파스텔 도트 방 바탕화면 (홈피버전 전용 · 크랙버전에서는 완전 숨김) -->
+  <!-- 파스텔 도트 방 바탕화면 (홈피버전 전용 / 크랙버전에서는 완전 숨김) -->
   <div class="nso-desktop-bg" aria-hidden="true"></div>
 
-  <!-- ==================== 크랙버전 상단 56px GNB 바 (크랙 실화면 1:1 · 캐릭터 탭 제거) ==================== -->
+  <!-- ==================== 크랙버전 상단 56px GNB 바 ==================== -->
   <header id="crackTopGnb" class="crack-only-ui">
     <div class="cr-gnb-left">
       <button type="button" class="cr-gnb-icon-btn" id="btnCrackSidebarToggle" title="사이드바 접기/펼치기" aria-label="사이드바 접기/펼치기">
@@ -62,17 +62,17 @@
     <div class="cr-gnb-right">
       <label class="cr-gnb-search">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/></svg>
-        <input type="search" id="inpCrackGnbSearch" placeholder="검색어를 입력해 주세요">
+        <input type="search" id="inpCrackGnbSearch" placeholder="작품 제목 검색">
       </label>
-      <button type="button" class="cr-gnb-pill" id="btnCrackThemeToggle" title="라이트 / 다크 모드 즉시 전환">
+      <button type="button" class="cr-gnb-pill" id="btnCrackThemeToggle" title="라이트 / 다크 모드 전환">
         <span id="lblCrackThemeToggle">라이트</span>
       </button>
       <button type="button" class="cr-gnb-pill" id="btnSwitchToHomeMode" title="산리오 파스텔 픽셀 홈피버전으로 전환">
         <span>홈피버전</span>
       </button>
-      <button type="button" class="cr-gnb-pill" id="btnCrackOpenSettings" title="AI 연결 · 내 계정 설정">
+      <button type="button" class="cr-gnb-pill" id="btnCrackOpenSettings" title="AI 연결 / 설정">
         <span class="dot ok" id="crackGnbApiDot"></span>
-        <span>AI · 설정</span>
+        <span>AI / 설정</span>
       </button>
     </div>
   </header>
@@ -80,7 +80,7 @@
   <div id="appShell" class="crack-shell">
     <div id="mobileSideBackdrop" class="mobile-side-backdrop" hidden></div>
 
-    <!-- ==================== 1열: 맨 왼쪽 픽셀 아이콘 GNB (항상 고정 · 스토리홈 / 스토리제작 / 프로필 / 로그 / 설정 / 사용법) ==================== -->
+    <!-- ==================== 1열: 맨 왼쪽 픽셀 아이콘 GNB (중복 사용법 버튼 제거 — 설정 내부 단일 제공) ==================== -->
     <nav class="nso-desk-shortcuts" id="leftIconGnb" aria-label="메인 GNB">
       <button type="button" class="desk-ico-btn on" data-nav="stories" id="navBtnStories">
         <img src="./icons/px/kuromi/px_stream.png" alt="">
@@ -98,17 +98,13 @@
         <img src="./icons/px/kuromi/px_letter.png" alt="">
         <span>로그 가져오기</span>
       </button>
-      <button type="button" class="desk-ico-btn" id="btnOpenSettings" title="AI 연결 · 내 계정 설정">
+      <button type="button" class="desk-ico-btn" id="btnOpenSettings" title="AI 연결 / 내 계정 / 사용법 설정">
         <img src="./icons/px/kuromi/px_key.png" alt="">
         <span>설정</span>
       </button>
-      <button type="button" class="desk-ico-btn" id="btnOpenTutorialSide" title="따라하기 사용법 가이드">
-        <img src="./icons/px/kuromi/px_book.png" alt="">
-        <span>사용법</span>
-      </button>
     </nav>
 
-    <!-- ==================== 2열: 내 서재 픽셀 창 (오직 서재만! 프로필 카드 + 최근 대화 / 보관함, « 접기 가능) ==================== -->
+    <!-- ==================== 2열: 내 서재 (크랙 UX 1:1 보관함 접기/펼치기 + 최근 대화) ==================== -->
     <aside class="crack-sidebar" id="leftSidebar">
       <div class="nso-win-titlebar">
         <div class="nso-win-title" id="btnBrandHome" style="cursor:pointer" title="스토리 홈으로">
@@ -116,19 +112,17 @@
           <span>내 서재</span>
         </div>
         <div class="win-ctrl-cluster">
-          <button type="button" class="win-collapse-pill" id="btnToggleSidebar" title="내 서재 창 접기">«</button>
+          <button type="button" class="win-ctrl-btn" id="btnToggleSidebar" title="내 서재 접기" aria-label="내 서재 접기">«</button>
         </div>
       </div>
 
       <div class="crack-side-body">
-        <!-- 크랙버전 전용 좌측 상단 언더라인 탭 (크랙 실화면 동일: 에피소드 단일 탭) -->
         <div class="crack-side-top-tabs crack-only-ui" role="tablist">
           <button type="button" class="cr-side-utab on" data-cr-sidetab="all">에피소드</button>
         </div>
 
         <div class="side-top-zone">
-          <!-- 내 서재 프로필 카드 -->
-          <div class="mascot-card" id="btnProfilePopover" title="내 계정 · 동기화 · 로그아웃">
+          <div class="mascot-card" id="btnProfilePopover" title="내 계정 / 동기화 / 로그아웃">
             <img src="./icons/theme/kuromi_10.png" alt="" class="mascot-card-ribbon" id="sideRibbonSticker">
             <div class="mascot-gif-box">
               <img src="./icons/theme/kuromi_01.png" alt="" id="sideAnimMascot">
@@ -144,32 +138,33 @@
         </div>
 
         <div class="side-scroll-area">
-          <!-- 1) 위쪽: 보관함 (항상 표시) -->
+          <!-- 1) 위쪽: 보관함 (크랙 동일 접기/펼치기 + 우측 아이콘 추가 버튼) -->
           <div class="side-section" id="sideFoldersSection">
             <div class="side-sec-head">
-              <span>♥ 보관함</span>
-              <div style="display:flex;align-items:center;gap:4px">
-                <button type="button" class="tbtn small" id="btnResetFolderFilter" hidden>전체 보기</button>
-                <button type="button" class="tbtn small" id="btnCreateFolderInline" title="새 보관함 만들기">+ 새 보관함</button>
-              </div>
+              <button type="button" class="side-sec-toggle" id="btnToggleFoldersCollapse" aria-expanded="true">
+                <span>보관함</span>
+                <svg class="side-sec-chev" id="icoFoldersChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="tbtn icon side-sec-icon-btn" id="btnCreateFolderInline" title="새 보관함 만들기" aria-label="새 보관함 만들기">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/>
+                  <path d="M12 10.5v5.5M9.25 13.25h5.5"/>
+                </svg>
+              </button>
             </div>
             <div id="sideFolderList" class="side-folder-list"></div>
           </div>
 
-          <!-- 2) 아래쪽: 최근 대화 (항상 표시) -->
-          <div class="side-section" id="sideEpisodesSection" style="border-top:1px dashed var(--win-border);padding-top:10px;margin-top:4px">
+          <!-- 2) 아래쪽: 최근 대화 (크랙 동일 깔끔한 단일 리스트) -->
+          <div class="side-section" id="sideEpisodesSection">
             <div class="side-sec-head">
-              <span id="sideChatListLabel">♥ 최근 대화 (<span id="cntChats">0</span>)</span>
-            </div>
-            <div id="activeFolderNotice" hidden class="active-folder-bar">
-              <span id="lblActiveFolderName">보관함</span>
-              <button type="button" class="tbtn small" id="btnClearActiveFolderInline" style="min-height:20px;padding:1px 5px">전체 보기</button>
+              <span id="sideChatListLabel">최근 대화</span>
             </div>
             <div class="side-rooms" id="sideRoomList"></div>
           </div>
         </div>
 
-        <!-- 크랙버전 좌측 하단 플로팅 보관함 만들기 40x40 원형 FAB (크랙 실화면 1:1) -->
+        <!-- 크랙버전 좌측 하단 플로팅 보관함 만들기 40x40 원형 FAB -->
         <button type="button" class="cr-side-fab crack-only-ui" id="btnCrackCreateFolderFab" title="보관함 만들기" aria-label="보관함 만들기">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/>
@@ -179,69 +174,60 @@
       </div>
     </aside>
 
-    <!-- ==================== 3열: 우측 메인 픽셀 창 (스토리 홈 / 스토리 제작 / 대화 프로필 / 대화방) ==================== -->
+    <!-- ==================== 3열: 우측 메인 창 ==================== -->
     <div class="crack-main-col">
-      <!-- 파스텔 픽셀 타이틀 바 ('디어리스트 챗 — ' 접두사 완전 제거!) -->
       <div class="nso-win-titlebar">
         <div class="nso-win-title">
-          <button type="button" class="win-collapse-pill" id="btnExpandSidebarTop" title="내 서재 펼치기">» 내 서재</button>
+          <button type="button" class="win-ctrl-btn" id="btnExpandSidebarTop" title="내 서재 펼치기" aria-label="내 서재 펼치기">»</button>
           <img src="./icons/theme/kuromi_08.png" alt="" width="15" height="15" class="px-img" id="winTitleHeart">
           <span id="winMainTitle">스토리 홈</span>
         </div>
         <div class="win-ctrl-cluster">
-          <button type="button" class="win-collapse-pill" id="btnSwitchToCrackMode" title="크랙버전으로 전환">✦ 크랙버전</button>
-          <button type="button" class="win-ctrl-btn" id="btnTrayNight" title="밤 모드 전환">☾</button>
-          <button type="button" class="win-collapse-pill hide-sm" id="btnOpenTutorialTop" title="따라하기 사용법">? 사용법</button>
-          <button type="button" class="win-ctrl-btn hide-sm" id="btnWinMaximize" title="창 최대화 / 바탕화면 보기">□</button>
-          <button type="button" class="win-ctrl-btn" id="btnWinGoHome" title="스토리 홈으로">×</button>
+          <button type="button" class="win-collapse-pill" id="btnSwitchToCrackMode" title="크랙버전으로 전환">크랙버전</button>
+          <button type="button" class="win-ctrl-btn" id="btnTrayNight" title="밤 모드 전환" aria-label="밤 모드 전환">☾</button>
+          <button type="button" class="win-ctrl-btn hide-sm" id="btnWinMaximize" title="창 최대화" aria-label="창 최대화">□</button>
+          <button type="button" class="win-ctrl-btn" id="btnWinGoHome" title="스토리 홈으로" aria-label="스토리 홈으로">×</button>
         </div>
       </div>
 
-      <!-- 모바일 상단 바 (860px 이하에서만 표시 · 불투명 고정 헤더로 iOS 상단 블러 방지) -->
+      <!-- 모바일 상단 바 -->
       <div class="mobile-top-strip">
-        <button type="button" class="btn sm" id="btnMobileMenu">☰ 서재</button>
+        <button type="button" class="tbtn icon" id="btnMobileMenu" aria-label="내 서재 열기">☰</button>
         <span style="font-family:var(--font-pixel);font-size:13.5px;flex:1;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="mobileTopTitle">스토리 홈</span>
-        <button type="button" class="btn sm" id="btnProfileMobile" title="내 서재 · 설정">
-          <img src="./icons/theme/kuromi_01.png" alt="" width="16" height="16" class="px-img" id="gnbProfileImg">
+        <button type="button" class="tbtn icon" id="btnProfileMobile" title="내 서재 / 설정" aria-label="내 서재 / 설정">
+          <img src="./icons/theme/kuromi_01.png" alt="" width="18" height="18" class="px-img" id="gnbProfileImg">
         </button>
       </div>
 
-      <!-- ==================== 메인 픽셀 캔버스 ==================== -->
+      <!-- ==================== 메인 캔버스 ==================== -->
       <main class="crack-stage">
-        <!-- 1. 스토리 홈 -->
+        <!-- 1. 스토리 홈 (크랙 내 피드 전체 목록 UX: 전체 N + 검색 + 정렬 + 단일 Primary CTA, 해시태그/가이드 배너 제거) -->
         <section class="view-pane" id="viewStories">
           <div class="scroll-body">
-            <!-- 처음 방문해 AI 키가 아직 없을 때만 1줄 표시 (키 입력 즉시 자동 숨김) -->
-            <div class="slim-setup-bar" id="slimSetupBanner" hidden>
-              <span>대화에 사용할 AI 키를 한 번만 연결하면 바로 시작할 수 있어요.</span>
-              <div style="display:flex;gap:6px">
-                <button type="button" class="btn sm" id="btnSlimTutorial">? 따라하기</button>
-                <button type="button" class="btn sm primary" id="btnHeroApiSetup">AI 연결하기</button>
-              </div>
-            </div>
-
             <div class="story-home-toolbar">
-              <div class="gnb-search-pill">
-                <span id="searchPxSlot" class="gnb-search-ico"></span>
-                <input type="search" id="inpStorySearch" placeholder="스토리 제목 · 태그 검색…">
+              <div class="story-feed-count">
+                <span>전체</span>
+                <strong id="cntStories">0</strong>
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                <span class="sub small" style="font-family:var(--font-pixel)">총 <b id="cntStories">0</b>편</span>
-                <button type="button" class="btn sm soft" id="btnBulkStoryAccess" hidden title="가입한 멤버(별명)별로 내 작품 공개 여부를 한 번에 켜고 끄기">
-                  <span>공개 멤버 관리</span>
-                </button>
-                <button type="button" class="btn sm primary" id="btnNewStoryTop">
-                  <img src="./icons/px/kuromi/px_quill.png" alt="" width="14" height="14" class="px-img">
-                  <span>+ 스토리 올리기</span>
-                </button>
-              </div>
-            </div>
 
-            <!-- 카테고리 태그 바 -->
-            <div class="crack-cat-strip" id="segStoryFilter">
-              <button type="button" class="cat-pill on" data-filter="all">전체</button>
-              <button type="button" class="cat-pill" data-filter="recent">최근 플레이</button>
-              <span id="dynamicTagPills" style="display:contents"></span>
+              <div class="story-home-controls">
+                <label class="gnb-search-pill">
+                  <span id="searchPxSlot" class="gnb-search-ico"></span>
+                  <input type="search" id="inpStorySearch" placeholder="제목 검색">
+                </label>
+
+                <select class="inp story-sort-select" id="selStorySort" aria-label="정렬 기준">
+                  <option value="latest">최신순</option>
+                  <option value="recent_chat">최근 대화순</option>
+                  <option value="title_asc">가나다순</option>
+                  <option value="title_desc">가나다역순</option>
+                </select>
+
+                <button type="button" class="btn sm primary" id="btnNewStoryTop">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>스토리 올리기</span>
+                </button>
+              </div>
             </div>
 
             <div id="storyGrid" class="crack-poster-grid"></div>
@@ -254,17 +240,15 @@
             <div class="feed-sec-head">
               <div>
                 <h2 class="feed-sec-title">
-                  <img src="./icons/px/kuromi/px_chat.png" alt="" width="20" height="20" class="px-img">
                   <span>내 대화 목록</span>
                 </h2>
-                <span class="sub small">내 계정에만 비공개로 자동 저장되는 대화들이에요.</span>
               </div>
-              <button type="button" class="btn sm soft" id="btnImportChatLog">+ 크랙 로그 가져오기</button>
+              <button type="button" class="btn sm soft" id="btnImportChatLog">로그 가져오기</button>
             </div>
 
             <div class="filter-bar">
               <div class="search-box">
-                <input type="search" id="inpChatSearch" placeholder="대화 제목, 작품명 검색…">
+                <input type="search" id="inpChatSearch" placeholder="대화 제목 검색">
               </div>
               <div id="chatViewFolderPills" class="crack-cat-strip" style="margin:0;padding:0;border:0"></div>
             </div>
@@ -273,26 +257,27 @@
           </div>
         </section>
 
-        <!-- 3. 스토리 제작 · 수정 -->
+        <!-- 3. 스토리 제작 / 수정 (이벤트 탭 완전 제거, HIG 버튼 계층 적용) -->
         <section class="view-pane" id="viewBuilder" hidden>
           <div class="sub-view-toolbar">
-            <button type="button" class="btn sm" id="btnBuilderCancel">← 내 작품</button>
+            <button type="button" class="btn sm" id="btnBuilderCancel">취소</button>
             <h2 id="builderHeading" class="sub-view-title">
-              <img src="./icons/px/kuromi/px_quill.png" alt="" width="18" height="18" class="px-img">
               <span>스토리 제작</span>
             </h2>
             <div class="spacer"></div>
             <button type="button" class="btn sm danger" id="btnBuilderDelete" hidden>삭제</button>
-            <button type="button" class="btn sm primary" id="btnBuilderSave">저장하기</button>
+            <button type="button" class="btn sm primary" id="btnBuilderSave">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5L20 7"/></svg>
+              <span>저장하기</span>
+            </button>
           </div>
           <div class="scroll-body">
             <div class="builder-tabs" id="builderTabs">
-              <button type="button" class="cat-pill on" data-btab="meta">기본 정보 · 공개 범위</button>
+              <button type="button" class="cat-pill on" data-btab="meta">기본 정보 / 공개 범위</button>
               <button type="button" class="cat-pill" data-btab="main">스토리 설정</button>
               <button type="button" class="cat-pill" data-btab="start">시작 설정 (<span id="bCntStart">1</span>)</button>
               <button type="button" class="cat-pill" data-btab="keyword">키워드북 (<span id="bCntKeyword">0</span>)</button>
               <button type="button" class="cat-pill" data-btab="shortcut">단축어 (<span id="bCntShortcut">0</span>)</button>
-              <button type="button" class="cat-pill" data-btab="event">이벤트 (<span id="bCntEvent">0</span>)</button>
               <button type="button" class="cat-pill" data-btab="media">상황 이미지 (<span id="bCntMedia">0</span>)</button>
             </div>
 
@@ -306,18 +291,19 @@
             <div class="feed-sec-head">
               <div>
                 <h2 class="feed-sec-title">
-                  <img src="./icons/px/kuromi/px_persona.png" alt="" width="20" height="20" class="px-img">
                   <span>대화 프로필</span>
                 </h2>
-                <span class="sub small">이야기 속 주인공(나)의 이름과 성별, 특징을 적어 두면 대화에 자동으로 반영돼요.</span>
               </div>
-              <button type="button" class="btn sm primary" id="btnAddPersona">+ 새 프로필 추가</button>
+              <button type="button" class="btn sm primary" id="btnAddPersona">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                <span>프로필 추가</span>
+              </button>
             </div>
             <div id="personaListWrap" class="builder-section"></div>
           </div>
         </section>
 
-        <!-- 5. 대화방 (크랙 실화면 1:1 레이아웃 + 하단 모델선택-보내기 사이 RP 도우미 버튼) -->
+        <!-- 5. 대화방 -->
         <section class="view-pane" id="viewChatRoom" data-chat-mode="crack_light" hidden>
           <div class="chat-layout">
             <canvas id="weatherCanvas"></canvas>
@@ -337,7 +323,7 @@
                 <button type="button" class="crack-hdr-icon-btn" id="btnToggleRoomSearch" title="메시지 검색" aria-label="메시지 검색">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
                 </button>
-                <button type="button" class="crack-hdr-icon-btn" id="btnToggleDrawer" title="사이드 패널 열기" aria-label="사이드 패널 열기">
+                <button type="button" class="crack-hdr-icon-btn" id="btnToggleDrawer" title="채팅방 설정 열기" aria-label="채팅방 설정 열기">
                   <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="9"/>
                     <circle cx="8.5" cy="12" r="1" fill="currentColor" stroke="none"/>
@@ -348,7 +334,7 @@
               </header>
 
               <div class="chat-find-bar" id="chatFindBar" hidden>
-                <input type="search" class="inp" id="inpRoomMsgSearch" placeholder="이 대화방 내용 검색…">
+                <input type="search" class="inp" id="inpRoomMsgSearch" placeholder="대화 내용 검색">
                 <span class="small sub" id="lblRoomSearchCnt"></span>
                 <button type="button" class="crack-hdr-icon-btn" id="btnCloseRoomSearch" aria-label="검색 닫기">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6.5 6.5 17.5 17.5M17.5 6.5 6.5 17.5"/></svg>
@@ -394,8 +380,8 @@
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                           </button>
 
-                          <!-- 크랙 RP 도우미 원본 위치: 모델 선택과 보내기 버튼 정중앙! -->
-                          <button type="button" class="rph-mon-btn" id="btnRpHelperMonitor" title="크랙 RP 도우미" aria-label="크랙 RP 도우미">
+                          <!-- 크랙 RP 도우미 원본 위치: 모델 선택과 보내기 버튼 정중앙 -->
+                          <button type="button" class="rph-mon-btn" id="btnRpHelperMonitor" title="RP 도우미" aria-label="RP 도우미">
                             <svg class="rph-mon-gauge" viewBox="0 0 32 32" aria-hidden="true">
                               <circle class="trk" cx="16" cy="16" r="13"/>
                               <circle class="val" id="rphMonArc" cx="16" cy="16" r="13"/>
@@ -417,7 +403,7 @@
               </footer>
             </div>
 
-            <!-- 우측 사이드 패널 (실제 크랙 260px 패널 1:1 레이아웃) -->
+            <!-- 우측 사이드 패널 (크랙 260px 패널 1:1) -->
             <aside class="chat-drawer" id="chatDrawer" hidden>
               <div class="drawer-head">
                 <div class="drawer-story-profile">
@@ -425,7 +411,7 @@
                   <div style="flex:1;min-width:0">
                     <div style="display:flex;align-items:center;gap:5px">
                       <strong id="drawerEpisodeTitle" style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">대화방</strong>
-                      <button type="button" class="crack-hdr-icon-btn" id="btnRenameRoomInline" title="대화방 제목 바꾸기" style="width:22px;height:22px">
+                      <button type="button" class="crack-hdr-icon-btn" id="btnRenameRoomInline" title="대화방 제목 바꾸기" aria-label="대화방 제목 바꾸기" style="width:22px;height:22px">
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.8 4.6a2 2 0 0 1 2.8 2.8L7.9 17.1 4.2 18l.9-3.7 9.7-9.7Z"/></svg>
                       </button>
                     </div>
@@ -444,7 +430,7 @@
     </div>
   </div>
 
-  <!-- ==================== iOS 모바일 하단 픽셀 탭 바 ==================== -->
+  <!-- ==================== iOS 모바일 하단 탭 바 ==================== -->
   <nav class="ios-tabbar" id="iosTabbar">
     <button type="button" class="ios-tab on" data-nav="stories">
       <img src="./icons/px/kuromi/px_stream.png" alt="" class="ios-px">
@@ -464,23 +450,23 @@
     </button>
   </nav>
 
-  <!-- ==================== 공통 모달 · 튜토리얼 스포트라이트 컨테이너 ==================== -->
+  <!-- ==================== 공통 모달 / 튜토리얼 스포트라이트 컨테이너 ==================== -->
   <div id="modalRoot" class="modal-backdrop" hidden></div>
   <div id="popoverRoot" class="popover-panel" hidden></div>
   <div id="lightboxRoot" class="lightbox" hidden></div>
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=4.2.1"></script>
-  <script src="./js/qr-sync.js?v=4.2.1"></script>
-  <script src="./js/crack-txt-parser.js?v=4.2.1"></script>
-  <script src="./js/renderer.js?v=4.2.1"></script>
-  <script src="./js/storage.js?v=4.2.1"></script>
-  <script src="./js/crack-log-importer.js?v=4.2.1"></script>
-  <script src="./js/llm.js?v=4.2.1"></script>
-  <script src="./js/rp-helper.js?v=4.2.1"></script>
-  <script src="./js/fx-painter.js?v=4.2.1"></script>
-  <script src="./js/tutorial.js?v=4.2.1"></script>
-  <script src="./js/app.js?v=4.2.1"></script>
+  <script src="./js/pixel-icons.js?v=4.3.0"></script>
+  <script src="./js/qr-sync.js?v=4.3.0"></script>
+  <script src="./js/crack-txt-parser.js?v=4.3.0"></script>
+  <script src="./js/renderer.js?v=4.3.0"></script>
+  <script src="./js/storage.js?v=4.3.0"></script>
+  <script src="./js/crack-log-importer.js?v=4.3.0"></script>
+  <script src="./js/llm.js?v=4.3.0"></script>
+  <script src="./js/rp-helper.js?v=4.3.0"></script>
+  <script src="./js/fx-painter.js?v=4.3.0"></script>
+  <script src="./js/tutorial.js?v=4.3.0"></script>
+  <script src="./js/app.js?v=4.3.0"></script>
 </body>
 </html>
