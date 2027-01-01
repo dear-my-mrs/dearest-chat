@@ -446,7 +446,11 @@
 
   function normalizeStoryVisibilityRecord(story) {
     const rawVis = String(story?.visibility || '').trim().toLowerCase();
+    const rawScope = String(story?.visibilityScope || '').trim().toLowerCase();
     const myBare = normalizeUserId(loadGDriveSession()?.userId || '');
+    const allKnownOthers = (loadGDriveConfig().knownMembers || [])
+      .map((m) => normalizeUserId(m?.userId || ''))
+      .filter((u) => u && u !== myBare);
     const cleanAllow = Array.isArray(story?.allowedUsers)
       ? Array.from(
           new Set(
@@ -457,29 +461,44 @@
         )
       : [];
 
-    if (rawVis === 'private') {
-      return { visibility: 'private', allowedUsers: [], isShared: false };
+    if (rawScope === 'private' || rawVis === 'private') {
+      return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
     }
-    if (rawVis === 'custom') {
+
+    if (rawScope === 'public' || rawVis === 'public' || rawVis === 'all' || (rawVis === '' && story?.isShared === true)) {
+      const snapshot = allKnownOthers.length ? allKnownOthers : cleanAllow;
+      return {
+        visibility: snapshot.length ? 'custom' : 'all',
+        visibilityScope: 'public',
+        allowedUsers: snapshot,
+        isShared: true,
+      };
+    }
+
+    if (rawScope === 'partial') {
       return {
         visibility: cleanAllow.length ? 'custom' : 'private',
+        visibilityScope: 'partial',
         allowedUsers: cleanAllow,
         isShared: cleanAllow.length > 0,
       };
     }
-    if (rawVis === 'all' || (rawVis === '' && story?.isShared === true)) {
-      const snapshot = cleanAllow.length
-        ? cleanAllow
-        : (loadGDriveConfig().knownMembers || [])
-            .map((m) => normalizeUserId(m?.userId || ''))
-            .filter((u) => u && u !== myBare);
+
+    if (rawVis === 'custom') {
+      if (!cleanAllow.length) {
+        return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
+      }
+      const coversAllKnown =
+        allKnownOthers.length > 0 && allKnownOthers.every((u) => cleanAllow.includes(u));
       return {
-        visibility: snapshot.length ? 'custom' : 'private',
-        allowedUsers: snapshot,
-        isShared: snapshot.length > 0,
+        visibility: 'custom',
+        visibilityScope: coversAllKnown ? 'public' : 'partial',
+        allowedUsers: cleanAllow,
+        isShared: true,
       };
     }
-    return { visibility: 'private', allowedUsers: [], isShared: false };
+
+    return { visibility: 'private', visibilityScope: 'private', allowedUsers: [], isShared: false };
   }
 
   function canCurrentUserSeeStory(story, uidNow) {
@@ -489,8 +508,9 @@
     if (owner === uidNow) return true;
     const bareMe = normalizeUserId(uidNow.replace(/^gd:/i, ''));
     const v = normalizeStoryVisibilityRecord(story);
-    if (v.visibility === 'private') return false;
-    if (v.visibility === 'custom') {
+    if (v.visibility === 'private' && v.visibilityScope !== 'public') return false;
+    if (v.visibilityScope === 'public' && !v.allowedUsers.length) return true;
+    if (v.visibility === 'custom' || v.allowedUsers.length) {
       return v.allowedUsers.includes(bareMe);
     }
     return false;
@@ -701,6 +721,7 @@
             id: item.id || item.payload.id,
             ownerId: vis.isShared ? (item.payload.ownerId || uidNow) : uidNow,
             visibility: vis.visibility,
+            visibilityScope: vis.visibilityScope,
             allowedUsers: vis.allowedUsers,
             isShared: vis.isShared,
             updatedAt: Number(item.updatedAt || Date.now()),
@@ -976,6 +997,7 @@
       id: story.id || uid('story'),
       ownerId: story.ownerId || currentUserId(),
       visibility: vis.visibility,
+      visibilityScope: vis.visibilityScope,
       allowedUsers: vis.allowedUsers,
       isShared: vis.isShared,
       updatedAt: skipCloud ? (story.updatedAt || now) : now,

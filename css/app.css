@@ -656,7 +656,25 @@
   align-items: center;
   justify-content: center;
 }
-.folder-collage.single-ico { display: flex; }
+.folder-collage.single-ico {
+  display: flex;
+  color: var(--label-2);
+}
+.folder-collage.single-ico svg {
+  width: 17px !important;
+  height: 17px !important;
+  stroke-width: 1.45 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+  opacity: 0.78;
+}
+.side-sec-icon-btn svg {
+  width: 15px !important;
+  height: 15px !important;
+  stroke-width: 1.45 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+}
 .folder-collage span { width: 100%; height: 100%; background-size: cover; background-position: center; }
 .folder-meta { flex: 1; min-width: 0; }
 .folder-name { font-family: var(--font-pixel); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1207,10 +1225,10 @@
 }
 
 .poster-footer {
-  padding: 4px 4px 2px;
+  padding: 5px 3px 2px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 5px;
 }
 .poster-title {
   font-family: var(--font);
@@ -1232,10 +1250,50 @@
   color: var(--label-2);
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.poster-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.poster-meta-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 21px;
+  padding: 0 7.5px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: var(--panel-2);
+  color: var(--label-2);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+button.poster-meta-chip {
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+button.poster-meta-chip:hover {
+  background: var(--livebar-bg);
+  border-color: var(--win-border);
+  color: var(--label);
+}
+.poster-meta-chip.vis-public {
+  background: var(--accent-soft);
+  border-color: var(--soft-border);
+  color: var(--soft-ink);
+}
+.poster-meta-chip.vis-partial {
+  background: var(--soft-flat);
+  border-color: var(--soft-border);
+  color: var(--soft-ink);
 }
 
 /* 크랙 '스토리 정보' 컴팩트 헤더 */
@@ -2178,7 +2236,7 @@
 
 .popover-panel {
   position: fixed;
-  z-index: 2800;
+  z-index: 3600;
   background: var(--panel);
   border: 1.5px solid var(--win-frame);
   outline: 2px solid var(--window);

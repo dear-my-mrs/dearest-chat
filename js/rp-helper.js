@@ -368,7 +368,7 @@
   }
 
   // 중요: includeDynamicAnchor 기본값을 false로 두어 systemStatic이 턴마다 바뀌지 않고 90% 캐시 적중을 유지하게 함!
-  function buildMemoryPromptBlock(room, ctx = {}, { includeDynamicAnchor = false, useEnPack = false } = {}) {
+  function buildMemoryPromptBlock(room, ctx = {}, { includeDynamicAnchor = false, useEnPack = false, maxChars = 20000 } = {}) {
     if (room?.rpMemoryEnabled === false) return '';
     const mem = room?.rpMemory;
     const flags = normalizeRpFlags(room);
@@ -430,7 +430,12 @@
     ];
     if (usedAnyEnPack) headerLines.push(EN_PACK_GUIDE_NOTE);
 
-    return R.applyMacros(`${headerLines.join('\n')}\n\n${parts.join('\n\n')}\n[비노출 참고 주석 끝]`, ctx);
+    let fullBlock = R.applyMacros(`${headerLines.join('\n')}\n\n${parts.join('\n\n')}\n[비노출 참고 주석 끝]`, ctx);
+    const budgetCap = Math.max(3000, Math.min(50000, Number(maxChars) || 20000));
+    if (fullBlock.length > budgetCap) {
+      fullBlock = `${fullBlock.slice(0, budgetCap - 24).trimEnd()}\n…\n[비노출 참고 주석 끝]`;
+    }
+    return fullBlock;
   }
 
   function getMemoryInjectionStats(room, story, persona, prefs) {
@@ -1800,54 +1805,6 @@ ${draftContent}
     return blocks.join('\n');
   }
 
-  // 크랙 입력창 '추천답변' 버튼용 3가지 추천 대사·지문 생성기 (Opus 대신 저비용 보조 모델 자동 라우팅!)
-  async function generateRecommendedReplies({ story, room, persona, prefs, secrets }) {
-    const userName = persona?.name || room?.userName || '유저';
-    const charName = story?.title || '인물';
-    const ctx = { userName, charName };
-    const recent = (room?.turns || []).slice(-3);
-    const transcript = recent
-      .map((t) => {
-        const rows = [];
-        if (t.user?.content) rows.push(`[${userName}] ${R.splitVisibleAndComments(R.applyMacros(t.user.content, ctx)).visible}`);
-        const rep = (t.replies || [])[t.activeIdx || 0];
-        if (rep?.content) rows.push(`[AI] ${R.splitVisibleAndComments(R.applyMacros(rep.content, ctx)).visible.slice(-950)}`);
-        return rows.join('\n');
-      })
-      .filter(Boolean)
-      .join('\n\n');
-
-    const sys =
-      '너는 크랙 롤플레잉 추천 답변 작성기다. 직전 장면의 마지막 대사·동작에 바로 이어지는 플레이어(주인공)의 응답 선택지 3개를 서로 다른 방향(예: 받아치기/되묻기, 거리 두기/거절, 조건부 수용/적극 행동)으로 작성하라.\n' +
-      '각 선택지는 70~115자 내외로 `*짧은 행동 지문 한 줄.*\n"자연스러운 대사 한 줄"` 형식을 지키고, 성별 고정 호칭(오빠·언니 등)은 피하라. 반드시 JSON 배열 `["선택지1", "선택지2", "선택지3"]`만 출력하라.';
-
-    const recChannel =
-      prefs?.rpSummarizerModel === 'manual_copy' || /_web$/.test(String(prefs?.rpSummarizerModel || ''))
-        ? 'auto_cheap'
-        : prefs?.rpSummarizerModel || 'auto_cheap';
-
-    const res = await runAuxiliaryLlmTask({
-      taskKind: 'recommend',
-      channelPref: recChannel,
-      systemPrompt: sys,
-      userPrompt: `[내 프로필]\n이름: ${userName}${persona?.profile ? `\n${persona.profile.slice(0, 350)}` : ''}\n\n[최근 장면]\n${
-        transcript || '(첫 장면)'
-      }\n\n위 장면에 바로 이어질 서로 다른 결의 추천 답변 3개를 JSON 문자열 배열로만 출력해 줘.`,
-      room,
-      story,
-      prefs,
-      secrets,
-      maxTokens: 1536,
-      temperature: 0.78,
-    });
-
-    const m = String(res.text || '').match(/\[[\s\S]*\]/);
-    if (!m) throw new Error('추천 답변 형식을 읽지 못했습니다.');
-    const arr = JSON.parse(m[0]);
-    if (!Array.isArray(arr) || !arr.length) throw new Error('추천 답변이 비어 있습니다.');
-    return arr.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 3);
-  }
-
   global.DearestRpHelper = {
     DEFAULT_COLAB_NOTEBOOK_URL,
     DEFAULT_USERSCRIPT_PATH,
@@ -1870,7 +1827,6 @@ ${draftContent}
     parseSummaryReplyToMemory,
     organizeRoomMemory,
     rewriteTurnReply,
-    generateRecommendedReplies,
     parseCoachBlocks,
     askRpCoach,
     parseRpHelperFile,

@@ -10,12 +10,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=4.3.1" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.4.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.3.1" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=4.3.1">
-  <link rel="stylesheet" href="./css/app.css?v=4.3.1">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.3.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.4.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=4.4.0">
+  <link rel="stylesheet" href="./css/app.css?v=4.4.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.4.0">
   <script>
     try {
       var _qs = location.search || '';
@@ -146,9 +146,9 @@
                 <svg class="side-sec-chev" id="icoFoldersChev" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
               </button>
               <button type="button" class="tbtn icon side-sec-icon-btn" id="btnCreateFolderInline" title="새 보관함 만들기" aria-label="새 보관함 만들기">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/>
-                  <path d="M12 10.5v5.5M9.25 13.25h5.5"/>
+                <svg class="px-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3.75 7.25A1.75 1.75 0 0 1 5.5 5.5h3.85c.47 0 .91.18 1.24.51l1.15 1.15c.33.33.77.51 1.24.51h5.52a1.75 1.75 0 0 1 1.75 1.75v7.83a1.75 1.75 0 0 1-1.75 1.75H5.5a1.75 1.75 0 0 1-1.75-1.75V7.25Z"/>
+                  <path d="M12 10.75v5M9.5 13.25h5"/>
                 </svg>
               </button>
             </div>
@@ -166,9 +166,9 @@
 
         <!-- 크랙버전 좌측 하단 플로팅 보관함 만들기 40x40 원형 FAB -->
         <button type="button" class="cr-side-fab crack-only-ui" id="btnCrackCreateFolderFab" title="보관함 만들기" aria-label="보관함 만들기">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.2h7.5A2.5 2.5 0 0 1 21 9.7v7.8a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-10Z"/>
-            <path d="M12 10.5v5.5M9.25 13.25h5.5"/>
+          <svg class="px-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.75 7.25A1.75 1.75 0 0 1 5.5 5.5h3.85c.47 0 .91.18 1.24.51l1.15 1.15c.33.33.77.51 1.24.51h5.52a1.75 1.75 0 0 1 1.75 1.75v7.83a1.75 1.75 0 0 1-1.75 1.75H5.5a1.75 1.75 0 0 1-1.75-1.75V7.25Z"/>
+            <path d="M12 10.75v5M9.5 13.25h5"/>
           </svg>
         </button>
       </div>
@@ -352,7 +352,6 @@
               <footer class="composer-wrap">
                 <div class="composer-inner">
                   <div id="chatSlashBar" class="cr-slash-bar" hidden></div>
-                  <div id="chatRecBar" class="cr-rec-bar" hidden></div>
                   <div class="crack-composer-card" id="composerCardBox">
                     <div class="jine-body">
                       <textarea id="chatInput" class="composer-textarea" rows="1" placeholder="메시지 보내기"></textarea>
@@ -364,9 +363,6 @@
                           </button>
                           <button type="button" class="comp-circle-btn" id="btnShortcutMenu" title="단축어 패널 열기" aria-label="단축어 패널 열기">
                             <span class="comp-slash-glyph">/</span>
-                          </button>
-                          <button type="button" class="comp-circle-btn" id="btnRecReplies" title="추천답변" aria-label="추천답변">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.6 3.8L17.5 8.4l-3.9 1.6L12 13.8l-1.6-3.8L6.5 8.4l3.9-1.6L12 3Z"/><path d="M5 17h14M5 20.5h9"/></svg>
                           </button>
                         </div>
 
@@ -457,16 +453,16 @@
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=4.3.1"></script>
-  <script src="./js/qr-sync.js?v=4.3.1"></script>
-  <script src="./js/crack-txt-parser.js?v=4.3.1"></script>
-  <script src="./js/renderer.js?v=4.3.1"></script>
-  <script src="./js/storage.js?v=4.3.1"></script>
-  <script src="./js/crack-log-importer.js?v=4.3.1"></script>
-  <script src="./js/llm.js?v=4.3.1"></script>
-  <script src="./js/rp-helper.js?v=4.3.1"></script>
-  <script src="./js/fx-painter.js?v=4.3.1"></script>
-  <script src="./js/tutorial.js?v=4.3.1"></script>
-  <script src="./js/app.js?v=4.3.1"></script>
+  <script src="./js/pixel-icons.js?v=4.4.0"></script>
+  <script src="./js/qr-sync.js?v=4.4.0"></script>
+  <script src="./js/crack-txt-parser.js?v=4.4.0"></script>
+  <script src="./js/renderer.js?v=4.4.0"></script>
+  <script src="./js/storage.js?v=4.4.0"></script>
+  <script src="./js/crack-log-importer.js?v=4.4.0"></script>
+  <script src="./js/llm.js?v=4.4.0"></script>
+  <script src="./js/rp-helper.js?v=4.4.0"></script>
+  <script src="./js/fx-painter.js?v=4.4.0"></script>
+  <script src="./js/tutorial.js?v=4.4.0"></script>
+  <script src="./js/app.js?v=4.4.0"></script>
 </body>
 </html>

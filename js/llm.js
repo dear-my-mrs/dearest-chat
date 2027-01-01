@@ -1054,6 +1054,7 @@
       const memBlock = global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
         includeDynamicAnchor: false,
         useEnPack: Boolean(prefs?.rpEnPackEnabled),
+        maxChars: Number(prefs?.rpMainBudgetChars) || 20000,
       });
       if (memBlock) staticSystemNoteParts.push(`<long_term_memory>\n${memBlock}\n</long_term_memory>`);
     }

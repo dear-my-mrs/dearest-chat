@@ -723,13 +723,19 @@ html[data-shell="crack"] .folder-collage {
 html[data-shell="crack"] .folder-collage img.px-img {
   display: none;
 }
+html[data-shell="crack"] .folder-collage.single-ico {
+  color: var(--cr-text-secondary);
+}
 html[data-shell="crack"] .folder-collage.single-ico::before {
-  content: "";
-  width: 18px;
-  height: 15px;
-  border-radius: 3px;
-  background: var(--cr-text-tertiary);
-  opacity: 0.45;
+  display: none !important;
+}
+html[data-shell="crack"] .folder-collage.single-ico svg {
+  width: 18px !important;
+  height: 18px !important;
+  stroke-width: 1.4 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
+  opacity: 0.78;
 }
 html[data-shell="crack"] .folder-name {
   font-family: var(--font);
@@ -867,6 +873,13 @@ html[data-shell="crack"] .room-more-btn:hover {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
   z-index: 6;
   transition: transform 0.12s ease, background-color 0.14s ease;
+}
+.cr-side-fab svg {
+  width: 17px !important;
+  height: 17px !important;
+  stroke-width: 1.45 !important;
+  stroke-linecap: round !important;
+  stroke-linejoin: round !important;
 }
 .cr-side-fab:hover {
   background: var(--cr-surface-tertiary);
@@ -1196,6 +1209,31 @@ html[data-shell="crack"] .poster-meta {
   font-family: var(--font);
   color: var(--cr-text-tertiary);
 }
+html[data-shell="crack"] .poster-meta-chip {
+  border-radius: 9999px;
+  height: 22px;
+  padding: 0 8.5px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--cr-surface-tertiary);
+  border: 1px solid var(--cr-outline-tertiary);
+  color: var(--cr-text-secondary);
+}
+html[data-shell="crack"] button.poster-meta-chip:hover {
+  background: var(--cr-surface-secondary);
+  border-color: var(--cr-outline-secondary);
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .poster-meta-chip.vis-public {
+  background: var(--cr-selected);
+  border-color: var(--cr-outline-secondary);
+  color: var(--cr-text-primary);
+}
+html[data-shell="crack"] .poster-meta-chip.vis-partial {
+  background: var(--cr-surface-tertiary);
+  border-color: var(--cr-outline-secondary);
+  color: var(--cr-text-primary);
+}
 html[data-shell="crack"] .sub-card,
 html[data-shell="crack"] .empty-state,
 html[data-shell="crack"] .drop-banner {
@@ -1246,6 +1284,7 @@ html[data-shell="crack"] .modal-footer {
   padding: 12px 20px 16px;
 }
 html[data-shell="crack"] .popover-panel {
+  z-index: 3600;
   background: var(--cr-surface-elevated);
   border: 1px solid var(--cr-outline-tertiary);
   outline: none;
@@ -2236,6 +2275,161 @@ html[data-shell="crack"] #viewChatRoom .drawer-body {
   margin-top: auto;
   padding: 10px 9px 2px;
   font-size: 11px;
+  color: var(--cs-muted);
+}
+.rph-sw-grow {
+  flex: 1 1 auto;
+  min-height: 8px;
+}
+.rph-sw-roombtn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 1px 9px 12px 39px;
+  font-family: var(--f);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--cs-muted);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
+.rph-sw-roombtn:hover {
+  color: var(--cs-fg);
+}
+.rph-sw-ticon {
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--cs-fg2);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex: none;
+}
+.rph-sw-ticon svg {
+  width: 16px;
+  height: 16px;
+}
+.rph-sw-ticon:hover:not(:disabled) {
+  background: var(--sw-hover);
+  color: var(--cs-fg);
+}
+.rph-subtabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  margin: 0 0 16px;
+  border-radius: 9px;
+  background: var(--sw-seg);
+}
+.rph-subtabs > button {
+  appearance: none;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 27px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6.5px;
+  background: transparent;
+  color: var(--cs-fg2);
+  font-family: var(--f);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rph-subtabs > button:hover:not(.on) {
+  color: var(--cs-fg);
+}
+.rph-subtabs > button.on {
+  background: var(--sw-segon);
+  color: var(--sw-segtext);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.rph-cap-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.rph-cap-chips {
+  display: inline-flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.rph-cap-chip {
+  appearance: none;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 0.5px solid var(--cs-line);
+  background: var(--sw-elev);
+  color: var(--cs-fg2);
+  font-family: var(--f);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.rph-cap-chip:hover:not(.is-on) {
+  background: var(--sw-hover);
+  color: var(--cs-fg);
+}
+.rph-cap-chip.is-on {
+  background: var(--sw-fill);
+  border-color: var(--sw-fill);
+  color: #ffffff;
+  font-weight: 650;
+}
+.rph-sw-shell[data-rph-theme="crack_dark"] .rph-cap-chip.is-on {
+  color: #141413;
+}
+.rph-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  background: var(--sw-elev2);
+}
+.rph-stepper > button {
+  appearance: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: var(--sw-elev);
+  color: var(--cs-fg);
+  font-family: var(--f);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.rph-stepper > button:hover:not(:disabled) {
+  background: var(--sw-hover);
+}
+.rph-stepper > strong {
+  min-width: 34px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.rph-foot-note {
+  margin: -10px 4px 18px;
+  font-size: 11.5px;
+  line-height: 1.5;
   color: var(--cs-muted);
 }
 

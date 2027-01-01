@@ -76,8 +76,8 @@
         {
           target: '#composerCardBox',
           prepare: (ctx) => { ctx.ensureDemoOrActiveChat(); },
-          title: '하단 입력창: 단축어(/) / 추천답변 / 모델 선택 / RP 도우미',
-          desc: '입력창 아래에서 상황 지문(*), 단축어(/), 추천답변, 대화 모델과 RP 도우미를 바로 실행합니다.',
+          title: '하단 입력창: 상황 지문(*) / 단축어(/) / 모델 선택 / RP 도우미',
+          desc: '입력창 아래에서 상황 지문(*), 단축어(/), 대화 모델과 RP 도우미를 바로 실행합니다.',
         },
         {
           target: '#btnToggleDrawer',
@@ -89,14 +89,14 @@
     },
     {
       id: 'rp_helper',
-      title: '4. 내장 RP 도우미 / 보조 AI 0원·저비용 요약',
-      summary: '장기 기억 주입 현황 확인, 저비용/코랩/웹 창 요약, 숨김 OOC와 RP 상담을 사용합니다.',
+      title: '4. 내장 RP 도우미 / 10턴 자동 정리 및 요약 AI 연결',
+      summary: 'AI에게 보내는 기억 확인, 10턴 주기 자동 정리, 답변 보정과 내 글 보내기, RP 상담을 사용합니다.',
       steps: [
         {
           target: '#btnRpHelperMonitor',
           prepare: (ctx) => { ctx.ensureDemoOrActiveChat(); },
           title: '모델 선택 옆 원형 RP 도우미 버튼',
-          desc: '매 턴 주입되는 기억과 지침 원문을 확인하고, 요약 / 보조 AI를 저비용 모델이나 코랩·웹 창(0원)으로 분리해 비용을 아낍니다.',
+          desc: '크랙 RP 도우미와 동일한 구조로 매 턴 보내는 기억과 분량을 관리하고, 설정 > 연결에서 요약 맡길 AI(API / 웹 창 / 직접 붙여넣기)를 고릅니다.',
         },
       ],
     },
