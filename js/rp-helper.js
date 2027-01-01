@@ -4005,7 +4005,7 @@ ${schemaJson}
       fromRealTurn: prevSumTurn,
       scope: normScope,
       deltaEconomy: Boolean(prefs?.rpEconomyDelta),
-      includeEnPack: Boolean(prefs?.rpEnPackEnabled),
+      includeEnPack: prefs?.rpEnPackEnabled !== false,
     });
   }
 
@@ -4415,7 +4415,7 @@ ${schemaJson}
           errorMessage: '',
         };
 
-        if (prefs?.rpEnPackEnabled) {
+        if (prefs?.rpEnPackEnabled !== false) {
           try {
             await compressMemoryObjectToEnglish({
               mem: nextMemory,
@@ -4574,7 +4574,7 @@ ${schemaJson}
             hasPrologue,
             totalRealTurns: seg.endRealTurn,
             fromRealTurn: seg.fromRealTurn,
-            includeEnPack: Boolean(prefs?.rpEnPackEnabled),
+            includeEnPack: prefs?.rpEnPackEnabled !== false,
           });
           const res = await runAuxiliaryLlmTask({
             taskKind: 'summary',

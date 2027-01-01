@@ -1351,7 +1351,7 @@
       const carriers = global.DearestRpHelper.buildApiMemoryCarriers
         ? global.DearestRpHelper.buildApiMemoryCarriers(room, ctx, {
             includeDynamicAnchor: false,
-            useEnPack: Boolean(prefs?.rpEnPackEnabled),
+            useEnPack: prefs?.rpEnPackEnabled !== false,
             maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
             subMaxChars: Number(prefs?.rpSubBudgetChars) || 50000,
             subEnabled: prefs?.rpSubCarrierEnabled !== false,
@@ -1368,7 +1368,7 @@
         : {
             mainBlock: global.DearestRpHelper.buildMemoryPromptBlock(room, ctx, {
               includeDynamicAnchor: false,
-              useEnPack: Boolean(prefs?.rpEnPackEnabled),
+              useEnPack: prefs?.rpEnPackEnabled !== false,
               maxChars: Number(prefs?.rpMainBudgetChars) || 50000,
               recallHintText,
             }),

@@ -360,7 +360,7 @@
     rpSummarizerModel: 'auto_cheap',
     rpCoachEngine: 'auto_cheap',
     rpCopyMemoryOnBranch: true,
-    rpEnPackEnabled: false,
+    rpEnPackEnabled: true,
     rpFallbackApiModel: 'openrouter:google/gemini-3.5-flash-lite',
     colabBridgeUrl: '',
     oocChips: RP.DEFAULT_OOC_CHIPS,
@@ -751,6 +751,11 @@
       if (state.prefs.rpAutoMemoryEnabled === undefined) state.prefs.rpAutoMemoryEnabled = true;
       if (state.prefs.rpAutoObserveEnabled === undefined) state.prefs.rpAutoObserveEnabled = true;
       state.prefs._v53HlAndRphMigrated = true;
+      prefsMigrated = true;
+    }
+    if (!state.prefs._v534EnPackDefaultOn) {
+      state.prefs.rpEnPackEnabled = true;
+      state.prefs._v534EnPackDefaultOn = true;
       prefsMigrated = true;
     }
     // v4.3 비용 절감 마이그레이션: 추론 기본 OFF 전환(숨은 추론 과금 제거), 보조 AI 저비용 분리, 스마트 규칙 중복 생략, 16메시지 윈도우
@@ -6854,7 +6859,7 @@
       if (curTab === 'check') {
         const memPreview = RP.buildMemoryPromptBlock(room, macroCtx, {
           includeDynamicAnchor: false,
-          useEnPack: Boolean(state.prefs.rpEnPackEnabled),
+          useEnPack: state.prefs.rpEnPackEnabled !== false,
           maxChars: mainCap,
         });
         const totalMemBase = Math.max(1, stats.memoryOnlyChars || 1);
@@ -8792,10 +8797,10 @@
                        <div class="sw-t">영문 압축 전송</div>
                        <div class="sw-sub">내 화면은 한국어 그대로 두고 AI 전송본만 개조식 영문으로 압축합니다 (2·4턴 자동 요약 시 추가 API 호출 없이 동시 생성)</div>
                      </div>
-                     <input type="checkbox" class="sw-sw" id="rphSetEnPack" ${state.prefs.rpEnPackEnabled ? 'checked' : ''}>
+                     <input type="checkbox" class="sw-sw" id="rphSetEnPack" ${state.prefs.rpEnPackEnabled !== false ? 'checked' : ''}>
                    </div>
                    ${
-                     state.prefs.rpEnPackEnabled
+                     state.prefs.rpEnPackEnabled !== false
                        ? `<div class="sw-row">
                             <div class="sw-rm">
                               <div class="sw-t">압축 캐시 (${enPackCount}개 항목)</div>
