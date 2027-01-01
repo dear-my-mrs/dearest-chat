@@ -1444,20 +1444,18 @@ html[data-shell="crack"] #viewChatRoom .model-capsule:hover {
   color: var(--model-accent, #558cff);
   flex: none;
 }
-html[data-shell="crack"] #viewChatRoom #chatModelDot {
+html[data-shell="crack"] #viewChatRoom #chatModelDot,
+#viewChatRoom #chatModelDot {
   display: none;
 }
-html[data-shell="crack"] #viewChatRoom .model-bolt-ico {
+html[data-shell="crack"] #viewChatRoom .model-bolt-ico,
+#viewChatRoom .model-bolt-ico {
   display: inline-flex;
 }
-html[data-shell="crack"] #viewChatRoom .crack-send-circle {
-  background: var(--model-accent, var(--cr-surface-primary)) !important;
+html[data-shell="crack"] #viewChatRoom .crack-send-circle,
+#viewChatRoom .crack-send-circle {
+  background: var(--model-accent, var(--cr-surface-primary, var(--accent, #558cff))) !important;
   color: var(--model-accent-ink, #ffffff) !important;
-  border: 0 !important;
-}
-html:not([data-shell="crack"]) #viewChatRoom .crack-send-circle {
-  background: var(--accent, #7f5cc9) !important;
-  color: #ffffff !important;
   border: 0 !important;
 }
 html[data-shell="crack"] #viewChatRoom .crack-send-circle.stop,
@@ -2605,4 +2603,390 @@ html[data-shell="crack"] .rph-mon-btn {
   .rph-sw-body {
     padding: 14px;
   }
+}
+
+/* ==========================================================================
+   10. v4.2 — 움직이는 썸네일(Animated WebP/GIF/APNG/MP4) & 홈피 UI 보존 크랙형 UX 통합 스타일
+   ========================================================================== */
+.cover-media-el {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+.folder-collage > span {
+  position: relative;
+  overflow: hidden;
+  display: block;
+}
+
+/* 홈피버전 보관함 드릴다운 헤더 (< 서사  ⋯) & 드래그앤드롭 하이라이트 */
+html:not([data-shell="crack"]) .cr-folder-drill-head {
+  border-bottom: 1px dashed var(--win-border);
+  padding: 1px 2px 7px;
+  margin-bottom: 5px;
+}
+html:not([data-shell="crack"]) .cr-drill-back-btn {
+  font-family: var(--font-pixel);
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--label-2);
+  border-radius: 0;
+  padding: 3px 6px 3px 2px;
+}
+html:not([data-shell="crack"]) .cr-drill-back-btn span {
+  color: var(--label);
+}
+html:not([data-shell="crack"]) .cr-drill-back-btn:hover {
+  background: var(--livebar-bg);
+  color: var(--label);
+}
+html:not([data-shell="crack"]) #sideEpisodesSection.is-folder-drill {
+  border-top: 0 !important;
+  padding-top: 0 !important;
+  margin-top: 0 !important;
+}
+.folder-row.is-drop-target {
+  outline: 2px dashed var(--accent, #ff4432) !important;
+  background: var(--livebar-bg, var(--cr-selected)) !important;
+}
+
+/* 홈피버전 채팅방 내부(#viewChatRoom): 크랙과 동일한 알약형 토글·세그먼트·채팅형 말풍선 UI·모달 정합성 */
+html:not([data-shell="crack"]) #viewChatRoom .switch,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch {
+  appearance: none;
+  width: 36px !important;
+  height: 20px !important;
+  padding: 2px !important;
+  border-radius: 9999px !important;
+  background: #d4d3ce !important;
+  border: 1px solid #c7c5bd !important;
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.18s ease, border-color 0.18s ease;
+}
+html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch,
+html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch {
+  background: #42413d !important;
+  border-color: #42413d !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .switch::after,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch::after {
+  content: "";
+  position: absolute;
+  top: 1px !important;
+  left: 1px !important;
+  width: 16px !important;
+  height: 16px !important;
+  border-radius: 9999px !important;
+  background: #ffffff !important;
+  border: 0 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+}
+html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch:checked::after,
+html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch:checked::after {
+  background: #141413 !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .switch:checked,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked {
+  background: #0d0d0c !important;
+  border-color: #0d0d0c !important;
+}
+html:not([data-shell="crack"])[data-theme="dark"] #viewChatRoom .switch:checked,
+html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #modalRoot .switch:checked {
+  background: #fcfcfa !important;
+  border-color: #fcfcfa !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .switch:checked::after,
+html:not([data-shell="crack"]) body.is-in-chat #modalRoot .switch:checked::after {
+  transform: translateX(16px) !important;
+}
+
+html:not([data-shell="crack"]) #viewChatRoom .seg {
+  background: var(--panel-2) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 8px !important;
+  padding: 2px !important;
+  gap: 2px !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .seg > button {
+  font-family: var(--font) !important;
+  font-weight: 500 !important;
+  border-radius: 6px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--label-2) !important;
+}
+html:not([data-shell="crack"]) #viewChatRoom .seg > button.on {
+  background: var(--panel) !important;
+  color: var(--label) !important;
+  font-weight: 650 !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+
+/* 홈피버전에서도 대화 UI [채팅형] 말풍선 모드 100% 작동 */
+html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .msg-row.user {
+  align-items: flex-end !important;
+  border: 0 !important;
+  padding: 4px 0 !important;
+}
+html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-msg-line {
+  justify-content: flex-end !important;
+  align-items: flex-end !important;
+}
+html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble {
+  max-width: min(82%, 620px) !important;
+  flex: 0 1 auto !important;
+  background: #61605a !important;
+  color: #ffffff !important;
+  border: 0 !important;
+  border-radius: 20px 20px 4px 20px !important;
+  padding: 12px 18px !important;
+}
+html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .user-bubble .crack-md em.nar {
+  color: rgba(255, 255, 255, 0.84) !important;
+}
+html:not([data-shell="crack"])[data-crack-chat-ui="bubble"] #viewChatRoom .ai-card {
+  background: var(--panel-2) !important;
+  border: 1px solid var(--border-subtle) !important;
+  border-radius: 4px 20px 20px 20px !important;
+  padding: 16px 20px !important;
+}
+
+/* 채팅방 안에서 띄우는 팝오버(대화 모델, /단축어, ⋯)가 픽셀 네모 테두리로 튀지 않고 채팅방 톤에 자연스럽게 일치 */
+html:not([data-shell="crack"]):not([data-theme="dark"]) body.is-in-chat #popoverRoot {
+  background: #ffffff;
+  border: 1px solid #e5e5e1;
+  outline: none;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px -6px rgba(15, 15, 14, 0.16), 0 0 0 1px rgba(15, 15, 14, 0.06);
+  font-family: var(--font);
+  color: #1a1918;
+  --label: #1a1918;
+  --label-2: #61605a;
+  --label-3: #85837d;
+  --panel: #ffffff;
+  --panel-2: #f7f7f5;
+  --border-subtle: #e5e5e1;
+  --cta-bg: #0d0d0c;
+  --cta-ink: #ffffff;
+  --cta-border: #0d0d0c;
+}
+html:not([data-shell="crack"])[data-theme="dark"] body.is-in-chat #popoverRoot {
+  background: #242321;
+  border: 1px solid #383733;
+  outline: none;
+  border-radius: 12px;
+  box-shadow: 0 16px 38px -6px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  font-family: var(--font);
+  color: #f0efeb;
+  --label: #f0efeb;
+  --label-2: #a8a69d;
+  --label-3: #85837d;
+  --panel: #1e1e1c;
+  --panel-2: #2e2d2b;
+  --border-subtle: #383733;
+  --cta-bg: #fcfcfa;
+  --cta-ink: #0d0d0c;
+  --cta-border: #fcfcfa;
+}
+html:not([data-shell="crack"]) body.is-in-chat #popoverRoot .nav-btn,
+html:not([data-shell="crack"]) body.is-in-chat #popoverRoot .btn {
+  font-family: var(--font);
+  border-radius: 8px;
+}
+
+/* 크랙 슬래시(/) 단축어 실시간 자동완성 바 */
+.cr-slash-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--cr-surface-elevated, var(--panel, #ffffff));
+  border: 1px solid var(--cr-outline-secondary, var(--border-subtle, #dbdad5));
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  max-height: 220px;
+  overflow-y: auto;
+}
+.cr-slash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 8px 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cr-text-tertiary, var(--chat-sub, #85837d));
+}
+.cr-slash-item {
+  appearance: none;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cr-text-primary, var(--chat-ink, #1a1918));
+  padding: 7px 10px;
+  font-family: var(--font);
+  font-size: 13px;
+  text-align: left;
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  cursor: pointer;
+}
+.cr-slash-item:hover,
+.cr-slash-item.is-active {
+  background: var(--cr-selected, var(--panel-2, #f0efeb));
+}
+.cr-slash-cmd {
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--model-accent, var(--accent, #558cff));
+}
+.cr-slash-desc {
+  font-size: 12px;
+  color: var(--cr-text-secondary, var(--chat-sub, #61605a));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+}
+
+/* 크랙형 스토리 정보 모달: 시작 설정 원클릭 칩 + 대화 프로필 원클릭 바 + 플레이 가이드 + 탭 */
+.st-detail-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-bottom: 1px solid var(--cr-outline-tertiary, var(--win-border));
+  padding-bottom: 8px;
+}
+.st-dtab {
+  appearance: none;
+  height: 30px;
+  padding: 0 13px;
+  border: 1px solid var(--cr-outline-tertiary, var(--border-subtle));
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  color: var(--cr-text-secondary, var(--label-2));
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+html[data-shell="crack"] .st-dtab {
+  border-radius: 9999px;
+}
+html:not([data-shell="crack"]) .st-dtab {
+  font-family: var(--font-pixel);
+}
+.st-dtab.on {
+  background: var(--cr-surface-primary, var(--cta-bg));
+  color: var(--cr-surface-primary-ink, var(--cta-ink));
+  border-color: var(--cr-surface-primary, var(--win-frame));
+}
+
+.st-start-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.st-start-chip {
+  appearance: none;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--cr-outline-secondary, var(--btn-border));
+  background: var(--cr-bg-screen, var(--panel));
+  color: var(--cr-text-secondary, var(--label-2));
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+html[data-shell="crack"] .st-start-chip {
+  border-radius: 9999px;
+}
+html:not([data-shell="crack"]) .st-start-chip {
+  font-family: var(--font-pixel);
+}
+.st-start-chip:hover:not(.on) {
+  background: var(--cr-hover, var(--livebar-bg));
+  color: var(--cr-text-primary, var(--label));
+}
+.st-start-chip.on {
+  background: var(--cr-surface-primary, var(--cta-bg));
+  color: var(--cr-surface-primary-ink, var(--cta-ink));
+  border-color: var(--cr-surface-primary, var(--win-frame));
+}
+
+.st-persona-pick-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  border: 1px solid var(--cr-outline-tertiary, var(--win-border));
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+html[data-shell="crack"] .st-persona-pick-bar {
+  border-radius: 12px;
+}
+.st-persona-pick-bar:hover {
+  border-color: var(--cr-outline-primary, var(--win-frame));
+  background: var(--cr-hover, var(--livebar-bg));
+}
+.st-playguide-box {
+  padding: 11px 14px;
+  background: var(--cr-surface-tertiary, var(--livebar-bg));
+  border: 1px solid var(--cr-outline-tertiary, var(--win-border));
+  font-size: 13px;
+  line-height: 1.62;
+  word-break: keep-all;
+}
+.st-playguide-body {
+  white-space: pre-wrap;
+}
+html[data-shell="crack"] .st-playguide-box {
+  border-radius: 11px;
+}
+
+/* 대화 프로필 화면(#viewPersonas) 크랙형 원클릭 프로필 카드 리스트 (홈피 파스텔 UI & 크랙 UI 모두 자연스럽게 호환) */
+.home-persona-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+.home-persona-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 14px;
+  background: var(--cr-surface-tertiary, var(--panel-2));
+  border: 1.5px solid var(--cr-outline-tertiary, var(--border-subtle));
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+html[data-shell="crack"] .home-persona-card {
+  border-radius: 14px;
+}
+.home-persona-card:hover {
+  background: var(--cr-hover, var(--livebar-bg));
+  border-color: var(--cr-outline-secondary, var(--win-border));
+}
+.home-persona-card.is-default {
+  background: var(--cr-surface-elevated, var(--panel));
+  border-color: var(--cr-surface-primary, var(--win-frame));
 }

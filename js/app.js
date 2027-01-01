@@ -64,6 +64,117 @@
     return COVER_GRADIENTS[Math.abs(h) % COVER_GRADIENTS.length];
   }
 
+  // 기존 시드 업로드 때 정적 1.png로 올라갔던 10개 작품의 원본 움직이는 썸네일(Animated WebP) 자동 매핑
+  const STORY_ANIMATED_COVERS_BY_ID = {
+    story_angel_disq: './icons/covers/story_angel_disq.webp',
+    story_despised_wife: './icons/covers/story_despised_wife.webp',
+    story_hero_salvation: './icons/covers/story_hero_salvation.webp',
+    story_tender_extinct: './icons/covers/story_tender_extinct.webp',
+    story_seafoam: './icons/covers/story_seafoam.webp',
+    story_master_not_human: './icons/covers/story_master_not_human.webp',
+    story_confession: './icons/covers/story_confession.webp',
+    story_white_night: './icons/covers/story_white_night.webp',
+    story_paradise_covets: './icons/covers/story_paradise_covets.webp',
+    story_sweet_accomplices: './icons/covers/story_sweet_accomplices.webp',
+  };
+  const STORY_ANIMATED_COVERS_BY_TITLE = {
+    '천사실격!': './icons/covers/story_angel_disq.webp',
+    '경멸하는 나의 부인에게': './icons/covers/story_despised_wife.webp',
+    '용사의 사랑은 구원이 아니므로': './icons/covers/story_hero_salvation.webp',
+    '다정한 멸종': './icons/covers/story_tender_extinct.webp',
+    '포말': './icons/covers/story_seafoam.webp',
+    '주인님은 나를 사람으로 안 봐': './icons/covers/story_master_not_human.webp',
+    '고해': './icons/covers/story_confession.webp',
+    '백야의 늪': './icons/covers/story_white_night.webp',
+    '낙원은 당신을 탐한다': './icons/covers/story_paradise_covets.webp',
+    '나의 다정한 공범들': './icons/covers/story_sweet_accomplices.webp',
+  };
+  const LEGACY_STATIC_COVER_FILE_IDS = new Set([
+    '1q_3Je_E1jrxvZO9H2ReKazo3DJuDYrCO',
+    '1l5xM_-YweYzH51oZ7AzDco5-5ADQ_wYy',
+    '1dMOoT8xwDvZ-xW7we4EwYpjh6xYGUVNr',
+    '1dphZzM4TsU6YGNHy7nz3mpVrwvm6OUyf',
+    '1zHE1SZw_pIu0n2GpTTD35MRrW0QtIiiP',
+    '1QoO9AX5SIkR0RQadTlWkZZUjZmtg8g1g',
+    '1kfZLES1d_9mhHomA6MjURt-044HfyJVe',
+    '1E5yISS_umZLC57trmASH5jqDBTMcjcDc',
+    '1N-N2hUlOCOt39PpegV-1L99bZOiwww_b',
+    '1tGhRtN6LfTfPf6JYkFgSF1KJNHzJ7giV',
+  ]);
+  const KNOWN_STATIC_ONLY_SEED_IDS = new Set([
+    '1fhdMZpXA1kDymeil-cASD85_gxU1CR4s',
+    '18XeAQ25pKKPBA_Nhgo7lf2VrEMV8rX5L',
+  ]);
+
+  function resolveStoryCoverUrl(story) {
+    if (!story) return '';
+    const raw = String(story.coverUrl || '').trim();
+    const animBuiltin =
+      STORY_ANIMATED_COVERS_BY_ID[story.id] ||
+      STORY_ANIMATED_COVERS_BY_TITLE[String(story.title || '').trim()] ||
+      '';
+    const lh3Match = raw.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
+    const fid = lh3Match ? lh3Match[1] : '';
+
+    // 10개 기본 작품은 기존 정적 lh3 표지(또는 빈 표지)일 때 원본 움직이는 WebP 표지로 즉시 업그레이드!
+    // (유저가 새로 올린 움짤 표지는 btnBuilderSave에서 uc?export=view 또는 data:로 저장되므로 그대로 존중)
+    if (animBuiltin && (!raw || Boolean(fid) || LEGACY_STATIC_COVER_FILE_IDS.has(fid))) {
+      return animBuiltin;
+    }
+    // 구글 드라이브 lh3 프록시는 애니메이션 WebP/GIF를 1프레임 정적 이미지로 재인코딩하므로,
+    // 유저가 직접 올린 표지 파일은 원본 바이트를 그대로 내려주는 uc?export=view 주소로 서빙한다 (오류 시 renderer.js가 lh3로 자동 폴백).
+    if (fid && !KNOWN_STATIC_ONLY_SEED_IDS.has(fid)) {
+      return `https://drive.google.com/uc?export=view&id=${fid}`;
+    }
+    return raw;
+  }
+
+  function isVideoMediaUrl(url) {
+    const s = String(url || '').trim();
+    return /^data:video\//i.test(s) || /\.(?:mp4|webm)(?:[?#].*)?$/i.test(s);
+  }
+
+  function renderCoverMediaHtml(url, alt = '') {
+    const cleanUrl = String(url || '').trim();
+    if (!cleanUrl) return '';
+    if (isVideoMediaUrl(cleanUrl)) {
+      return `<video src="${esc(cleanUrl)}" class="cover-media-el" autoplay loop muted playsinline preload="metadata"></video>`;
+    }
+    return `<img src="${esc(cleanUrl)}" alt="${esc(alt)}" class="cover-media-el" loading="lazy">`;
+  }
+
+  // 최근 대화·헤더·드로어·탭 제목에서 '· 시작설정' 및 '(분기 N턴~)' 접미사를 깔끔히 제거해 작품 제목만 반환
+  function getCleanRoomTitleInfo(room, story = null) {
+    const st = story || (room?.storyId ? state.stories.find((s) => s.id === room.storyId) : null);
+    let title = String(room?.title || st?.title || '대화방').trim();
+    const hasBranchSuffix = /\(분기\s*\d+턴~\)/.test(title);
+    const isBranched = hasBranchSuffix || Boolean(room?.branchedFromRoomId);
+    if (hasBranchSuffix) {
+      title = title.replace(/\s*\(분기\s*\d+턴~\)\s*/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    const startName = String(room?.startSetName || '').trim();
+    if (startName && title.endsWith(` · ${startName}`)) {
+      const stripped = title.slice(0, -` · ${startName}`.length).trim();
+      if (stripped) title = stripped;
+    }
+    const storyTitle = String(st?.title || '').trim();
+    if (storyTitle && title.startsWith(`${storyTitle} · `)) {
+      const suffix = title.slice(`${storyTitle} · `.length).trim();
+      const knownStarts = new Set(
+        [
+          startName,
+          '기본 시작',
+          '이어하기',
+          ...((st?.startingSets || []).map((x) => String(x?.name || '').trim())),
+        ].filter(Boolean)
+      );
+      if (!suffix || knownStarts.has(suffix) || (st?.startingSets || []).length > 0) {
+        title = storyTitle;
+      }
+    }
+    return { title: title || storyTitle || '대화방', isBranched };
+  }
+
   const CHAT_VIEW_MODES = {
     crack_light: { key: 'crack_light', label: '라이트', short: '라이트' },
     crack_dark: { key: 'crack_dark', label: '다크', short: '다크' },
@@ -324,12 +435,12 @@
     const root = document.documentElement;
     const isCrack = mode === 'crack_light' || mode === 'crack_dark';
     const crTheme = mode === 'crack_dark' ? 'dark' : 'light';
+    root.setAttribute('data-crack-chat-ui', state.prefs.crackChatUi === 'bubble' ? 'bubble' : 'novel');
     if (isCrack) {
       state.prefs.shellMode = 'crack';
       state.prefs._lastCrackTheme = mode;
       root.setAttribute('data-shell', 'crack');
       root.setAttribute('data-crack-theme', crTheme);
-      root.setAttribute('data-crack-chat-ui', state.prefs.crackChatUi === 'bubble' ? 'bubble' : 'novel');
       const tcMeta = $('themeColorMeta');
       if (tcMeta) tcMeta.setAttribute('content', crTheme === 'dark' ? '#141413' : '#ffffff');
       try {
@@ -454,6 +565,19 @@
     state.rooms = await S.listRoomsForCurrentUser();
     state.personas = await S.listPersonasForCurrentUser();
 
+    // 기존 대화방 제목에 자동 부착되어 있던 ' · 시작설정' 및 '(분기 N턴~)' 문자열을 깔끔한 작품 제목으로 자동 정리
+    for (const rm of state.rooms) {
+      const st = state.stories.find((s) => s.id === rm.storyId);
+      const info = getCleanRoomTitleInfo(rm, st);
+      if (info.isBranched && !rm.branchedFromRoomId) {
+        rm.branchedFromRoomId = 'legacy_branch';
+      }
+      if (rm.title && info.title && rm.title !== info.title) {
+        rm.title = info.title;
+        S.saveRoom(rm, { skipCloud: true }).catch(() => {});
+      }
+    }
+
     if (!state.personas.length) {
       const def = await S.savePersona(
         {
@@ -465,6 +589,22 @@
         { skipCloud: true }
       );
       state.personas = [def];
+    } else {
+      // 백업 복원 등으로 기본 프로필(isDefault)이 2개 이상 겹쳤을 때 가장 최신 1개만 기본으로 정리
+      let seenDefault = false;
+      for (const ps of state.personas) {
+        if (ps.isDefault) {
+          if (!seenDefault) seenDefault = true;
+          else {
+            ps.isDefault = false;
+            S.savePersona(ps, { skipCloud: true }).catch(() => {});
+          }
+        }
+      }
+      if (!seenDefault && state.personas[0]) {
+        state.personas[0].isDefault = true;
+        S.savePersona(state.personas[0], { skipCloud: true }).catch(() => {});
+      }
     }
 
     renderSidebarAndCounts();
@@ -543,7 +683,7 @@
         .trim();
       if (vis) return vis.slice(0, 56);
     }
-    return room?.startSetName || '새 대화';
+    return '새 대화';
   }
 
   function renderSidebarAndCounts() {
@@ -596,23 +736,23 @@
     const folderListEl = $('sideFolderList');
     const resetBtn = $('btnResetFolderFilter');
     const crackFab = $('btnCrackCreateFolderFab');
-    const inCrackFolderDrill = Boolean(inCrack && activeFldObj);
+    const inFolderDrill = Boolean(activeFldObj);
 
-    // 크랙 실화면 1:1: 보관함을 누르면 보관함 목록이 접히고 `< 보관함명  ⋯` 드릴다운 뷰로 전환!
-    if (folderWrap) folderWrap.hidden = inCrackFolderDrill;
-    if (crackFab) crackFab.hidden = inCrackFolderDrill;
+    // 홈피버전·크랙버전 공통: 보관함을 누르면 보관함 목록이 접히고 `< 보관함명  ⋯` 드릴다운 뷰로 깔끔하게 전환!
+    if (folderWrap) folderWrap.hidden = inFolderDrill;
+    if (crackFab) crackFab.hidden = inFolderDrill || !inCrack;
     if (episodesWrap) {
       episodesWrap.hidden = false;
-      episodesWrap.classList.toggle('is-folder-drill', inCrackFolderDrill);
+      episodesWrap.classList.toggle('is-folder-drill', inFolderDrill);
     }
-    if (resetBtn) resetBtn.hidden = !activeFldObj || inCrack;
+    if (resetBtn) resetBtn.hidden = true;
 
     const folderHeadSpan = document.querySelector('#sideFoldersSection .side-sec-head > span:first-child');
     if (folderHeadSpan) {
       folderHeadSpan.textContent = inCrack ? '보관함' : '♥ 보관함';
     }
 
-    if (folderListEl && !inCrackFolderDrill) {
+    if (folderListEl && !inFolderDrill) {
       if (!folders.length) {
         folderListEl.innerHTML = `<div class="sub small" style="padding:8px 6px;text-align:center">보관함을 만들어 대화를 정리해 보세요.</div>`;
       } else {
@@ -620,7 +760,7 @@
           .map((fld) => {
             const inFld = state.rooms.filter((r) => r.folderId === fld.id);
             const covers = inFld
-              .map((r) => state.stories.find((s) => s.id === r.storyId)?.coverUrl)
+              .map((r) => resolveStoryCoverUrl(state.stories.find((s) => s.id === r.storyId)))
               .filter(Boolean)
               .slice(0, 4);
             const collageHtml =
@@ -628,12 +768,14 @@
                 ? `<div class="folder-collage">${[0, 1, 2, 3]
                     .map((idx) =>
                       covers[idx]
-                        ? `<span style="background-image:url('${esc(covers[idx])}')"></span>`
+                        ? `<span>${renderCoverMediaHtml(covers[idx])}</span>`
                         : `<span style="background:var(--fill)"></span>`
                     )
                     .join('')}</div>`
                 : covers.length === 1
-                ? `<div class="folder-collage" style="display:block"><span style="display:block;width:100%;height:100%;background-image:url('${esc(covers[0])}');background-size:cover;background-position:center"></span></div>`
+                ? `<div class="folder-collage" style="display:block"><span style="display:block;width:100%;height:100%">${renderCoverMediaHtml(
+                    covers[0]
+                  )}</span></div>`
                 : `<div class="folder-collage single-ico"><img src="${pxIcon('px_folder.png')}" alt="" width="18" height="18" class="px-img"></div>`;
             const cntHtml = inCrack
               ? `<div class="cr-folder-cnt-pill">${UI_ICONS.chat}<span>${inFld.length}개</span></div>`
@@ -660,16 +802,13 @@
 
     const fldNotice = $('activeFolderNotice');
     if (fldNotice) {
-      fldNotice.hidden = !activeFldObj || inCrack;
-      if (activeFldObj && !inCrack && $('lblActiveFolderName')) {
-        $('lblActiveFolderName').textContent = `${activeFldObj.name} (${filteredSideRooms.length})`;
-      }
+      fldNotice.hidden = true;
     }
 
     const epHeadRow = episodesWrap?.querySelector('.side-sec-head');
     const lblEl = $('sideChatListLabel');
     let drillHdrEl = $('crFolderDrillHeader');
-    if (inCrackFolderDrill && activeFldObj) {
+    if (inFolderDrill && activeFldObj) {
       if (epHeadRow) epHeadRow.hidden = true;
       if (!drillHdrEl && episodesWrap) {
         drillHdrEl = document.createElement('div');
@@ -680,11 +819,13 @@
       if (drillHdrEl) {
         drillHdrEl.hidden = false;
         drillHdrEl.innerHTML = `
-          <button type="button" class="cr-drill-back-btn" data-cr-drill-back="1" title="전체 에피소드로 돌아가기">
+          <button type="button" class="cr-drill-back-btn" data-cr-drill-back="1" title="전체 대화 목록으로 돌아가기">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-            <span>${esc(activeFldObj.name)}</span>
+            <span>${esc(activeFldObj.name)} (${filteredSideRooms.length})</span>
           </button>
-          <button type="button" class="room-more-btn" style="opacity:1" data-folder-menu="${esc(activeFldObj.id)}" title="보관함 메뉴">${UI_ICONS.more}</button>`;
+          <button type="button" class="room-more-btn" style="opacity:1" data-folder-menu="${esc(activeFldObj.id)}" title="보관함 메뉴">${
+          inCrack ? UI_ICONS.more : '⋯'
+        }</button>`;
       }
     } else {
       if (drillHdrEl) drillHdrEl.hidden = true;
@@ -707,26 +848,22 @@
           .slice(0, 80)
           .map((r) => {
             const st = state.stories.find((s) => s.id === r.storyId);
-            let rawTitle = String(r.title || st?.title || '대화방').trim();
-            const isBranched = /\(분기\s*\d+턴~\)/.test(rawTitle) || Boolean(r.branchedFromRoomId);
-            if (inCrack) {
-              rawTitle = rawTitle.replace(/\s*\(분기\s*\d+턴~\)\s*/g, '').trim();
-              if (r.startSetName && rawTitle.endsWith(` · ${r.startSetName}`)) {
-                rawTitle = rawTitle.slice(0, -` · ${r.startSetName}`.length).trim() || rawTitle;
-              }
-            }
+            const { title: rawTitle, isBranched } = getCleanRoomTitleInfo(r, st);
             const snippet = extractLatestRoomSnippet(r);
-            const bg = st?.coverUrl
-              ? `background-image:url('${esc(st.coverUrl)}')`
-              : `background:${pickCoverGradient(rawTitle)}`;
-            const initial = st?.coverUrl ? '' : esc((rawTitle[0] || 'D').toUpperCase());
+            const coverUrl = resolveStoryCoverUrl(st);
+            const bg = coverUrl ? '' : `background:${pickCoverGradient(rawTitle)}`;
+            const thumbInner = coverUrl
+              ? renderCoverMediaHtml(coverUrl, rawTitle)
+              : esc((rawTitle[0] || 'D').toUpperCase());
             return `
-              <div class="room-item ${state.activeRoomId === r.id && state.nav === 'chatroom' ? 'on' : ''}" data-open-room="${esc(r.id)}">
-                <div class="room-thumb" style="${bg}">${initial}</div>
+              <div class="room-item ${state.activeRoomId === r.id && state.nav === 'chatroom' ? 'on' : ''}" data-open-room="${esc(
+              r.id
+            )}" draggable="true" data-drag-room="${esc(r.id)}" title="클릭해 열기 · 보관함으로 끌어다 이동 가능">
+                <div class="room-thumb" style="${bg}">${thumbInner}</div>
                 <div class="room-info">
                   <div class="room-title">
                     <span class="cr-room-title-txt">${esc(rawTitle)}</span>
-                    ${inCrack && isBranched ? `<span class="cr-branch-ico" title="분기 대화">${UI_ICONS.branch}</span>` : ''}
+                    ${isBranched ? `<span class="cr-branch-ico" title="분기 대화">${UI_ICONS.branch}</span>` : ''}
                   </div>
                   <div class="room-sub">${esc(snippet)}</div>
                 </div>
@@ -772,12 +909,13 @@
       b.classList.toggle('on', b.dataset.nav === nav);
     });
 
+    const curCtx = getCurrentChatContext();
     const titles = {
       stories: '스토리 홈',
       chats: '내 대화 목록',
       builder: '스토리 제작',
       personas: '대화 프로필',
-      chatroom: getCurrentChatContext()?.room?.title || '대화방',
+      chatroom: curCtx ? getCleanRoomTitleInfo(curCtx.room, curCtx.story).title : '대화방',
     };
     const cleanTitle = titles[nav] || '스토리 홈';
     if ($('winMainTitle')) $('winMainTitle').textContent = cleanTitle;
@@ -787,16 +925,6 @@
       document.title = savedPonkku.appName || 'ㅤ';
     } else {
       document.title = cleanTitle;
-    }
-
-    const taskRoomBtn = $('btnTaskActiveRoom');
-    if (taskRoomBtn) {
-      const activeRm = state.rooms.find((r) => r.id === state.activeRoomId);
-      taskRoomBtn.hidden = !activeRm;
-      taskRoomBtn.classList.toggle('on', nav === 'chatroom');
-      if (activeRm && $('lblTaskActiveRoom')) {
-        $('lblTaskActiveRoom').textContent = (activeRm.title || '대화방').slice(0, 18);
-      }
     }
 
     if (nav !== 'chatroom') {
@@ -1110,9 +1238,8 @@
 
     grid.innerHTML = filtered
       .map((s) => {
-        const coverStyle = s.coverUrl
-          ? `background-image:url('${esc(s.coverUrl)}')`
-          : `background:${pickCoverGradient(s.title)}`;
+        const coverUrl = resolveStoryCoverUrl(s);
+        const coverStyle = coverUrl ? '' : `background:${pickCoverGradient(s.title)}`;
         const startCnt = (s.startingSets || []).length;
         const epCnt = state.rooms.filter((r) => r.storyId === s.id).length;
         const firstTag = (s.tags || [])[0] || '';
@@ -1121,6 +1248,7 @@
         return `
           <article class="crack-poster-card" data-story-open="${esc(s.id)}">
             <div class="poster-thumb" style="${coverStyle}">
+              ${renderCoverMediaHtml(coverUrl, s.title || '')}
               <div class="poster-top-row">
                 <span class="poster-orig-pill">
                   ${badgeLbl === 'ORIGINAL' ? `<span class="bolt">✦</span><span>ORIGINAL</span>` : `<span>${esc(badgeLbl)}</span>`}
@@ -1135,7 +1263,7 @@
               </div>
 
               <div class="poster-bot-row">
-                ${!s.coverUrl ? `<div class="poster-fallback-letter">${esc(s.summary || s.title || '')}</div>` : '<span></span>'}
+                ${!coverUrl ? `<div class="poster-fallback-letter">${esc(s.summary || s.title || '')}</div>` : '<span></span>'}
                 <div class="poster-corner-badges">
                   <img src="./icons/theme/${mk}_15.png" alt="" class="story-sticker-deco">
                 </div>
@@ -1172,14 +1300,22 @@
     return true;
   }
 
-  function openStoryStartModal(storyId) {
+  function openStoryStartModal(storyId, initialState = null) {
     const story = state.stories.find((s) => s.id === storyId);
     if (!story) return;
     const starts = story.startingSets?.length
       ? story.startingSets
-      : [{ name: '기본 시작', prologue: '*이야기가 시작된다.*', situation: '', recommendations: [] }];
-    let selIdx = 0;
-    let selPersonaId = (state.personas.find((p) => p.isDefault) || state.personas[0])?.id || '';
+      : [{ name: '기본 시작', prologue: '*이야기가 시작된다.*', situation: '', playGuide: '', recommendations: [] }];
+    let selIdx = Math.max(0, Math.min(starts.length - 1, Number(initialState?.selIdx) || 0));
+    let selPersonaId =
+      initialState?.selPersonaId ||
+      (state.personas.find((p) => p.isDefault) || state.personas[0])?.id ||
+      '';
+    let detailTab = initialState?.detailTab || 'start'; // start | info | episodes
+    let customStartNote =
+      initialState?.customStartNote !== undefined
+        ? initialState.customStartNote
+        : String(state.prefs.storyDefaultNotes?.[story.id] || '');
     const existingRooms = state.rooms.filter((r) => r.storyId === story.id);
     const uidNow = S.currentUserId();
     const isMine = !story.ownerId || story.ownerId === 'local' || story.ownerId === uidNow;
@@ -1190,18 +1326,20 @@
       const ctx = { userName: curPersona?.name || '유저', charName: story.title };
       const prolRendered = R.renderMarkdown(curStart.prologue || '*(등록된 프롤로그가 없습니다.)*', {
         mode: state.prefs.renderMode,
-        highlightDialogue: state.prefs.chatViewMode === 'pastel_theme' && state.prefs.dialogueHighlight,
+        highlightDialogue: false,
         applyMacro: true,
         ctx,
         story,
       });
 
-      const coverStyle = story.coverUrl
-        ? `background-image:url('${esc(story.coverUrl)}')`
-        : `background:${pickCoverGradient(story.title)}`;
+      const coverUrl = resolveStoryCoverUrl(story);
+      const coverStyle = coverUrl ? '' : `background:${pickCoverGradient(story.title)}`;
+      const guideText = String(curStart.playGuide || '').trim();
+      const fullDescText = String(story.description || story.summary || '').trim();
+      const personaBio = [curPersona?.gender || '', String(curPersona?.profile || '').trim()].filter(Boolean).join(' · ');
 
       openModal(`
-        <div class="modal-sheet wide" style="max-width:740px">
+        <div class="modal-sheet wide" style="max-width:760px">
           <div class="modal-header">
             <h2>스토리 정보</h2>
             <div style="display:flex;align-items:center;gap:6px">
@@ -1213,9 +1351,11 @@
               <button type="button" class="tbtn icon" data-close-modal>✕</button>
             </div>
           </div>
-          <div class="modal-content">
+          <div class="modal-content" style="gap:13px">
             <div class="crack-detail-top">
-              <div class="crack-detail-cover" style="${coverStyle}"></div>
+              <div class="crack-detail-cover" id="btnDetailZoomCover" style="${coverStyle};cursor:${coverUrl ? 'zoom-in' : 'default'}">
+                ${renderCoverMediaHtml(coverUrl, story.title || '')}
+              </div>
               <div class="crack-detail-info">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                   <span class="tag blue">${esc(storyVisibilityBadgeLabel(story))}</span>
@@ -1223,8 +1363,8 @@
                   ${(story.shortcuts || []).length ? `<span class="tag">단축어 ${(story.shortcuts || []).length}</span>` : ''}
                 </div>
                 <h3 class="crack-detail-title">${esc(story.title || '제목 없음')}</h3>
-                <div class="sub" style="font-size:13.5px;line-height:1.55">${esc(
-                  story.summary || (story.description || '').slice(0, 140) || '시작 설정과 대화 프로필을 골라 바로 플레이할 수 있어요.'
+                <div class="sub" style="font-size:13.5px;line-height:1.58">${esc(
+                  story.summary || fullDescText.slice(0, 160) || '시작 설정과 대화 프로필을 골라 바로 플레이할 수 있어요.'
                 )}</div>
                 ${
                   (story.tags || []).length
@@ -1237,77 +1377,218 @@
               </div>
             </div>
 
-            <div class="crack-preview-selectors">
-              <div style="display:flex;align-items:center;gap:7px;flex:1;min-width:190px">
-                <span class="small sub" style="font-weight:700;white-space:nowrap">시작 설정</span>
-                <select class="inp" id="selModalStartSet" style="padding:5px 10px;font-weight:650">
-                  ${starts
-                    .map(
-                      (st, i) =>
-                        `<option value="${i}" ${i === selIdx ? 'selected' : ''}>${esc(st.name || `시작 ${i + 1}`)}</option>`
-                    )
-                    .join('')}
-                </select>
-              </div>
-              <div style="display:flex;align-items:center;gap:7px;flex:1;min-width:190px">
-                <span class="small sub" style="font-weight:700;white-space:nowrap">대화 프로필</span>
-                ${
-                  curPersona?.avatarUrl
-                    ? `<img src="${esc(curPersona.avatarUrl)}" alt="" style="width:26px;height:26px;object-fit:cover;border:1px solid var(--win-frame);flex:none">`
-                    : ''
-                }
-                <select class="inp" id="selModalPersona" style="padding:5px 10px;font-weight:650">
-                  ${state.personas
-                    .map(
-                      (p) =>
-                        `<option value="${esc(p.id)}" ${p.id === selPersonaId ? 'selected' : ''}>${esc(p.name)}${
-                          p.gender ? ` (${esc(p.gender)})` : ''
-                        }</option>`
-                    )
-                    .join('')}
-                </select>
-                <button type="button" class="btn sm" id="btnJumpPersonasFromModal" title="대화 프로필 관리">관리</button>
-              </div>
+            <div class="st-detail-tabs">
+              <button type="button" class="st-dtab ${detailTab === 'start' ? 'on' : ''}" data-st-dtab="start">시작 설정 · 프롤로그</button>
+              <button type="button" class="st-dtab ${detailTab === 'info' ? 'on' : ''}" data-st-dtab="info">작품 소개 · 가이드</button>
+              ${
+                existingRooms.length
+                  ? `<button type="button" class="st-dtab ${detailTab === 'episodes' ? 'on' : ''}" data-st-dtab="episodes">내 대화 (${existingRooms.length})</button>`
+                  : ''
+              }
             </div>
 
-            <div class="ai-card">${prolRendered.html}</div>
+            ${
+              detailTab === 'start'
+                ? `
+                  <div style="display:flex;flex-direction:column;gap:10px">
+                    <div style="display:flex;flex-direction:column;gap:5px">
+                      <span class="small sub" style="font-weight:700">시작 설정 선택 (${starts.length})</span>
+                      <div class="st-start-chips">
+                        ${starts
+                          .map(
+                            (stItem, i) =>
+                              `<button type="button" class="st-start-chip ${i === selIdx ? 'on' : ''}" data-pick-st-idx="${i}">${esc(
+                                stItem.name || `시작 ${i + 1}`
+                              )}</button>`
+                          )
+                          .join('')}
+                      </div>
+                    </div>
+
+                    <div class="st-persona-pick-bar" id="btnPickPersonaInStartModal" title="클릭해 대화 프로필 변경 또는 새 프로필 추가">
+                      <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+                        <div class="cr-persona-avatar" style="width:36px;height:36px;font-size:13.5px">
+                          ${
+                            curPersona?.avatarUrl
+                              ? `<img src="${esc(curPersona.avatarUrl)}" alt="${esc(curPersona.name)}">`
+                              : `<span>${esc((curPersona?.name || '나')[0])}</span>`
+                          }
+                        </div>
+                        <div style="min-width:0;flex:1">
+                          <div style="display:flex;align-items:center;gap:6px">
+                            <span class="small sub" style="font-weight:700">대화 프로필</span>
+                            <strong style="font-size:13.5px">${esc(curPersona?.name || '유저')}</strong>
+                            ${curPersona?.gender ? `<span class="tag" style="font-size:10.5px;padding:1px 6px">${esc(curPersona.gender)}</span>` : ''}
+                          </div>
+                          <div class="sub small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(
+                            personaBio || '클릭해서 프로필을 고르거나 새 프로필을 추가할 수 있어요'
+                          )}</div>
+                        </div>
+                      </div>
+                      <span class="btn sm soft" style="pointer-events:none;flex:none">변경 · 관리 ›</span>
+                    </div>
+
+                    ${
+                      guideText
+                        ? `<details class="st-playguide-box" open>
+                             <summary style="cursor:pointer;font-weight:700;font-size:12.5px">플레이 가이드 · ${esc(
+                               curStart.name || '시작 설정'
+                             )}</summary>
+                             <div class="st-playguide-body" style="margin-top:7px">${esc(guideText)}</div>
+                           </details>`
+                        : ''
+                    }
+
+                    <details class="sub-card" style="padding:9px 12px;gap:6px" ${customStartNote.trim() ? 'open' : ''}>
+                      <summary class="small sub" style="cursor:pointer;font-weight:700">유저 노트 미리 적기 (선택 · ${
+                        customStartNote.trim() ? `${customStartNote.trim().length.toLocaleString()}자 입력됨` : '미입력'
+                      })</summary>
+                      <textarea class="inp" id="inpModalStartNote" rows="3" style="margin-top:6px" placeholder="플레이 가이드의 추천 기입 항목이나 이 대화방에서 AI가 기억할 설정을 미리 적어 둘 수 있어요.">${esc(
+                        customStartNote
+                      )}</textarea>
+                    </details>
+
+                    <div class="ai-card">${prolRendered.html}</div>
+                  </div>`
+                : detailTab === 'info'
+                ? `
+                  <div style="display:flex;flex-direction:column;gap:12px">
+                    ${
+                      fullDescText
+                        ? `<div class="sub-card" style="gap:6px">
+                             <strong style="font-size:13.5px">작품 소개</strong>
+                             <div style="white-space:pre-wrap;font-size:13.5px;line-height:1.68">${esc(fullDescText)}</div>
+                           </div>`
+                        : `<div class="sub-card" style="padding:18px;text-align:center"><span class="sub small">등록된 상세 작품 소개가 없습니다.</span></div>`
+                    }
+                    ${
+                      starts.some((s) => (s.playGuide || '').trim())
+                        ? `<div class="sub-card" style="gap:8px">
+                             <strong style="font-size:13.5px">시작 설정별 플레이 가이드</strong>
+                             ${starts
+                               .filter((s) => (s.playGuide || '').trim())
+                               .map(
+                                 (s) => `
+                                 <div class="st-playguide-box">
+                                   <div style="font-weight:700;margin-bottom:4px">${esc(s.name || '시작 설정')}</div>
+                                   <div class="st-playguide-body">${esc(s.playGuide.trim())}</div>
+                                 </div>`
+                               )
+                               .join('')}
+                           </div>`
+                        : ''
+                    }
+                    ${
+                      (story.shortcuts || []).length
+                        ? `<div class="sub-card" style="gap:6px">
+                             <strong style="font-size:13.5px">작품 전용 단축어 (${story.shortcuts.length}개)</strong>
+                             <div style="display:flex;flex-direction:column;gap:5px">
+                               ${story.shortcuts
+                                 .map(
+                                   (sc) =>
+                                     `<div style="font-size:13px"><code>/${esc(sc.name)}</code> — <span class="sub">${esc(
+                                       sc.description || sc.body?.slice(0, 70) || ''
+                                     )}</span></div>`
+                                 )
+                                 .join('')}
+                             </div>
+                           </div>`
+                        : ''
+                    }
+                  </div>`
+                : `
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    ${existingRooms
+                      .map((rm) => {
+                        const tCnt = (rm.turns || []).filter((t) => !t.prologue).length;
+                        const cleanRm = getCleanRoomTitleInfo(rm, story);
+                        const snip = extractLatestRoomSnippet(rm);
+                        return `
+                          <div class="sub-card" style="flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px">
+                            <div style="min-width:0;flex:1;cursor:pointer" data-resume-ep="${esc(rm.id)}">
+                              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                                <strong style="font-size:13.5px">${esc(cleanRm.title)}</strong>
+                                ${cleanRm.isBranched ? `<span class="cr-branch-ico" title="분기 대화">${UI_ICONS.branch}</span>` : ''}
+                                ${rm.startSetName ? `<span class="tag blue">${esc(rm.startSetName)}</span>` : ''}
+                                <span class="tag">${tCnt}턴</span>
+                              </div>
+                              <div class="sub small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:3px">${esc(
+                                snip
+                              )}</div>
+                              <div class="faint small" style="margin-top:2px">${fmtTime(rm.updatedAt)} · 프로필: ${esc(rm.userName || '유저')}</div>
+                            </div>
+                            <button type="button" class="btn sm primary" data-resume-ep="${esc(rm.id)}">이어하기</button>
+                          </div>`;
+                      })
+                      .join('')}
+                  </div>`
+            }
           </div>
           <div class="modal-footer" style="justify-content:space-between;flex-wrap:wrap">
             <div>
               ${
                 existingRooms.length
-                  ? `<button type="button" class="btn soft" id="btnResumeLatestEpisode">이어하기 (${
+                  ? `<button type="button" class="btn soft" id="btnResumeLatestEpisode">최근 대화 이어하기 (${
                       (existingRooms[0].turns || []).filter((t) => !t.prologue).length
                     }턴)</button>`
-                  : `<span class="sub small">시작 설정을 바꾸면 프롤로그가 바로 바뀝니다</span>`
+                  : `<span class="sub small">시작 설정을 누르면 가이드와 프롤로그가 바로 바뀝니다</span>`
               }
             </div>
             <div style="display:flex;gap:8px">
               <button type="button" class="btn" data-close-modal>닫기</button>
-              <button type="button" class="btn primary big" id="btnConfirmStartRoom" style="min-width:146px">플레이</button>
+              <button type="button" class="btn primary big" id="btnConfirmStartRoom" style="min-width:146px">새 대화 플레이</button>
             </div>
           </div>
         </div>
       `);
 
-      $('selModalStartSet')?.addEventListener('change', (e) => {
-        selIdx = Number(e.target.value);
-        paint();
+      const syncStartNoteDraft = () => {
+        const el = $('inpModalStartNote');
+        if (el) customStartNote = el.value;
+      };
+
+      $('inpModalStartNote')?.addEventListener('input', syncStartNoteDraft);
+
+      $('btnDetailZoomCover')?.addEventListener('click', () => {
+        if (coverUrl && !isVideoMediaUrl(coverUrl)) openImageLightbox(coverUrl);
       });
-      $('selModalPersona')?.addEventListener('change', (e) => {
-        selPersonaId = e.target.value;
-        paint();
+
+      document.querySelectorAll('[data-st-dtab]').forEach((b) => {
+        b.onclick = () => {
+          syncStartNoteDraft();
+          detailTab = b.dataset.stDtab;
+          paint();
+        };
       });
-      $('btnJumpPersonasFromModal')?.addEventListener('click', () => {
-        if (isCrackShell()) {
-          openCrackPersonaModal(null, () => {
-            openStoryStartModal(story.id);
+
+      document.querySelectorAll('[data-pick-st-idx]').forEach((b) => {
+        b.onclick = () => {
+          syncStartNoteDraft();
+          selIdx = Number(b.dataset.pickStIdx);
+          paint();
+        };
+      });
+
+      $('btnPickPersonaInStartModal')?.addEventListener('click', () => {
+        syncStartNoteDraft();
+        openCrackPersonaModal(null, (pickedPersona) => {
+          openStoryStartModal(story.id, {
+            selIdx,
+            selPersonaId: pickedPersona?.id || selPersonaId,
+            detailTab,
+            customStartNote,
           });
-        } else {
-          closeModal();
-          switchNav('personas');
-        }
+        });
       });
+
+      document.querySelectorAll('[data-resume-ep]').forEach((el) => {
+        el.onclick = () => {
+          closeModal();
+          state.activeRoomId = el.dataset.resumeEp;
+          switchNav('chatroom');
+        };
+      });
+
       $('btnDetailMoreMenu')?.addEventListener('click', (e) => {
         e.stopPropagation();
         openStoryOverflowMenu($('btnDetailMoreMenu'), story.id, { fromDetailModal: true });
@@ -1318,9 +1599,15 @@
         switchNav('chatroom');
       });
       $('btnConfirmStartRoom')?.addEventListener('click', async () => {
-        const savedDefNote = String(state.prefs.storyDefaultNotes?.[story.id] || '').trim();
+        syncStartNoteDraft();
+        const noteTrim = String(customStartNote || '').trim();
+        if (noteTrim) {
+          state.prefs.storyDefaultNotes = state.prefs.storyDefaultNotes || {};
+          state.prefs.storyDefaultNotes[story.id] = noteTrim;
+          savePrefs().catch(() => {});
+        }
         closeModal();
-        await startNewChatRoom(story, selIdx, selPersonaId, savedDefNote);
+        await startNewChatRoom(story, selIdx, selPersonaId, noteTrim);
       });
     };
 
@@ -1422,18 +1709,20 @@
         const turnCnt = (r.turns || []).filter((t) => !t.prologue).length;
         const preview = extractLatestRoomSnippet(r);
         const fldObj = folders.find((f) => f.id === r.folderId);
-        const title = r.title || st?.title || '대화방';
-        const bg = st?.coverUrl
-          ? `background-image:url('${esc(st.coverUrl)}')`
-          : `background:${pickCoverGradient(title)}`;
+        const { title, isBranched } = getCleanRoomTitleInfo(r, st);
+        const coverUrl = resolveStoryCoverUrl(st);
+        const bg = coverUrl ? '' : `background:${pickCoverGradient(title)}`;
         return `
           <div class="sub-card" style="flex-direction:row;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
             <div style="display:flex;align-items:center;gap:12px;flex:1;min-width:220px;cursor:pointer" data-open-room="${esc(r.id)}">
-              <div class="room-thumb" style="${bg};width:44px;height:44px">${st?.coverUrl ? '' : esc((title[0] || 'D').toUpperCase())}</div>
+              <div class="room-thumb" style="${bg};width:44px;height:44px">${
+          coverUrl ? renderCoverMediaHtml(coverUrl, title) : esc((title[0] || 'D').toUpperCase())
+        }</div>
               <div style="min-width:0;flex:1">
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
                   <strong style="font-size:14px">${esc(title)}</strong>
-                  <span class="tag blue">${esc(r.startSetName || '기본')}</span>
+                  ${isBranched ? `<span class="cr-branch-ico" title="분기 대화">${UI_ICONS.branch}</span>` : ''}
+                  ${r.startSetName ? `<span class="tag blue">${esc(r.startSetName)}</span>` : ''}
                   <span class="tag">${turnCnt}턴</span>
                   ${fldObj ? `<span class="tag green">${esc(fldObj.name)}</span>` : ''}
                 </div>
@@ -1512,8 +1801,64 @@
     });
   }
 
-  function compressImageToDataUrl(file, maxSide = 1280, quality = 0.85) {
-    if (/\.gif$/i.test(file.name) || file.type === 'image/gif') {
+  // 바이너리 시그니처로 GIF · 애니메이션 WebP(VP8X Anim Flag / ANIM) · APNG(acTL) · 비디오(MP4/WebM) 감지 — <canvas> 경유 시 프레임이 날아가는 버그 원천 차단!
+  function isAnimatedBytes(u8) {
+    if (!u8 || u8.length < 16) return false;
+    if (u8[0] === 0x47 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x38) return true;
+    if (
+      u8[0] === 0x52 && u8[1] === 0x49 && u8[2] === 0x46 && u8[3] === 0x46 &&
+      u8[8] === 0x57 && u8[9] === 0x45 && u8[10] === 0x42 && u8[11] === 0x50
+    ) {
+      if (u8[12] === 0x56 && u8[13] === 0x50 && u8[14] === 0x38 && u8[15] === 0x58 && u8.length > 20) {
+        if ((u8[20] & 0x02) !== 0) return true;
+      }
+      const lim = Math.min(u8.length - 4, 512);
+      for (let i = 12; i < lim; i++) {
+        if (u8[i] === 0x41 && u8[i + 1] === 0x4e && u8[i + 2] === 0x49 && u8[i + 3] === 0x4d) return true;
+      }
+    }
+    if (u8[0] === 0x89 && u8[1] === 0x50 && u8[2] === 0x4e && u8[3] === 0x47) {
+      const lim = Math.min(u8.length - 4, 4096);
+      for (let i = 8; i < lim; i++) {
+        if (u8[i] === 0x49 && u8[i + 1] === 0x44 && u8[i + 2] === 0x41 && u8[i + 3] === 0x54) break;
+        if (u8[i] === 0x61 && u8[i + 1] === 0x63 && u8[i + 2] === 0x54 && u8[i + 3] === 0x4c) return true;
+      }
+    }
+    return false;
+  }
+
+  async function isAnimatedImageFile(file) {
+    if (!file) return false;
+    const fn = String(file.name || '');
+    const tp = String(file.type || '');
+    if (/^video\//i.test(tp) || /\.(?:gif|mp4|webm)$/i.test(fn) || tp === 'image/gif' || tp === 'image/apng') {
+      return true;
+    }
+    try {
+      const buf = await file.slice(0, 4096).arrayBuffer();
+      return isAnimatedBytes(new Uint8Array(buf));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isAnimatedDataUrl(dataUrl) {
+    const s = String(dataUrl || '');
+    if (/^data:(?:image\/gif|image\/apng|video\/)/i.test(s)) return true;
+    if (!/^data:image\/(?:webp|png);base64,/i.test(s)) return false;
+    try {
+      const b64 = (s.split(',')[1] || '').slice(0, 1200);
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return isAnimatedBytes(u8);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function compressImageToDataUrl(file, maxSide = 1280, quality = 0.85) {
+    if (await isAnimatedImageFile(file)) {
       return fileToDataUrl(file);
     }
     return new Promise((resolve) => {
@@ -1554,14 +1899,187 @@
 
   async function importCoverImageFile(file) {
     if (!file) return;
-    if (!/\.(?:png|jpe?g|webp|gif|avif)$/i.test(file.name) && !/^image\//i.test(file.type || '')) {
-      toast('이미지 파일(.png, .jpg, .webp, .gif)을 선택해 주세요!', 'warn');
+    if (
+      !/\.(?:png|jpe?g|webp|gif|avif|mp4|webm)$/i.test(file.name) &&
+      !/^(?:image|video)\//i.test(file.type || '')
+    ) {
+      toast('표지 파일(.png, .jpg, .webp, .gif, .mp4, .webm)을 선택해 주세요!', 'warn');
       return;
     }
     const d = state.builderDraft || (state.builderDraft = makeEmptyStoryDraft());
-    d.coverUrl = await compressImageToDataUrl(file, 960, 0.86);
+    const isAnim = await isAnimatedImageFile(file);
+    d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
     renderBuilderView();
-    toast('표지 이미지를 등록했어요!');
+    toast(isAnim ? '움직이는 표지 썸네일을 원본 프레임 그대로 등록했어요!' : '표지 이미지를 등록했어요!');
+  }
+
+  // 크랙 작품 TXT/MD 세트(main·start·keyword·shortcut·event·플레이가이드·추천답변·댓글세트) + 움직이는 표지 원클릭 자동 채우기
+  async function importStoryPromptFiles(fileList) {
+    const files = Array.from(fileList || []);
+    if (!files.length) return;
+    const d = state.builderDraft || (state.builderDraft = makeEmptyStoryDraft());
+    let loadedSections = [];
+    let pendingGuides = null;
+    let pendingRecs = null;
+    let mediaAdded = 0;
+
+    for (const file of files) {
+      const fn = file.name || '';
+      if (/\.png$/i.test(fn)) {
+        const cardJson = await P.extractPngCardJson(file).catch(() => null);
+        if (cardJson) {
+          const coverData = await compressImageToDataUrl(file, 960, 0.86);
+          const conv = P.convertCharacterCardToStory(cardJson, coverData);
+          if (conv) {
+            Object.assign(d, {
+              title: conv.title || d.title,
+              summary: conv.summary || d.summary,
+              description: conv.description || d.description,
+              tags: conv.tags?.length ? conv.tags : d.tags,
+              coverUrl: conv.coverUrl || d.coverUrl,
+              mainPrompt: conv.mainPrompt || d.mainPrompt,
+              postHistoryPrompt: conv.postHistoryPrompt || d.postHistoryPrompt,
+              startingSets: conv.startingSets?.length ? conv.startingSets : d.startingSets,
+              keywordBook: conv.keywordBook?.length ? conv.keywordBook : d.keywordBook,
+            });
+            loadedSections.push('캐릭터 카드');
+            continue;
+          }
+        }
+      }
+
+      if (/\.(?:png|jpe?g|webp|gif|avif|mp4|webm)$/i.test(fn) || /^(?:image|video)\//i.test(file.type || '')) {
+        if (/썸네일|표지|cover|thumb/i.test(fn) || (files.length === 1 && !d.coverUrl)) {
+          const isAnim = await isAnimatedImageFile(file);
+          d.coverUrl = isAnim ? await fileToDataUrl(file) : await compressImageToDataUrl(file, 960, 0.86);
+          loadedSections.push(isAnim ? '움직이는 표지' : '표지');
+        } else if (!/^video\//i.test(file.type || '') && !/\.(?:mp4|webm)$/i.test(fn)) {
+          d.mediaMap = d.mediaMap || {};
+          const dataUrl = await compressImageToDataUrl(file, 1280, 0.85);
+          const key = P.imageFilenameToMediaKey(fn) || fn.replace(/\.[^.]+$/, '').trim();
+          if (key) {
+            d.mediaMap[key] = dataUrl;
+            mediaAdded++;
+          }
+        }
+        continue;
+      }
+
+      if (!/\.(?:txt|md|json)$/i.test(fn)) continue;
+      const text = await file.text().catch(() => '');
+      if (!text.trim()) continue;
+
+      if (/\.json$/i.test(fn)) {
+        try {
+          const j = JSON.parse(text);
+          const conv = P.convertCharacterCardToStory(j, d.coverUrl);
+          if (conv) {
+            if (!d.title && conv.title) d.title = conv.title;
+            if (conv.mainPrompt) d.mainPrompt = conv.mainPrompt;
+            if (conv.startingSets?.length) d.startingSets = conv.startingSets;
+            if (conv.keywordBook?.length) d.keywordBook = conv.keywordBook;
+            loadedSections.push('JSON 카드');
+            continue;
+          }
+        } catch (_) {}
+      }
+
+      const cls = P.classifyFilename(fn);
+      if (cls.kind === 'ignore') continue;
+      if (!d.title && cls.storyTitle) d.title = cls.storyTitle;
+
+      const applyKind = (kind, bodyText) => {
+        if (kind === 'main') {
+          d.mainPrompt = P.clean(bodyText);
+          loadedSections.push('스토리 설정');
+        } else if (kind === 'start') {
+          const res = P.parseStartDetailed(bodyText);
+          if (res.items?.length) {
+            d.startingSets = res.items;
+            state.builderStartIdx = 0;
+            loadedSections.push(`시작 설정 ${res.items.length}개`);
+          }
+        } else if (kind === 'keyword') {
+          const kws = P.parseNumbered(bodyText, true);
+          if (kws.length) {
+            d.keywordBook = kws;
+            loadedSections.push(`키워드북 ${kws.length}개`);
+          }
+        } else if (kind === 'shortcut') {
+          const scs = P.parseShortcuts(bodyText);
+          if (scs.length) {
+            d.shortcuts = scs;
+            loadedSections.push(`단축어 ${scs.length}개`);
+          }
+        } else if (kind === 'event') {
+          const evs = P.parseEvents(bodyText);
+          if (evs.length) {
+            d.events = evs;
+            loadedSections.push(`이벤트 ${evs.length}개`);
+          }
+        } else if (kind === 'guide') {
+          pendingGuides = P.parseGuideDetailed(bodyText).items;
+        } else if (kind === 'recs') {
+          pendingRecs = P.parseRecsDetailed(bodyText).items;
+        } else if (kind === 'comments') {
+          const lines = bodyText.replace(/\r\n?/g, '\n').split('\n');
+          const startIdx = lines.findIndex((l) => /INTRO\s*[-–—]\s*작품\s*소개/i.test(l));
+          const bodyLines = [];
+          for (let i = startIdx >= 0 ? startIdx + 1 : 0; i < lines.length; i++) {
+            const line = lines[i];
+            if (/^—○———○/.test(line.trim())) break;
+            if (/^\(대댓\d+\)/.test(line.trim())) {
+              if (bodyLines.length > 3) break;
+              continue;
+            }
+            bodyLines.push(line);
+          }
+          const cleaned = bodyLines.join('\n').replace(/^안녕하세요![^\n]*\n+/m, '').trim();
+          if (cleaned) {
+            d.description = cleaned.slice(0, 2600);
+            const firstPara = cleaned.split('\n').map((x) => x.trim()).find((x) => x && !x.startsWith('[') && !x.startsWith('#'));
+            if (firstPara && !d.summary) d.summary = firstPara.replace(/^·\s*/, '').slice(0, 125);
+            loadedSections.push('작품 소개');
+          }
+        }
+      };
+
+      if (cls.kind) {
+        applyKind(cls.kind, text);
+      } else {
+        const comb = P.splitCombined(text);
+        if (comb.marked) {
+          for (const [k, v] of Object.entries(comb.sections)) applyKind(k, v);
+        } else if (/프\s*롤\s*로\s*그|시\s*작\s*상\s*황/.test(text)) {
+          applyKind('start', text);
+        } else {
+          applyKind('main', text);
+        }
+      }
+    }
+
+    if (pendingGuides?.length && d.startingSets?.length) {
+      const aligned = P.alignExtras(d.startingSets.map((s) => s.name), pendingGuides);
+      aligned.forEach((g, idx) => {
+        if (g?.body) d.startingSets[idx].playGuide = g.body;
+      });
+      loadedSections.push('플레이 가이드');
+    }
+    if (pendingRecs?.length && d.startingSets?.length) {
+      const aligned = P.alignExtras(d.startingSets.map((s) => s.name), pendingRecs);
+      aligned.forEach((r, idx) => {
+        if (r?.items?.length) d.startingSets[idx].recommendations = r.items;
+      });
+      loadedSections.push('추천답변');
+    }
+    if (mediaAdded > 0) loadedSections.push(`상황 이미지 ${mediaAdded}장`);
+
+    renderBuilderView();
+    if (loadedSections.length) {
+      toast(`자동 반영 완료: ${Array.from(new Set(loadedSections)).join(' · ')}`);
+    } else {
+      toast('인식된 작품 파일이 없어요. 파일 이름을 확인해 주세요.', 'warn');
+    }
   }
 
   async function importMediaImagesOnly(fileList) {
@@ -1630,7 +2148,21 @@
         ? '현재 켜 둔 사람이 없어요 — 이 스토리는 내 서재에만 비공개로 보여요.'
         : `켜 둔 사람(${pickedTargets.map((t) => t.label).join(', ')})에게만 보이며, 꺼 둔 사람이나 나중에 새로 가입하는 계정에는 보이지 않아요.`;
 
+      const previewCoverUrl = resolveStoryCoverUrl(d);
       pane.innerHTML = `
+        <div class="drop-banner" id="builderPromptDropZone" style="padding:12px 15px;margin-bottom:4px">
+          <div style="flex:1;min-width:210px">
+            <strong style="font-size:13.5px">크랙 작품 파일 원클릭 자동 채우기</strong>
+            <div class="sub small" style="margin-top:2px">
+              <code>main · start · keyword · shortcut · 플레이가이드 · 추천답변 · 댓글세트(.txt/.md)</code>와 움직이는 <code>썸네일(.gif/.webp/.mp4)</code>을 한꺼번에 끌어다 놓으면 모든 탭이 자동으로 채워져요.
+            </div>
+          </div>
+          <div>
+            <button type="button" class="btn sm soft" id="btnPickPromptBatch">파일 일괄 불러오기</button>
+            <input type="file" id="inpPickPromptBatch" multiple accept=".txt,.md,.json,.png,.jpg,.jpeg,.webp,.gif,.avif,.mp4,.webm" hidden>
+          </div>
+        </div>
+
         <div class="sub-card">
           <div class="field-block">
             <div class="field-head"><span>스토리 제목</span></div>
@@ -1683,23 +2215,40 @@
             <textarea class="inp" id="bInpDesc" rows="4" placeholder="스토리 정보 창에 보여 줄 작품 소개">${esc(d.description)}</textarea>
           </div>
           <div class="field-block" id="coverDropArea">
-            <div class="field-head"><span>표지 이미지 (선택 · 비워 두면 파스텔 표지 자동 생성)</span></div>
+            <div class="field-head"><span>표지 썸네일 (움직이는 GIF · 애니메이션 WebP · MP4 · 일반 이미지 모두 지원)</span></div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <button type="button" class="btn sm soft" id="btnBrowseCoverFile">내 기기에서 표지 찾아보기</button>
-              <input type="file" id="inpCoverFile" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif" hidden>
-              <input class="inp" id="bInpCover" value="${esc(/^data:/i.test(d.coverUrl || '') ? '' : d.coverUrl || '')}" placeholder="또는 이미지 웹 주소(URL) 붙여넣기" style="flex:1;min-width:210px">
+              <input type="file" id="inpCoverFile" accept="image/*,video/mp4,video/webm,.png,.jpg,.jpeg,.webp,.gif,.avif,.mp4,.webm" hidden>
+              <input class="inp" id="bInpCover" value="${esc(/^data:/i.test(d.coverUrl || '') ? '' : d.coverUrl || '')}" placeholder="또는 이미지/움짤 웹 주소(URL) 붙여넣기" style="flex:1;min-width:210px">
               ${d.coverUrl ? `<button type="button" class="btn sm danger" id="btnClearCoverImg">표지 지우기</button>` : ''}
             </div>
             ${
-              d.coverUrl
+              previewCoverUrl
                 ? `<div style="display:flex;align-items:center;gap:10px;margin-top:6px">
-                    <img src="${esc(d.coverUrl)}" alt="표지 미리보기" style="width:68px;height:88px;object-fit:cover;border:2px solid var(--win-border)">
-                    <span class="sub small">현재 등록된 표지 미리보기</span>
+                    <div style="width:68px;height:102px;position:relative;overflow:hidden;border:2px solid var(--win-border);flex:none">
+                      ${renderCoverMediaHtml(previewCoverUrl, d.title || '표지 미리보기')}
+                    </div>
+                    <span class="sub small">현재 등록된 표지 미리보기 (움직이는 표지도 그대로 재생됩니다)</span>
                   </div>`
                 : ''
             }
           </div>
         </div>`;
+
+      $('btnPickPromptBatch')?.addEventListener('click', () => $('inpPickPromptBatch')?.click());
+      $('inpPickPromptBatch')?.addEventListener('change', (e) => {
+        const fs = e.target.files;
+        if (fs?.length) importStoryPromptFiles(fs);
+        e.target.value = '';
+      });
+      const pdz = $('builderPromptDropZone');
+      pdz?.addEventListener('dragover', (e) => { e.preventDefault(); pdz.classList.add('dragover'); });
+      pdz?.addEventListener('dragleave', () => pdz.classList.remove('dragover'));
+      pdz?.addEventListener('drop', (e) => {
+        e.preventDefault();
+        pdz.classList.remove('dragover');
+        if (e.dataTransfer?.files?.length) importStoryPromptFiles(e.dataTransfer.files);
+      });
 
       $('bInpTitle').oninput = (e) => { d.title = e.target.value; };
       $('bInpTags').oninput = (e) => {
@@ -2136,136 +2685,115 @@
     }
   }
 
-  // ==================== 4. 내 대화 프로필 관리 (페르소나 얼굴 사진 첨부 지원) ====================
+  // ==================== 4. 내 대화 프로필 관리 (크랙형 원클릭 기본 선택 카드 + 깔끔한 모달 편집) ====================
   function renderPersonasView() {
     const wrap = $('personaListWrap');
-    wrap.innerHTML = state.personas
-      .map(
-        (p) => `
-      <div class="sub-card" data-p-card="${esc(p.id)}">
-        <div class="persona-edit-row">
-          <div class="persona-avatar-col">
-            <div class="persona-avatar-frame" data-p-pick-img="${esc(p.id)}" title="클릭해서 내 페르소나 얼굴 사진 올리기">
-              ${
-                p.avatarUrl
-                  ? `<img src="${esc(p.avatarUrl)}" alt="${esc(p.name)}">`
-                  : `<span>${esc((p.name || '나')[0])}</span>`
-              }
-            </div>
-            <button type="button" class="btn sm soft" data-p-pick-img="${esc(p.id)}" style="width:100%;padding:2px 4px;font-size:11px;min-height:22px">${
-              p.avatarUrl ? '사진 변경' : '사진 첨부'
-            }</button>
-            ${
-              p.avatarUrl
-                ? `<button type="button" class="tbtn small" data-p-clr-img="${esc(p.id)}" style="font-size:10.5px;min-height:18px;padding:0 4px">지우기</button>`
-                : ''
-            }
-            <input type="file" data-p-file-inp="${esc(p.id)}" accept="image/*,.png,.jpg,.jpeg,.webp,.gif,.avif" hidden>
-          </div>
+    if (!wrap) return;
+    const q = String(state.personaQuery || '').trim().toLowerCase();
+    const filtered = state.personas.filter((p) => {
+      if (!q) return true;
+      return `${p.name || ''} ${p.gender || ''} ${p.profile || ''}`.toLowerCase().includes(q);
+    });
 
-          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <input class="inp" data-p-name="${esc(p.id)}" value="${esc(p.name)}" placeholder="내 이름 (이야기 속 주인공 이름)" style="max-width:190px">
-              <input class="inp" data-p-gender="${esc(p.id)}" value="${esc(p.gender || '')}" placeholder="성별 (선택)" style="max-width:120px">
-              <label class="small" style="display:flex;align-items:center;gap:5px;cursor:pointer;font-weight:600">
-                <input type="radio" name="defPersona" data-p-def="${esc(p.id)}" ${p.isDefault ? 'checked' : ''}> 기본 프로필로 사용
-              </label>
-              <div class="spacer"></div>
-              <button type="button" class="btn sm primary" data-p-save="${esc(p.id)}">저장</button>
-              ${state.personas.length > 1 ? `<button type="button" class="btn sm danger" data-p-del="${esc(p.id)}">삭제</button>` : ''}
-            </div>
-            <textarea class="inp" data-p-prof="${esc(p.id)}" rows="3" placeholder="외모, 성격, 나이, 신분 등 내 캐릭터 특징을 적어 주세요">${esc(
-              p.profile || ''
-            )}</textarea>
-          </div>
+    wrap.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <div class="search-box" style="max-width:320px;flex:1">
+          <input type="search" id="inpPersonaViewSearch" value="${esc(state.personaQuery || '')}" placeholder="이름 · 성별 · 설정으로 프로필 검색…">
         </div>
-      </div>`
-      )
-      .join('');
+        <span class="sub small">카드를 클릭하면 기본 프로필로 바로 지정되며, <b>[수정]</b>에서 세부 설정과 사진을 바꿀 수 있어요.</span>
+      </div>
 
-    const applyAvatarToPersona = async (pid, file) => {
-      if (!file) return;
-      const target = state.personas.find((x) => x.id === pid);
-      if (!target) return;
-      if (!/\.(?:png|jpe?g|webp|gif|avif)$/i.test(file.name) && !/^image\//i.test(file.type || '')) {
-        toast('이미지 파일을 선택해 주세요!', 'warn');
-        return;
-      }
-      target.name = wrap.querySelector(`[data-p-name="${pid}"]`)?.value.trim() || target.name || '유저';
-      target.gender = wrap.querySelector(`[data-p-gender="${pid}"]`)?.value.trim() ?? target.gender;
-      target.profile = wrap.querySelector(`[data-p-prof="${pid}"]`)?.value.trim() ?? target.profile;
-      target.avatarUrl = await compressImageToDataUrl(file, 360, 0.88);
-      await S.savePersona(target);
-      state.personas = await S.listPersonasForCurrentUser();
+      ${
+        !filtered.length
+          ? `<div class="sub-card" style="padding:24px;text-align:center"><span class="sub small">일치하는 대화 프로필이 없습니다.</span></div>`
+          : `<div class="home-persona-grid">
+              ${filtered
+                .map((p) => {
+                  const bioText = [p.gender || '', String(p.profile || '').trim()].filter(Boolean).join(' · ');
+                  return `
+                    <div class="home-persona-card ${p.isDefault ? 'is-default' : ''}" data-pview-pick="${esc(p.id)}">
+                      <div class="cr-persona-avatar" style="width:46px;height:46px;font-size:16px">
+                        ${
+                          p.avatarUrl
+                            ? `<img src="${esc(p.avatarUrl)}" alt="${esc(p.name)}">`
+                            : `<span>${esc((p.name || '나')[0])}</span>`
+                        }
+                      </div>
+                      <div style="flex:1;min-width:0">
+                        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                          <strong style="font-size:14.5px">${esc(p.name || '유저')}</strong>
+                          ${p.gender ? `<span class="tag" style="font-size:10.5px;padding:1px 7px">${esc(p.gender)}</span>` : ''}
+                          ${p.isDefault ? `<span class="tag blue" style="font-size:10.5px;padding:1px 8px">기본 사용 중</span>` : ''}
+                        </div>
+                        <div class="cr-persona-bio" style="margin-top:4px">${esc(bioText || '등록된 세부 프로필 정보가 없습니다.')}</div>
+                      </div>
+                      <div style="display:flex;gap:5px;align-items:center;flex:none">
+                        <button type="button" class="btn sm soft" data-pview-edit="${esc(p.id)}">수정</button>
+                        ${
+                          state.personas.length > 1
+                            ? `<button type="button" class="tbtn icon" data-pview-del="${esc(p.id)}" title="삭제">✕</button>`
+                            : ''
+                        }
+                      </div>
+                    </div>`;
+                })
+                .join('')}
+            </div>`
+      }`;
+
+    const sInp = $('inpPersonaViewSearch');
+    sInp?.addEventListener('input', (e) => {
+      const pos = e.target.selectionStart;
+      state.personaQuery = e.target.value;
       renderPersonasView();
-      toast('내 페르소나 프로필 사진을 등록했어요!');
-    };
+      const next = $('inpPersonaViewSearch');
+      if (next) {
+        next.focus();
+        try { next.setSelectionRange(pos, pos); } catch (_) {}
+      }
+    });
 
-    wrap.querySelectorAll('[data-p-pick-img]').forEach((el) => {
-      el.onclick = () => {
-        const pid = el.dataset.pPickImg;
-        wrap.querySelector(`[data-p-file-inp="${pid}"]`)?.click();
-      };
-    });
-    wrap.querySelectorAll('[data-p-file-inp]').forEach((inp) => {
-      inp.onchange = (e) => {
-        const f = e.target.files?.[0];
-        e.target.value = '';
-        if (f) applyAvatarToPersona(inp.dataset.pFileInp, f);
-      };
-    });
-    wrap.querySelectorAll('[data-p-clr-img]').forEach((btn) => {
-      btn.onclick = async () => {
-        const pid = btn.dataset.pClrImg;
+    wrap.querySelectorAll('[data-pview-pick]').forEach((card) => {
+      card.onclick = async (e) => {
+        if (e.target.closest('[data-pview-edit],[data-pview-del]')) return;
+        const pid = card.dataset.pviewPick;
         const target = state.personas.find((x) => x.id === pid);
         if (!target) return;
-        target.avatarUrl = '';
-        await S.savePersona(target);
-        state.personas = await S.listPersonasForCurrentUser();
-        renderPersonasView();
-        toast('프로필 사진을 지웠어요.');
-      };
-    });
-    wrap.querySelectorAll('[data-p-card]').forEach((card) => {
-      card.addEventListener('dragover', (e) => { e.preventDefault(); });
-      card.addEventListener('drop', (e) => {
-        e.preventDefault();
-        const f = e.dataTransfer?.files?.[0];
-        if (f) applyAvatarToPersona(card.dataset.pCard, f);
-      });
-    });
-
-    wrap.querySelectorAll('[data-p-save]').forEach((btn) => {
-      btn.onclick = async () => {
-        const id = btn.dataset.pSave;
-        const target = state.personas.find((x) => x.id === id);
-        if (!target) return;
-        target.name = wrap.querySelector(`[data-p-name="${id}"]`).value.trim() || '유저';
-        target.gender = wrap.querySelector(`[data-p-gender="${id}"]`).value.trim();
-        target.profile = wrap.querySelector(`[data-p-prof="${id}"]`).value.trim();
-        const isDef = wrap.querySelector(`[data-p-def="${id}"]`).checked;
-        if (isDef) {
-          for (const other of state.personas) {
-            if (other.id !== id && other.isDefault) {
-              other.isDefault = false;
-              await S.savePersona(other);
-            }
+        for (const other of state.personas) {
+          const nextDef = other.id === pid;
+          if (Boolean(other.isDefault) !== nextDef) {
+            other.isDefault = nextDef;
+            await S.savePersona(other);
           }
         }
-        target.isDefault = isDef;
-        await S.savePersona(target);
         state.personas = await S.listPersonasForCurrentUser();
         renderPersonasView();
-        toast('대화 프로필을 저장했어요!');
+        toast(`기본 대화 프로필: ${target.name}`);
       };
     });
 
-    wrap.querySelectorAll('[data-p-del]').forEach((btn) => {
-      btn.onclick = async () => {
-        if (!confirm('이 대화 프로필을 삭제할까요?')) return;
-        await S.deletePersona(btn.dataset.pDel);
+    wrap.querySelectorAll('[data-pview-edit]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        openCrackPersonaModal(null, null, btn.dataset.pviewEdit);
+      };
+    });
+
+    wrap.querySelectorAll('[data-pview-del]').forEach((btn) => {
+      btn.onclick = async (e) => {
+        e.stopPropagation();
+        const target = state.personas.find((x) => x.id === btn.dataset.pviewDel);
+        if (!target) return;
+        if (!confirm(`「${target.name}」 프로필을 삭제할까요?`)) return;
+        await S.deletePersona(target.id);
         state.personas = await S.listPersonasForCurrentUser();
+        if (!state.personas.some((x) => x.isDefault) && state.personas[0]) {
+          state.personas[0].isDefault = true;
+          await S.savePersona(state.personas[0]);
+          state.personas = await S.listPersonasForCurrentUser();
+        }
         renderPersonasView();
+        toast('프로필을 삭제했어요.');
       };
     });
   }
@@ -2387,7 +2915,9 @@
     const macroCtx = { userName: persona.name || '유저', charName: story.title || '캐릭터' };
     const inCrack = isCrackShell();
 
-    if ($('chatRoomStoryTitle')) $('chatRoomStoryTitle').textContent = story.title || room.title || '대화방';
+    if ($('chatRoomStoryTitle')) {
+      $('chatRoomStoryTitle').textContent = story.title || getCleanRoomTitleInfo(room, story).title || '대화방';
+    }
     applyChatViewMode();
     refreshModelCapsule();
 
@@ -2456,6 +2986,8 @@
             const picked = R.applyMacros(String(activeRecs[Number(b.dataset.pickRec)] || '').trim(), macroCtx);
             if (!picked || !chatInpEl) return;
             chatInpEl.value = picked;
+            state.showRecs = false;
+            recBar.hidden = true;
             chatInpEl.dispatchEvent(new Event('input'));
             chatInpEl.focus();
           };
@@ -2577,31 +3109,25 @@
               } / 출력 ${(rep.usage.outputTokens || 0).toLocaleString()} 토큰`
             : '내 AI 사용량 · 예상 금액 내역 열기';
 
-          const leftActionsHtml = inCrack
-            ? `${
-                replies.length > 1
-                  ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}" aria-label="이전 답변">‹</button>
-                     <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
-                     <button type="button" class="act-btn" data-next-rep="${tIdx}" aria-label="다음 답변">›</button>`
-                  : ''
-              }
-              ${
-                !turn.prologue
-                  ? `<button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>`
-                  : ''
-              }`
-            : `<button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
-                costBadgeText
-              )}</span></button>
-               <button type="button" class="act-btn" data-paint-turn="${tIdx}" title="AI 삽화 그리기 (NovelAI)">${UI_ICONS.imagePlus}</button>
-               ${
-                 replies.length > 1
-                   ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}">‹</button>
-                      <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
-                      <button type="button" class="act-btn" data-next-rep="${tIdx}">›</button>`
-                   : ''
-               }
-               <button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>`;
+          const leftActionsHtml = `${
+            !inCrack && !turn.prologue
+              ? `<button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
+                  costBadgeText
+                )}</span></button>`
+              : ''
+          }
+          ${
+            replies.length > 1
+              ? `<button type="button" class="act-btn" data-prev-rep="${tIdx}" aria-label="이전 답변">‹</button>
+                 <span class="msg-badge">${rIdx + 1}/${replies.length}</span>
+                 <button type="button" class="act-btn" data-next-rep="${tIdx}" aria-label="다음 답변">›</button>`
+              : ''
+          }
+          ${
+            !turn.prologue
+              ? `<button type="button" class="act-btn" data-rewrite="${tIdx}" title="원하는 방향으로 다시 쓰기">${UI_ICONS.rewrite}<span>다시 쓰기</span></button>`
+              : ''
+          }`;
 
           parts.push(`
             <div class="msg-row assistant ${aHit ? 'search-hit' : ''}" id="aiTurnCard_${tIdx}" data-turn-idx="${tIdx}">
@@ -3000,9 +3526,16 @@
   }
 
   // 실제 크랙 444px 대화 프로필 모달 (검색 + 내 프로필 N + 44x44 원형 아바타 + '현재' 알약 배지 + 2줄 소개 + ⋯ + 프로필 추가)
-  function openCrackPersonaModal(room = null, onPicked = null) {
+  function openCrackPersonaModal(room = null, onPicked = null, initialEditId = '') {
     let query = '';
     let editingPersona = null;
+    const directEditOnly = Boolean(initialEditId);
+    if (initialEditId === '__new__') {
+      editingPersona = { id: '', name: '', gender: '', profile: '', avatarUrl: '', isDefault: state.personas.length === 0 };
+    } else if (initialEditId) {
+      const hit = state.personas.find((p) => p.id === initialEditId);
+      if (hit) editingPersona = JSON.parse(JSON.stringify(hit));
+    }
 
     const getActivePid = () => {
       if (room?.personaId && state.personas.some((p) => p.id === room.personaId)) return room.personaId;
@@ -3093,6 +3626,10 @@
           paintPersonaModal();
         };
         const backToList = () => {
+          if (directEditOnly) {
+            closeModal();
+            return;
+          }
           editingPersona = null;
           paintPersonaModal();
         };
@@ -3123,7 +3660,8 @@
           editingPersona = null;
           if (state.nav === 'personas') renderPersonasView();
           if (state.nav === 'chatroom') renderActiveChatRoom();
-          paintPersonaModal();
+          if (directEditOnly) closeModal();
+          else paintPersonaModal();
           toast('대화 프로필을 저장했어요.');
         };
         return;
@@ -4027,14 +4565,14 @@
 
     const thumbEl = $('drawerStoryThumb');
     if (thumbEl) {
-      thumbEl.style.cssText = story.coverUrl
-        ? `background-image:url('${esc(story.coverUrl)}')`
-        : `background:${pickCoverGradient(story.title || room.title)}`;
+      const resolvedCover = resolveStoryCoverUrl(story);
+      thumbEl.style.cssText = resolvedCover ? '' : `background:${pickCoverGradient(story.title || room.title)}`;
+      thumbEl.innerHTML = resolvedCover ? renderCoverMediaHtml(resolvedCover, story.title) : '';
       thumbEl.onclick = () => {
         if (story.id) openStoryStartModal(story.id);
       };
     }
-    if ($('drawerEpisodeTitle')) $('drawerEpisodeTitle').textContent = room.title || story.title || '대화방';
+    if ($('drawerEpisodeTitle')) $('drawerEpisodeTitle').textContent = getCleanRoomTitleInfo(room, story).title;
     if ($('drawerStartMeta')) $('drawerStartMeta').textContent = room.startSetName || startSet?.name || '기본 시작';
 
     if (state.drawerSubView === 'events') {
@@ -4201,17 +4739,13 @@
             <button type="button" class="${curMode === 'pastel_theme' ? 'on' : ''}" data-cmode="pastel_theme" style="padding:3px 6px;font-size:11px;white-space:nowrap">홈피</button>
           </div>
         </div>
-        ${
-          isCrackShell()
-            ? `<div class="drawer-flat-row" style="cursor:default">
-                <span class="drawer-row-left">${CRACK_ICONS.uiLayout}<span>대화 UI</span></span>
-                <div class="seg" id="drSegCrackUi" style="padding:2px">
-                  <button type="button" class="${curChatUi === 'novel' ? 'on' : ''}" data-cui="novel" style="padding:3px 8px;font-size:11.5px">소설형</button>
-                  <button type="button" class="${curChatUi === 'bubble' ? 'on' : ''}" data-cui="bubble" style="padding:3px 8px;font-size:11.5px">채팅형</button>
-                </div>
-              </div>`
-            : ''
-        }
+        <div class="drawer-flat-row" style="cursor:default">
+          <span class="drawer-row-left">${CRACK_ICONS.uiLayout}<span>대화 UI</span></span>
+          <div class="seg" id="drSegCrackUi" style="padding:2px">
+            <button type="button" class="${curChatUi === 'novel' ? 'on' : ''}" data-cui="novel" style="padding:3px 8px;font-size:11.5px">소설형</button>
+            <button type="button" class="${curChatUi === 'bubble' ? 'on' : ''}" data-cui="bubble" style="padding:3px 8px;font-size:11.5px">채팅형</button>
+          </div>
+        </div>
         <button type="button" class="drawer-flat-row" id="drMenuFont">
           <span class="drawer-row-left">${UI_ICONS.font}<span>글꼴</span></span>
           <span class="drawer-row-right">${esc(FONT_LABELS[p.fontFamily] || '프리텐다드')} · ${p.fontSize}px ›</span>
@@ -5052,7 +5586,7 @@
               <span class="rph-sw-bmark">${UI_ICONS.memory}</span>
               <span class="rph-sw-bname">RP 도우미</span>
             </div>
-            <div class="rph-sw-roomname">${esc(room.title || story.title || '현재 대화방')}</div>
+            <div class="rph-sw-roomname">${esc(getCleanRoomTitleInfo(room, story).title)}</div>
 
             <div class="rph-sw-sec">상태</div>
             <button type="button" class="rph-sw-tab ${curTab === 'status' ? 'on' : ''}" data-rphtab="status">
@@ -7292,7 +7826,7 @@
 
           const saved = await S.saveRoom({
             storyId: linkedStoryId,
-            title: c.chatTitle ? `${c.title} · ${c.chatTitle}` : c.title,
+            title: c.title || linkedStory?.title || '대화방',
             startSetIndex: 0,
             startSetName: c.chatTitle || linkedStory?.startingSets?.[0]?.name || '이어하기',
             personaId: persona?.id || '',
@@ -7475,7 +8009,7 @@
       await savePrefs();
       renderSidebarAndCounts();
       if (state.nav === 'chatroom') renderActiveChatRoom();
-      toast('홈피버전으로 전환했어요. (하단 작업표시줄 [✦ 크랙버전]으로 돌아올 수 있어요)');
+      toast('홈피버전으로 전환했어요. (우측 상단 [✦ 크랙버전]으로 돌아올 수 있어요)');
     });
     $('btnSwitchToCrackMode')?.addEventListener('click', async () => {
       state.prefs.chatViewMode = state.prefs._lastCrackTheme === 'crack_dark' ? 'crack_dark' : 'crack_light';
@@ -7544,17 +8078,6 @@
       toast(state.prefs.theme === 'dark' ? '밤 모드로 전환했어요.' : '내 파스텔 테마로 돌아왔어요.');
     });
 
-    const updateTrayClock = () => {
-      const el = $('trayClockText');
-      if (!el) return;
-      const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      el.textContent = `${hh}:${mm}`;
-    };
-    updateTrayClock();
-    setInterval(updateTrayClock, 20000);
-
     $('btnMobileMenu')?.addEventListener('click', () => {
       const open = !$('appShell').classList.contains('mobile-side-open');
       $('appShell').classList.toggle('mobile-side-open', open);
@@ -7592,6 +8115,16 @@
            <button type="button" class="nav-btn" id="popGoPonkku">바탕화면 아이콘 추가</button>
            <button type="button" class="nav-btn" id="popGoTutorial">? 사용법</button>
            ${
+             !isCrackShell()
+               ? `<div style="border-top:1px solid var(--border-subtle);margin-top:4px;padding-top:4px;display:flex;flex-direction:column;gap:2px">
+                    <button type="button" class="nav-btn" id="popQuickToggleNight">${
+                      state.prefs.theme === 'dark' ? '☀ 내 파스텔 테마로 전환' : '☾ 밤 모드 켜기'
+                    }</button>
+                    <button type="button" class="nav-btn" id="popQuickSwitchCrack">✦ 크랙버전으로 전환</button>
+                  </div>`
+               : ''
+           }
+           ${
              gdSess
                ? `<div style="border-top:1px solid var(--border-subtle);margin-top:4px;padding-top:4px">
                     <button type="button" class="nav-btn" style="color:var(--down)" id="popBtnLogout">로그아웃 (계정 전환)</button>
@@ -7621,6 +8154,14 @@
       $('popGoAccount').onclick = () => { closePopover(); openSettingsModal('account'); };
       $('popGoPonkku').onclick = () => { closePopover(); openSettingsModal('ponkku'); };
       $('popGoTutorial').onclick = () => { closePopover(); openTutorial(); };
+      $('popQuickToggleNight')?.addEventListener('click', () => {
+        closePopover();
+        $('btnTrayNight')?.click();
+      });
+      $('popQuickSwitchCrack')?.addEventListener('click', () => {
+        closePopover();
+        $('btnSwitchToCrackMode')?.click();
+      });
       $('popBtnLogout')?.addEventListener('click', () => {
         closePopover();
         performGDriveLogout();
@@ -7782,6 +8323,44 @@
       }
     });
 
+    // 사이드바 대화방 → 보관함 드래그 앤 드롭 (홈피버전 · 크랙버전 공통)
+    $('sideRoomList')?.addEventListener('dragstart', (e) => {
+      const row = e.target.closest('[data-drag-room]');
+      if (!row || !e.dataTransfer) return;
+      e.dataTransfer.setData('text/plain', row.dataset.dragRoom);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    $('sideFolderList')?.addEventListener('dragover', (e) => {
+      const row = e.target.closest('[data-pick-folder]');
+      if (!row) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+      $('sideFolderList').querySelectorAll('.is-drop-target').forEach((el) => {
+        if (el !== row) el.classList.remove('is-drop-target');
+      });
+      row.classList.add('is-drop-target');
+    });
+    $('sideFolderList')?.addEventListener('dragleave', (e) => {
+      const row = e.target.closest('[data-pick-folder]');
+      if (row && !row.contains(e.relatedTarget)) row.classList.remove('is-drop-target');
+    });
+    $('sideFolderList')?.addEventListener('drop', async (e) => {
+      const row = e.target.closest('[data-pick-folder]');
+      $('sideFolderList')?.querySelectorAll('.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+      if (!row) return;
+      e.preventDefault();
+      const rid = e.dataTransfer?.getData('text/plain') || '';
+      const room = state.rooms.find((r) => r.id === rid);
+      const fid = row.dataset.pickFolder;
+      const fld = (state.prefs.roomFolders || []).find((f) => f.id === fid);
+      if (!room || !fid) return;
+      room.folderId = fid;
+      await S.saveRoom(room);
+      renderSidebarAndCounts();
+      if (state.nav === 'chats') renderChatRoomsView();
+      toast(`보관함 「${fld?.name || '보관함'}」(으)로 옮겼어요!`);
+    });
+
     // 네비게이션 버튼
     document.querySelectorAll('[data-nav]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -7837,10 +8416,11 @@
     const openRoomContextMenu = (anchorBtn, roomId) => {
       const r = state.rooms.find((x) => x.id === roomId);
       if (!r) return;
+      const cleanTitle = getCleanRoomTitleInfo(r).title;
       const folders = state.prefs.roomFolders || [];
       openPopoverNear(
         anchorBtn,
-        `<div style="font-weight:750;font-size:12.5px;padding:4px 6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(r.title || '대화방')}</div>
+        `<div style="font-weight:750;font-size:12.5px;padding:4px 6px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(cleanTitle)}</div>
          <div style="display:flex;flex-direction:column;gap:2px">
            <button type="button" class="nav-btn" id="popRmRename">제목 바꾸기</button>
            <div style="padding:6px 8px;display:flex;align-items:center;gap:6px">
@@ -7858,7 +8438,7 @@
         openTextInputModal({
           title: '대화 제목 바꾸기',
           label: '새 제목',
-          initialValue: r.title || '',
+          initialValue: cleanTitle,
           confirmText: '저장',
           onConfirm: async (next) => {
             r.title = next;
@@ -7933,28 +8513,47 @@
       if (saveBtn) saveBtn.disabled = true;
       try {
         if (!d.id) d.id = S.uid('story');
-        // 구글 드라이브 연결 상태면 표지·상황 이미지(data:image/...)를 별도 드라이브 파일로 업로드해 JSON 비대화를 방지!
+        // 구글 드라이브 연결 상태면 표지·상황 이미지(data:image|video/...)를 별도 드라이브 파일로 업로드해 JSON 비대화를 방지하고 움짤 원본 바이트를 보존!
         if (S.isGDriveConfigured()) {
+          const extFromMime = (m) => {
+            const low = String(m || '').toLowerCase();
+            if (low.includes('gif')) return 'gif';
+            if (low.includes('png')) return 'png';
+            if (low.includes('mp4')) return 'mp4';
+            if (low.includes('webm')) return 'webm';
+            if (low.includes('jpeg') || low.includes('jpg')) return 'jpg';
+            return 'webp';
+          };
+          const toDirectDriveMediaUrl = (item, keepRawBytes) => {
+            if (!item?.url) return '';
+            if (!keepRawBytes) return item.url;
+            const fid = item.fileId || (String(item.url).match(/\/d\/([a-zA-Z0-9_-]{15,})/) || [])[1] || '';
+            return fid ? `https://drive.google.com/uc?export=view&id=${fid}` : item.url;
+          };
           const pendingUploads = [];
-          if (/^data:image\//i.test(d.coverUrl || '')) {
+          const animatedKeys = new Set();
+          if (/^data:(?:image|video)\//i.test(d.coverUrl || '')) {
             const [hdr, b64] = String(d.coverUrl).split(',');
             const mime = (hdr.match(/:(.*?);/) || [])[1] || 'image/webp';
-            pendingUploads.push({ key: '__cover__', fileName: 'cover.webp', mimeType: mime, base64: b64 });
+            if (isAnimatedDataUrl(d.coverUrl)) animatedKeys.add('__cover__');
+            pendingUploads.push({ key: '__cover__', fileName: `cover.${extFromMime(mime)}`, mimeType: mime, base64: b64 });
           }
           for (const [mkKey, mVal] of Object.entries(d.mediaMap || {})) {
-            if (/^data:image\//i.test(mVal || '')) {
+            if (/^data:(?:image|video)\//i.test(mVal || '')) {
               const [hdr, b64] = String(mVal).split(',');
               const mime = (hdr.match(/:(.*?);/) || [])[1] || 'image/webp';
-              const safeFn = mkKey.replace(/::/g, '_').replace(/[\\/:*?"<>|]/g, '_') + '.webp';
+              if (isAnimatedDataUrl(mVal)) animatedKeys.add(mkKey);
+              const safeFn = `${mkKey.replace(/::/g, '_').replace(/[\\/:*?"<>|]/g, '_')}.${extFromMime(mime)}`;
               pendingUploads.push({ key: mkKey, fileName: safeFn, mimeType: mime, base64: b64 });
             }
           }
           if (pendingUploads.length) {
-            toast(`구글 드라이브에 이미지 ${pendingUploads.length}장 저장 중…`, 'ok', 6000);
+            toast(`구글 드라이브에 미디어 ${pendingUploads.length}개 저장 중…`, 'ok', 6000);
             const uploaded = await S.uploadStoryMediaBatchToGDrive(d.id, pendingUploads);
             for (const item of uploaded) {
-              if (item.key === '__cover__' && item.url) d.coverUrl = item.url;
-              else if (item.key && item.url) d.mediaMap[item.key] = item.url;
+              const finalUrl = toDirectDriveMediaUrl(item, animatedKeys.has(item.key));
+              if (item.key === '__cover__' && finalUrl) d.coverUrl = finalUrl;
+              else if (item.key && finalUrl) d.mediaMap[item.key] = finalUrl;
             }
           }
         }
@@ -7975,10 +8574,8 @@
       await confirmAndDeleteStory(d.id);
     };
 
-    $('btnAddPersona').onclick = async () => {
-      await S.savePersona({ name: `프로필 ${state.personas.length + 1}`, gender: '', profile: '', isDefault: false });
-      state.personas = await S.listPersonasForCurrentUser();
-      renderPersonasView();
+    $('btnAddPersona').onclick = () => {
+      openCrackPersonaModal(null, null, '__new__');
     };
 
     // 대화방 상단 바 & 우측 드로어
@@ -7993,7 +8590,7 @@
       openTextInputModal({
         title: '대화 제목 바꾸기',
         label: '새 제목',
-        initialValue: ctxObj.room.title || '',
+        initialValue: getCleanRoomTitleInfo(ctxObj.room, ctxObj.story).title,
         confirmText: '저장',
         onConfirm: async (next) => {
           ctxObj.room.title = next;
@@ -8426,6 +9023,97 @@
       }
     });
 
+    // 크랙 스타일 '/' 실시간 단축어 자동완성 바 (#chatSlashBar)
+    let slashMatches = [];
+    let slashActiveIdx = 0;
+
+    const hideSlashAutocomplete = () => {
+      slashMatches = [];
+      slashActiveIdx = 0;
+      const bar = $('chatSlashBar');
+      if (bar) {
+        bar.hidden = true;
+        bar.innerHTML = '';
+      }
+    };
+
+    const pickSlashCandidate = (cand) => {
+      if (!cand || !chatInp) return;
+      hideSlashAutocomplete();
+      if (cand._kind === 'continue') {
+        chatInp.value = '';
+        chatInp.style.height = 'auto';
+        if (state.activeRoomId) {
+          try { localStorage.removeItem(`dearest_draft_${state.activeRoomId}`); } catch (_) {}
+        }
+        executeChatTurn({ isContinue: true });
+        return;
+      }
+      chatInp.value = `/${cand.name} `;
+      chatInp.focus();
+      chatInp.dispatchEvent(new Event('input'));
+    };
+
+    const syncSlashAutocomplete = () => {
+      const bar = $('chatSlashBar');
+      if (!bar || !chatInp) return;
+      const rawVal = chatInp.value || '';
+      if (!rawVal.startsWith('/') || rawVal.includes('\n') || /^\/\S+\s/.test(rawVal)) {
+        hideSlashAutocomplete();
+        return;
+      }
+      const q = rawVal.slice(1).trim().toLowerCase();
+      const ctxObj = getCurrentChatContext();
+      const allCands = [
+        ...(ctxObj?.story?.shortcuts || []).map((s) => ({
+          name: s.name,
+          description: s.description || (s.body || '').slice(0, 56),
+          _kind: 'creator',
+          _badge: '작품 단축어',
+        })),
+        ...(state.prefs.userShortcuts || []).map((s) => ({
+          name: s.name,
+          description: s.description || (s.body || '').slice(0, 56),
+          _kind: 'custom',
+          _badge: '내 단축어',
+        })),
+        {
+          name: '이어가기',
+          description: '내 대사 없이 다음 장면을 자연스럽게 이어 씁니다',
+          _kind: 'continue',
+          _badge: '진행',
+        },
+      ];
+      slashMatches = allCands.filter((c) => !q || String(c.name || '').toLowerCase().includes(q));
+      if (!slashMatches.length) {
+        hideSlashAutocomplete();
+        return;
+      }
+      slashActiveIdx = Math.max(0, Math.min(slashActiveIdx, slashMatches.length - 1));
+      bar.hidden = false;
+      bar.innerHTML = `
+        <div class="cr-slash-head">
+          <span>／ 단축어 빠른 실행</span>
+          <span>↑↓ 이동 · Enter/Tab 선택 · Esc 닫기</span>
+        </div>
+        ${slashMatches
+          .map(
+            (c, idx) => `
+          <button type="button" class="cr-slash-item ${idx === slashActiveIdx ? 'is-active' : ''}" data-slash-idx="${idx}">
+            <span class="cr-slash-cmd">/${esc(c.name)}</span>
+            <span class="cr-slash-desc">${esc(c.description || '')}</span>
+            <span class="cr-slash-badge">${esc(c._badge)}</span>
+          </button>`
+          )
+          .join('')}`;
+      bar.querySelectorAll('[data-slash-idx]').forEach((btn) => {
+        btn.addEventListener('mousedown', (ev) => ev.preventDefault());
+        btn.addEventListener('click', () => {
+          pickSlashCandidate(slashMatches[Number(btn.dataset.slashIdx)]);
+        });
+      });
+    };
+
     chatInp.addEventListener('input', () => {
       chatInp.style.height = 'auto';
       chatInp.style.height = `${Math.min(168, chatInp.scrollHeight)}px`;
@@ -8435,8 +9123,46 @@
           else localStorage.removeItem(`dearest_draft_${state.activeRoomId}`);
         } catch (_) {}
       }
+      syncSlashAutocomplete();
+    });
+    chatInp.addEventListener('blur', () => {
+      setTimeout(hideSlashAutocomplete, 120);
     });
     chatInp.addEventListener('keydown', (e) => {
+      const slashBar = $('chatSlashBar');
+      if (slashBar && !slashBar.hidden && slashMatches.length && !e.isComposing) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          slashActiveIdx = (slashActiveIdx + 1) % slashMatches.length;
+          syncSlashAutocomplete();
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          slashActiveIdx = (slashActiveIdx - 1 + slashMatches.length) % slashMatches.length;
+          syncSlashAutocomplete();
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          pickSlashCandidate(slashMatches[slashActiveIdx]);
+          return;
+        }
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          hideSlashAutocomplete();
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          const exactHit = slashMatches.find((c) => `/${String(c.name || '').toLowerCase()}` === chatInp.value.trim().toLowerCase());
+          if (!exactHit || exactHit._kind === 'continue') {
+            e.preventDefault();
+            pickSlashCandidate(exactHit || slashMatches[slashActiveIdx]);
+            return;
+          }
+          hideSlashAutocomplete();
+        }
+      }
       const isMobile = window.innerWidth <= 820;
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !isMobile && state.prefs.enterToSend) {
         e.preventDefault();
@@ -8448,6 +9174,7 @@
         state.busyAbort.abort();
         return;
       }
+      hideSlashAutocomplete();
       const txt = chatInp.value.trim();
       if (!txt) return;
       if (state.activeRoomId) {
@@ -8455,6 +9182,10 @@
       }
       chatInp.value = '';
       chatInp.style.height = 'auto';
+      if (txt === '/이어가기') {
+        executeChatTurn({ isContinue: true });
+        return;
+      }
       executeChatTurn({ userText: txt });
     };
 
@@ -8523,7 +9254,9 @@
         const ti = Number(branchDirectBtn.dataset.branchTurn);
         const cloned = JSON.parse(JSON.stringify(room));
         delete cloned.id;
-        cloned.title = `${room.title || story.title} (분기 ${ti}턴~)`;
+        cloned.title = getCleanRoomTitleInfo(room, story).title;
+        cloned.branchedFromRoomId = room.id;
+        cloned.branchTurn = ti;
         cloned.turns = cloned.turns.slice(0, ti + 1);
         const created = await S.saveRoom(cloned);
         state.rooms = await S.listRoomsForCurrentUser();
@@ -8551,7 +9284,9 @@
           closePopover();
           const cloned = JSON.parse(JSON.stringify(room));
           delete cloned.id;
-          cloned.title = `${room.title || story.title} (분기 ${ti}턴~)`;
+          cloned.title = getCleanRoomTitleInfo(room, story).title;
+          cloned.branchedFromRoomId = room.id;
+          cloned.branchTurn = ti;
           cloned.turns = cloned.turns.slice(0, ti + 1);
           const created = await S.saveRoom(cloned);
           state.rooms = await S.listRoomsForCurrentUser();
@@ -8665,7 +9400,9 @@
           closePopover();
           const cloned = JSON.parse(JSON.stringify(room));
           delete cloned.id;
-          cloned.title = `${room.title || story.title} (분기 ${ti}턴~)`;
+          cloned.title = getCleanRoomTitleInfo(room, story).title;
+          cloned.branchedFromRoomId = room.id;
+          cloned.branchTurn = ti;
           cloned.turns = cloned.turns.slice(0, ti + 1);
           const created = await S.saveRoom(cloned);
           state.rooms = await S.listRoomsForCurrentUser();
@@ -9617,7 +10354,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=4.1.0')
+        .register('./sw.js?v=4.2.1')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

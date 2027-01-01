@@ -11,6 +11,12 @@
         const img = ev?.target;
         if (!img || img.tagName !== 'IMG') return;
         const src = String(img.getAttribute('src') || '');
+        const mUc = src.match(/drive\.google\.com\/uc\?export=view&id=([a-zA-Z0-9_-]{15,})/);
+        if (mUc && !img.dataset.gdRetry) {
+          img.dataset.gdRetry = 'uc1';
+          img.src = `https://lh3.googleusercontent.com/d/${mUc[1]}`;
+          return;
+        }
         const mLh3 = src.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]{15,})/);
         if (mLh3 && !img.dataset.gdRetry) {
           img.dataset.gdRetry = '1';
@@ -21,6 +27,15 @@
         if (mThumb && img.dataset.gdRetry === '1') {
           img.dataset.gdRetry = '2';
           img.src = `https://drive.google.com/uc?export=view&id=${mThumb[1]}`;
+          return;
+        }
+        if (img.classList?.contains('cover-media-el')) {
+          if (img.dataset.fallbackCover && img.dataset.gdRetry !== 'fb') {
+            img.dataset.gdRetry = 'fb';
+            img.src = img.dataset.fallbackCover;
+            return;
+          }
+          img.style.display = 'none';
         }
       },
       true

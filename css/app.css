@@ -3,7 +3,7 @@
 :root {
   --desk-icons-w: 78px;
   --sidebar-w: 244px;
-  --taskbar-h: 34px;
+  --taskbar-h: 0px;
   --wallpaper-url: url("../icons/theme/wallpaper_kuromi.jpg");
 }
 
@@ -680,6 +680,8 @@
 .room-thumb {
   width: 34px;
   height: 34px;
+  position: relative;
+  overflow: hidden;
   background: var(--soft-flat);
   border: 1px solid var(--win-border);
   background-size: cover;
@@ -693,7 +695,7 @@
   color: var(--label);
 }
 .room-info { min-width: 0; flex: 1; }
-.room-title { font-family: var(--font-pixel); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.room-title { font-family: var(--font-pixel); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }
 .room-sub { font-size: 11px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .room-more-btn {
   appearance: none;
@@ -1139,6 +1141,8 @@
 .crack-detail-cover {
   width: 150px;
   aspect-ratio: 2 / 3;
+  position: relative;
+  overflow: hidden;
   background-size: cover;
   background-position: center;
   border: 1px solid var(--win-frame);
@@ -1782,6 +1786,8 @@
 .drawer-cover-circle {
   width: 36px;
   height: 36px;
+  position: relative;
+  overflow: hidden;
   background: var(--soft-flat);
   border: 1px solid var(--win-border);
   background-size: cover;

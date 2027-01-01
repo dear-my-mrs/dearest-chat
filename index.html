@@ -10,12 +10,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=4.1.0" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=4.2.1" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.1.0" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/app.css?v=4.1.0">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.1.0">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=4.2.1" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=4.2.1">
+  <link rel="stylesheet" href="./css/app.css?v=4.2.1">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=4.2.1">
   <script>
     try {
       var _qs = location.search || '';
@@ -189,6 +189,8 @@
           <span id="winMainTitle">스토리 홈</span>
         </div>
         <div class="win-ctrl-cluster">
+          <button type="button" class="win-collapse-pill" id="btnSwitchToCrackMode" title="크랙버전으로 전환">✦ 크랙버전</button>
+          <button type="button" class="win-ctrl-btn" id="btnTrayNight" title="밤 모드 전환">☾</button>
           <button type="button" class="win-collapse-pill hide-sm" id="btnOpenTutorialTop" title="따라하기 사용법">? 사용법</button>
           <button type="button" class="win-ctrl-btn hide-sm" id="btnWinMaximize" title="창 최대화 / 바탕화면 보기">□</button>
           <button type="button" class="win-ctrl-btn" id="btnWinGoHome" title="스토리 홈으로">×</button>
@@ -363,6 +365,7 @@
 
               <footer class="composer-wrap">
                 <div class="composer-inner">
+                  <div id="chatSlashBar" class="cr-slash-bar" hidden></div>
                   <div id="chatRecBar" class="cr-rec-bar" hidden></div>
                   <div class="crack-composer-card" id="composerCardBox">
                     <div class="jine-body">
@@ -441,39 +444,6 @@
     </div>
   </div>
 
-  <!-- ==================== 하단 NSO 파스텔 픽셀 작업표시줄 ==================== -->
-  <footer class="nso-taskbar" id="nsoTaskbar">
-    <button type="button" class="nso-start-btn" id="btnStartMenu">
-      <img src="./icons/theme/kuromi_08.png" alt="" width="14" height="14" class="px-img" id="startBtnHeart">
-      <span>START</span>
-    </button>
-    <div class="nso-task-sep"></div>
-
-    <div class="nso-task-tabs">
-      <button type="button" class="nso-task-tab on" id="btnTaskExplorer">
-        <img src="./icons/px/kuromi/px_folder.png" alt="" width="15" height="15" class="px-img">
-        <span>내 서재</span>
-      </button>
-      <button type="button" class="nso-task-tab on" data-task-nav="stories">
-        <img src="./icons/px/kuromi/px_stream.png" alt="" width="15" height="15" class="px-img">
-        <span>스토리 홈</span>
-      </button>
-      <button type="button" class="nso-task-tab" id="btnTaskActiveRoom" hidden>
-        <img src="./icons/px/kuromi/px_chat.png" alt="" width="15" height="15" class="px-img">
-        <span id="lblTaskActiveRoom">대화방</span>
-      </button>
-      <button type="button" class="nso-task-tab" id="btnOpenTutorialBar">
-        <span>? 사용법</span>
-      </button>
-    </div>
-
-    <div class="nso-tray">
-      <button type="button" class="nso-task-tab" id="btnSwitchToCrackMode" title="100% 크랙 미러링 크랙버전으로 전환" style="height:21px;padding:0 7px">✦ 크랙버전</button>
-      <button type="button" class="tray-night-btn" id="btnTrayNight" title="밤 모드 전환">☾</button>
-      <span id="trayClockText">01:30</span>
-    </div>
-  </footer>
-
   <!-- ==================== iOS 모바일 하단 픽셀 탭 바 ==================== -->
   <nav class="ios-tabbar" id="iosTabbar">
     <button type="button" class="ios-tab on" data-nav="stories">
@@ -501,16 +471,16 @@
   <div id="tutorialRoot" class="tut-layer" hidden></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=4.1.0"></script>
-  <script src="./js/qr-sync.js?v=4.1.0"></script>
-  <script src="./js/crack-txt-parser.js?v=4.1.0"></script>
-  <script src="./js/renderer.js?v=4.1.0"></script>
-  <script src="./js/storage.js?v=4.1.0"></script>
-  <script src="./js/crack-log-importer.js?v=4.1.0"></script>
-  <script src="./js/llm.js?v=4.1.0"></script>
-  <script src="./js/rp-helper.js?v=4.1.0"></script>
-  <script src="./js/fx-painter.js?v=4.1.0"></script>
-  <script src="./js/tutorial.js?v=4.1.0"></script>
-  <script src="./js/app.js?v=4.1.0"></script>
+  <script src="./js/pixel-icons.js?v=4.2.1"></script>
+  <script src="./js/qr-sync.js?v=4.2.1"></script>
+  <script src="./js/crack-txt-parser.js?v=4.2.1"></script>
+  <script src="./js/renderer.js?v=4.2.1"></script>
+  <script src="./js/storage.js?v=4.2.1"></script>
+  <script src="./js/crack-log-importer.js?v=4.2.1"></script>
+  <script src="./js/llm.js?v=4.2.1"></script>
+  <script src="./js/rp-helper.js?v=4.2.1"></script>
+  <script src="./js/fx-painter.js?v=4.2.1"></script>
+  <script src="./js/tutorial.js?v=4.2.1"></script>
+  <script src="./js/app.js?v=4.2.1"></script>
 </body>
 </html>

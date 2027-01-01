@@ -462,17 +462,20 @@
   }
 
   // ==================== 3. 크랙 스토리 + 브릿지 + RP 도우미 프롬프트 조립 ====================
-  function detectShortcutCommand(userInput, story) {
+  function detectShortcutCommand(userInput, story, prefs = null) {
     const trimmed = String(userInput || '').trim();
     if (!trimmed.startsWith('/')) return null;
-    const shortcuts = story?.shortcuts || [];
+    const shortcuts = [
+      ...(Array.isArray(story?.shortcuts) ? story.shortcuts : []),
+      ...(Array.isArray(prefs?.userShortcuts) ? prefs.userShortcuts : []),
+    ];
     if (!shortcuts.length) return null;
 
     const firstSpace = trimmed.search(/\s/);
     const cmdName = (firstSpace > 0 ? trimmed.slice(1, firstSpace) : trimmed.slice(1)).trim();
     const arg = firstSpace > 0 ? trimmed.slice(firstSpace + 1).trim() : '';
     const hit = shortcuts.find(
-      (s) => s.name && s.name.toLowerCase() === cmdName.toLowerCase()
+      (s) => s && s.name && s.name.toLowerCase() === cmdName.toLowerCase()
     );
     if (!hit) return null;
     return { shortcut: hit, arg };
@@ -546,8 +549,8 @@
       }
     }
 
-    // 단축어 판별 (/관보 등)
-    const shortcutHit = extraUserText ? detectShortcutCommand(extraUserText, story) : null;
+    // 단축어 판별 (/관보 등 · 작품 단축어 + 내 단축어 통합 지원)
+    const shortcutHit = extraUserText ? detectShortcutCommand(extraUserText, story, prefs) : null;
 
     if (extraUserText) {
       history.push({ role: 'user', content: R.applyMacros(extraUserText, ctx) });
