@@ -636,20 +636,19 @@
     } catch (_) {}
   }
 
+  // 답변까지 끝난 턴만 완료된 턴이다. 생성 실패나 답변 삭제로 사용자 메시지만 남은 턴은 세지 않는다.
+  function isCompletedTurn(t) {
+    if (!t || t.prologue) return false;
+    const repList = Array.isArray(t.replies) ? t.replies : [];
+    if (!repList.length) return false;
+    const rep = repList[Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0))];
+    return !rep?.pending && Boolean(String(rep?.content || '').trim());
+  }
+
+  const RESUMMARIZE_WINDOW = 28;
+
   function countConfirmedRoomTurns(room) {
-    const turns = Array.isArray(room?.turns) ? room.turns : [];
-    let count = 0;
-    for (const t of turns) {
-      if (!t || t.prologue) continue;
-      const repList = Array.isArray(t.replies) ? t.replies : [];
-      if (!repList.length) continue;
-      const idx = Math.min(repList.length - 1, Math.max(0, Number(t.activeIdx) || 0));
-      const rep = repList[idx];
-      const txt = String(rep?.content || '').trim();
-      if (!txt || /^\*\(생성 오류:|^\*\(생성을 멈췄어요\.\)\*$/.test(txt)) continue;
-      count += 1;
-    }
-    return count;
+    return (Array.isArray(room?.turns) ? room.turns : []).filter(isCompletedTurn).length;
   }
 
   function resolveUnifiedAutoRules(prefs = {}, room = null) {
@@ -781,7 +780,7 @@
         due = dueM[1].trim();
         rest = rest.replace(dueM[0], '').trim();
       }
-      const dashIdx = rest.indexOf(' — ');
+      const dashIdx = Math.max(rest.indexOf(' — '), rest.includes(' — ') ? -1 : rest.indexOf(' : '));
       const title = (dashIdx > 0 ? rest.slice(0, dashIdx) : rest).trim();
       const detail = dashIdx > 0 ? rest.slice(dashIdx + 3).trim() : '';
       return {
@@ -809,7 +808,7 @@
         const stLbl = t.status === 'closed' ? `완료(${t.closed?.type || t.closedType || '종결'})` : '진행중';
         const who = Array.isArray(t.who) && t.who.length ? ` [관련: ${t.who.join(', ')}]` : '';
         const due = t.due ? ` (기한/시점: ${t.due})` : '';
-        const det = t.detail || t.summary ? ` — ${String(t.detail || t.summary).trim()}` : '';
+        const det = t.detail || t.summary ? ` : ${String(t.detail || t.summary).trim()}` : '';
         return `• [${kLbl} / ${stLbl}] ${String(t.title).trim()}${who}${due}${det}`;
       })
       .join('\n');
@@ -827,7 +826,7 @@
       const headParts = head.split(/\s*\/\s*/);
       const when = headParts.length > 1 ? headParts.slice(1).join(' / ') : head;
       const round = headParts.length > 1 ? headParts[0] : '';
-      const dashIdx = rest.indexOf(' — ');
+      const dashIdx = Math.max(rest.indexOf(' — '), rest.includes(' — ') ? -1 : rest.indexOf(' : '));
       const title = (dashIdx > 0 ? rest.slice(0, dashIdx) : rest).trim();
       const body = dashIdx > 0 ? rest.slice(dashIdx + 3).trim() : '';
       return {
@@ -853,7 +852,7 @@
         const head = [c.round, c.when || dateVal].filter(Boolean).join(' / ') || '시점';
         const title = String(c.title || '').trim();
         const line = String(c.line || c.summary || c.event || '').trim();
-        return `• [${head}] ${title}${title && line ? ' — ' : ''}${line}`;
+        return `• [${head}] ${title}${title && line ? ' : ' : ''}${line}`;
       })
       .join('\n');
   }
@@ -935,33 +934,64 @@
     const safeIdx = Math.max(0, Number(mutatedTurnIdx) || 0);
     const realTurnNo = Math.max(
       0,
-      (room.turns || []).slice(0, safeIdx).filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length))).length
+      (room.turns || []).slice(0, safeIdx).filter(isCompletedTurn).length
     );
     const prevLast = Math.max(
       Number(mem.lastSummarizedTurn) || 0,
       Number(mem.lastMemorySummarizedTurn) || 0,
       Number(mem.lastObserveSummarizedTurn) || 0
     );
-    if (realTurnNo >= prevLast && mutationKind !== 'delete' && mutationKind !== 'branch') return false;
+    if (realTurnNo >= prevLast) return false;
 
-    if (Array.isArray(mem.summaryCards)) {
-      mem.summaryCards = mem.summaryCards.filter((c) => {
-        if (!c) return false;
-        if (c.pinned || c.userEdited) return true;
-        const endTurn = Number(c.sourceTurnEnd) || 0;
-        if (endTurn > 0 && endTurn > realTurnNo) return false;
-        return true;
+    const truncating = mutationKind === 'branch' || mutationKind === 'truncate';
+    const mutatedTurnNo = realTurnNo + 1;
+    const cards = (Array.isArray(mem.summaryCards) ? mem.summaryCards : []).filter(Boolean);
+    const isProtected = (c) => Boolean(c.pinned || c.userEdited);
+
+    // 자동 정리는 한 번에 최근 RESUMMARIZE_WINDOW턴만 다시 읽는다. 그보다 오래된 턴을 고쳤을 때
+    // 이후 기억까지 지우면 복구할 방법이 없으므로, 카드는 남기고 해당 구간만 확인 필요로 표시한다.
+    if (!truncating && prevLast - realTurnNo > RESUMMARIZE_WINDOW) {
+      const removedOne = mutationKind === 'delete';
+      mem.summaryCards = cards.map((c) => {
+        const start = Number(c.sourceTurnStart) || 0;
+        const end = Number(c.sourceTurnEnd) || 0;
+        if (!end || end < mutatedTurnNo) return c;
+        const next = { ...c };
+        if (start && start <= mutatedTurnNo) next.stale = true;
+        if (removedOne) {
+          next.sourceTurnEnd = Math.max(1, end - 1);
+          if (start > mutatedTurnNo) next.sourceTurnStart = start - 1;
+        }
+        return next;
       });
-    }
-    if (prevLast > realTurnNo) {
-      mem.lastSummarizedTurn = Math.min(Number(mem.lastSummarizedTurn) || 0, realTurnNo);
-      mem.lastMemorySummarizedTurn = Math.min(Number(mem.lastMemorySummarizedTurn) || 0, realTurnNo);
-      mem.lastObserveSummarizedTurn = Math.min(Number(mem.lastObserveSummarizedTurn) || 0, realTurnNo);
+      if (removedOne) {
+        for (const k of ['lastSummarizedTurn', 'lastMemorySummarizedTurn', 'lastObserveSummarizedTurn']) {
+          if ((Number(mem[k]) || 0) > realTurnNo) mem[k] = Number(mem[k]) - 1;
+        }
+      }
       mem.updatedAt = Date.now();
-      room._rpNeedsRefresh = true;
       return true;
     }
-    return false;
+
+    // 최근 구간이나 뒤를 잘라낸 경우: 영향받은 카드를 걷어내고, 그 카드가 시작된 지점부터 다시 정리한다.
+    let rewindTo = realTurnNo;
+    mem.summaryCards = cards.filter((c) => {
+      const end = Number(c.sourceTurnEnd) || 0;
+      if (isProtected(c) || !end || end <= realTurnNo) return true;
+      const start = Number(c.sourceTurnStart) || 0;
+      // 오래전에 시작된 카드는 통째로 다시 정리할 수 없으므로 지우지 않는다
+      if (start && start <= realTurnNo) {
+        if (realTurnNo - start >= RESUMMARIZE_WINDOW) return true;
+        rewindTo = Math.min(rewindTo, start - 1);
+      }
+      return false;
+    });
+    mem.lastSummarizedTurn = Math.min(Number(mem.lastSummarizedTurn) || 0, rewindTo);
+    mem.lastMemorySummarizedTurn = Math.min(Number(mem.lastMemorySummarizedTurn) || 0, rewindTo);
+    mem.lastObserveSummarizedTurn = Math.min(Number(mem.lastObserveSummarizedTurn) || 0, realTurnNo);
+    mem.updatedAt = Date.now();
+    room._rpNeedsRefresh = true;
+    return true;
   }
 
   function normalizeRpFlags(room) {
@@ -984,7 +1014,7 @@
     const turns = room?.turns || [];
     const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
     const startIdx = Math.max(0, (hasPrologue ? 1 : 0) + (Number(mem.lastSummarizedTurn) || 0));
-    const unsummarized = turns.slice(startIdx);
+    const unsummarized = turns.slice(Math.min(startIdx, Math.max(0, turns.length - 1)));
     if (!unsummarized.length) return '';
 
     let latestHud = '';
@@ -1013,7 +1043,7 @@
     if (room?.rpMemoryEnabled === false) return '';
     const flags = normalizeRpFlags(room);
     if (!flags.useRecentBridge || !flags.useSituation) return '';
-    const turns = (room?.turns || []).filter((t) => !t?.prologue);
+    const turns = (room?.turns || []).filter(isCompletedTurn);
     if (!turns.length) return '';
     const mem = room?.rpMemory || createEmptyMemory();
     const lastSum = Math.max(0, Number(mem.lastSummarizedTurn) || 0);
@@ -1359,6 +1389,9 @@
       omitStaticRoomAssets = false,
       recallHintText = '',
       querySegments = [],
+      currentInput = '',
+      previousReply = '',
+      windowStartTurn = Infinity, // 이 턴부터는 대화 원문이 그대로 전달된다
       wrapArchiveTag = true,
       prefs = null,
     } = {}
@@ -1392,6 +1425,8 @@
       queryTerms: [],
       activeSceneActors: [],
       condensedRelationCount: 0,
+      recalledEpisodeCount: 0,
+      recallCues: [],
     };
     if (room?.rpMemoryEnabled === false) {
       return { mainBlock: '', subBlock: '', stableBlock: '', deltaBlock: '', metrics: emptyMetrics };
@@ -1417,7 +1452,7 @@
     const mainCharCap = Math.max(3000, Math.min(MAX_MEMORY_BUDGET_CHARS, Number(maxChars) || DEFAULT_MEMORY_BUDGET_CHARS));
     const subCharCap = Math.max(3000, Math.min(MAX_MEMORY_BUDGET_CHARS, Number(subMaxChars) || DEFAULT_MEMORY_BUDGET_CHARS));
     const effectiveTokenBudget = isSendAll
-      ? Math.max(45000, Math.round((mainCharCap + (subEnabled ? subCharCap : 0)) * 1.15))
+      ? Infinity
       : Math.max(600, Number(tokenBudget || prefs?.rpMemoryTokenBudget) || 1850);
 
     let usedAnyEnPack = false;
@@ -1430,6 +1465,64 @@
       mem?.currentSituation || '',
     ].join('\n');
     const activeActors = detectActiveSceneActorSet(mem, ctx, sceneCorpus);
+
+    // ---------- 지금 장면과 이어지는 지난 기억 찾기 ----------
+    const summaryCardList = mem && flags.useSummaryCards ? (mem.summaryCards || []).filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary)) : [];
+    const memoryLines = [];
+    if (mem && flags.useSituation) {
+      const pushLines = (kind, text) => String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).forEach((text2, i) => memoryLines.push({ id: `${kind}_${i}`, kind, text: text2 }));
+      pushLines('timeline', mem.timelineList?.length ? formatTimelineToText(mem.timelineList) : mem.timeline);
+      pushLines('log', mem.eventLog);
+      pushLines('closed', formatThreadsToText((mem.threadsList || []).filter((t) => t?.status === 'closed'), { includeClosed: true }));
+    }
+    const recallInput = currentInput || (Array.isArray(querySegments) && querySegments.length ? querySegments[querySegments.length - 1].text : recallHintText);
+    const knownNames = [...new Set([ctx?.userName, ...(mem?.actors || []).map((a) => a?.name), ...(mem?.relations || []).flatMap((r) => [r?.from, r?.to])].map((n) => String(n || '').trim()).filter((n) => n.length >= 2))];
+    const cardKey = (c) => `card_${c.id || c.title}`;
+    const recall =
+      !isSendAll && mem && recallInput && global.DearestRecall
+        ? global.DearestRecall.search({
+            room,
+            input: recallInput,
+            recent: previousReply,
+            names: knownNames,
+            beforeTurn: windowStartTurn,
+            isCompletedTurn,
+            docs: [
+              ...summaryCardList.map((c) => ({ id: cardKey(c), text: `${c.title || ''} ${c.summary || ''}`, start: Number(c.sourceTurnStart) || 0, end: Number(c.sourceTurnEnd) || 0 })),
+              ...memoryLines.map((l) => ({ id: l.id, text: l.text })),
+            ],
+          })
+        : { episodes: [], docScores: new Map(), cues: [] };
+    const cardRecallScore = (c) => recall.docScores.get(cardKey(c)) || 0;
+    const RECALL_HEADING = '[지금 장면과 이어질 수 있는 지난 일] 장면에 자연스러울 때만 반영하고 억지로 언급하지 않는다. 그 자리에 없었고 전해 듣지도 않은 인물은 이 일을 모른다. 서로 다르면 뒤 턴의 기록이 맞다.';
+    // 대화 원문에서 찾은 장면을 먼저 담고, 남는 자리에 연표와 사건 일지를 담는다
+    const buildRecallBlock = (capTok) => {
+      const headTok = estimateMemoryTokens(RECALL_HEADING) + 2;
+      if (capTok < headTok + 40) return { text: '', tok: 0, episodes: 0 };
+      const lines = [];
+      let used = headTok;
+      let episodes = 0;
+      const add = (text) => {
+        const t = estimateMemoryTokens(text) + 1;
+        if (used + t > capTok) return false;
+        lines.push(text);
+        used += t;
+        return true;
+      };
+      for (const e of recall.episodes) {
+        let ep = e;
+        while (ep.sentences.length && !add(global.DearestRecall.formatEpisode(ep))) ep = { ...ep, sentences: ep.sentences.slice(0, -1) };
+        if (!ep.sentences.length) continue;
+        episodes++;
+        registerAccepted(ep.sentences.join(' '));
+      }
+      const extra = memoryLines.filter((l) => recall.docScores.has(l.id)).sort((a, b) => recall.docScores.get(b.id) - recall.docScores.get(a.id));
+      for (const l of extra.slice(0, 6)) {
+        if (isNearDuplicateMemoryText(l.text, acceptedTokenSets, acceptedRawStrings)) continue;
+        if (add(l.text)) registerAccepted(l.text);
+      }
+      return lines.length ? { text: `${RECALL_HEADING}\n${lines.join('\n')}`, tok: used, episodes } : { text: '', tok: 0, episodes: 0 };
+    };
 
     const acceptedTokenSets = [];
     const acceptedRawStrings = [];
@@ -1524,7 +1617,7 @@
       const buildStr = (bodyLines) => {
         const inner = R.applyMacros(`${hdrLines.join('\n')}\n\n${bodyLines.join('\n')}\n${footerLine}`, ctx);
         const charTrimmed =
-          inner.length > charLimit
+          !isSendAll && inner.length > charLimit
             ? `${inner.slice(0, Math.max(80, charLimit - 28)).replace(/\n[^\n]*$/, '').trimEnd()}\n${footerLine}`
             : inner;
         return `${openTag}${charTrimmed}${closeTag}`;
@@ -1559,6 +1652,33 @@
 
     // ==================== [모드 D 전용] 4턴 마일스톤 동결 기준 기억(stableBlock) + 장면 변동 기억(deltaBlock) 2단 분리 ====================
     if (splitMode && mem) {
+      // 전체 전달: 카드 묶음을 앞쪽 고정 영역에 두고 24턴 단위로만 다시 묶는다.
+      // 기억을 정리할 때마다 수만 자를 캐시에 새로 쓰지 않게 하려는 것이며, 그사이 생긴 카드는 아래 기준 기록에 함께 넣는다.
+      const FULL_BASE_STEP = 24;
+      const baseTurn = Math.floor(stableMilestoneTurn / FULL_BASE_STEP) * FULL_BASE_STEP;
+      const baseCardIds = new Set();
+      let baseText = '';
+      if (isSendAll) {
+        const rows = summaryCardList.map((c, idx) => {
+          const sumObj = resolveEnPackedText(mem, c.summary || '', useEnPack);
+          if (sumObj.packed) usedAnyEnPack = true;
+          return { c, idx, isBase: (Number(c.sourceTurnEnd) || 0) <= baseTurn, line: `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}` };
+        });
+        const allLen = rows.reduce((s, r) => s + r.line.length + 1, 0);
+        // 모두 들어가면 그대로 담고, 상한을 넘을 때만 중요 카드와 최근 카드부터 담는다
+        let left = allLen + Math.min(mainCharCap * 0.2, storedChars * 0.5) <= mainCharCap ? Infinity : Math.floor(mainCharCap * 0.8);
+        const order = rows.filter((r) => r.isBase).sort((a, b) => Number(Boolean(b.c.pinned || b.c.userEdited)) - Number(Boolean(a.c.pinned || a.c.userEdited)) || b.idx - a.idx);
+        const kept = [];
+        for (const r of order) {
+          if (r.line.length + 1 > left) continue;
+          left -= r.line.length + 1;
+          kept.push(r);
+          baseCardIds.add(r.c.id || `idx_${(mem.summaryCards || []).indexOf(r.c)}`);
+        }
+        kept.sort((a, b) => a.idx - b.idx);
+        if (kept.length) baseText = [...headerLines, `[장기기억 카드 (${kept.length}장)]`, ...kept.map((r) => r.line), footerLine].join('\n');
+      }
+      const baseTok = baseText ? estimateMemoryTokens(baseText) + 12 : 0;
       const stableEditSig = tinyHash(
         JSON.stringify({
           ms: stableMilestoneTurn,
@@ -1568,6 +1688,9 @@
           all: isSendAll,
           pol: resolvedPolicy,
           fl: flags,
+          cap: isSendAll ? mainCharCap : 0,
+          base: isSendAll ? tinyHash(baseText) : 0,
+          stored: isSendAll ? storedChars : 0,
           pins: (mem.summaryCards || [])
             .filter((c) => c && (c.pinned || c.userEdited))
             .map((c) => `${c.id}:${c.title}:${(c.summary || '').length}`),
@@ -1594,7 +1717,7 @@
         ) + 8;
         const maxStableBudget = isSendAll
           ? Math.round(effectiveTokenBudget * 0.78)
-          : Math.max(260, Math.floor(effectiveTokenBudget * 0.70));
+          : Math.max(260, Math.floor(effectiveTokenBudget * 0.58));
         let stableRemTok = Math.max(0, maxStableBudget - stableWrapOverhead);
         const stableParts = [];
         const includedCardIds = new Set();
@@ -1701,12 +1824,12 @@
           );
           if (baseFacts.length && stableRemTok > 45) {
             const fLines = [];
-            for (const f of baseFacts.slice(-14)) {
+            for (const f of isSendAll ? baseFacts : baseFacts.slice(-14)) {
               const fObj = resolveEnPackedText(mem, f.statement, useEnPack);
               if (fObj.packed) snapEnUsed = true;
               const ln = `  - ${fObj.text}`;
               const lt = estimateMemoryTokens(ln);
-              if (lt + 12 <= Math.min(stableRemTok, 180)) {
+              if (lt + 12 <= (isSendAll ? stableRemTok : Math.min(stableRemTok, 180))) {
                 fLines.push(ln);
                 stableRemTok -= lt;
                 if (f.id) includedFactIds.add(f.id);
@@ -1716,6 +1839,26 @@
           }
         }
 
+        // 전체 전달일 때는 선별 방식에서 생략하는 기록까지 모두 담는다
+        if (isSendAll) {
+          if (flags.useRelations) {
+            const actorLines = (mem.actors || [])
+              .filter((a) => a?.name && !a.isPlayer && (a.role || a.profile))
+              .map((a) => `  - ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`);
+            if (actorLines.length) stableParts.push(`- 등장인물 프로필:\n${actorLines.join('\n')}`);
+            const speechLines = (mem.speechRows || [])
+              .filter((sp) => sp?.from && (sp.address || sp.reg || sp.note))
+              .map((sp) => `  - ${sp.from} → ${sp.to || ctx.userName || '상대'}: ${[sp.address, sp.reg, sp.note].filter(Boolean).join(' / ')}`);
+            if (speechLines.length) stableParts.push(`- 호칭 / 말투 규칙:\n${speechLines.join('\n')}`);
+          }
+          const label = { timeline: '- 연표:', log: '- 사건 일지:', closed: '- 마무리된 복선 / 약속:' };
+          for (const kind of Object.keys(label)) {
+            const ls = memoryLines.filter((l) => l.kind === kind).map((l) => l.text);
+            if (ls.length) stableParts.push(`${label[kind]}\n${ls.join('\n')}`);
+          }
+        }
+        let stableCharsLeft = isSendAll ? Math.max(0, mainCharCap - baseText.length - stableParts.join('\n').length) : Infinity;
+
         // S3) 고정(pinned/userEdited) 중요 카드 + 마일스톤(<= stableMilestoneTurn) 최근 요약 카드 (recallHintText 무관 동결!)
         let snapImpCnt = 0;
         let snapRecCnt = 0;
@@ -1723,6 +1866,7 @@
           const eligibleCards = [];
           mem.summaryCards.forEach((c, idx) => {
             if (!c || c.enabled === false || c.excluded || (!c.title && !c.summary)) return;
+            if (baseCardIds.has(c.id || `idx_${idx}`)) return;
             const endT = Number(c.sourceTurnEnd) || 0;
             const isImp = Boolean(c.pinned || c.userEdited);
             if (!isImp && endT > stableMilestoneTurn && stableMilestoneTurn > 0) return;
@@ -1736,10 +1880,11 @@
           const pickedSnap = [];
           for (const it of eligibleCards) {
             if (!it.isImp) continue;
-            if (it.tok + 14 <= stableRemTok) {
+            if (it.tok + 14 <= stableRemTok && it.line.length + 1 <= stableCharsLeft) {
               pickedSnap.push(it);
               includedCardIds.add(it.c.id || `idx_${it.idx}`);
               stableRemTok -= it.tok;
+              stableCharsLeft -= it.line.length + 1;
               snapImpCnt++;
             }
           }
@@ -1751,10 +1896,11 @@
             const it = eligibleCards[i];
             if (it.isImp) continue;
             if (!isSendAll && recentSnapUsed + it.tok > recentSnapCap && snapRecCnt >= 2) break;
-            if (it.tok + 14 <= stableRemTok) {
+            if (it.tok + 14 <= stableRemTok && it.line.length + 1 <= stableCharsLeft) {
               pickedSnap.push(it);
               includedCardIds.add(it.c.id || `idx_${it.idx}`);
               stableRemTok -= it.tok;
+              stableCharsLeft -= it.line.length + 1;
               recentSnapUsed += it.tok;
               snapRecCnt++;
             }
@@ -1782,6 +1928,7 @@
 
         cachedSnap = {
           sig: stableEditSig,
+          charsLeft: Number.isFinite(stableCharsLeft) ? stableCharsLeft : null,
           innerText: innerStable,
           wrappedTokens: stableWrappedTokens,
           sitHash: snapSitHash,
@@ -1799,7 +1946,7 @@
 
       const stableText = cachedSnap?.innerText || '';
       const stableWrappedTok = cachedSnap?.wrappedTokens || 0;
-      const stableCardSet = new Set(cachedSnap?.includedCardIds || []);
+      const stableCardSet = new Set([...(cachedSnap?.includedCardIds || []), ...baseCardIds]);
       const stableRelSet = new Set(cachedSnap?.includedRelKeys || []);
       const stableFactSet = new Set(cachedSnap?.includedFactIds || []);
       if (cachedSnap?.enUsed) usedAnyEnPack = true;
@@ -1807,13 +1954,16 @@
       // D2) 장면 변동 기억(deltaBlock): 남은 토큰 예산(effectiveTokenBudget - stableWrappedTok) 안에서만 엄격 조립!
       const remainingForDelta = Math.max(0, effectiveTokenBudget - stableWrappedTok);
       const deltaHdr = [
-        `# 현재 장면 기억 보충 (최신 우선)`,
-        `기준 기억 이후 갱신된 현재 상황·인물 태도 변화 및 지금 대화와 직접 관련된 과거 기억이다.`,
-        `- 앞선 기준 기록(<rph_milestone_archive>)과 동일 인물의 태도·호칭·인지 또는 상황이 다를 경우, 아래 최신 기록이 앞선 기준 기록을 100% 대체(최우선 적용)한다.`,
+        `# 현재 장면 기억 보충`,
+        `비노출 참고 기록이다. 앞선 기준 기록과 다르면 여기 적힌 최신 상태를 따른다.`,
       ];
       const deltaWrapOverhead = estimateMemoryTokens(`<rph_scene_focus>\n${deltaHdr.join('\n')}\n${footerLine}\n</rph_scene_focus>`) + 6;
       let deltaAvailTok = Math.max(0, remainingForDelta - deltaWrapOverhead);
       const deltaParts = [];
+      // 지금 장면과 이어지는 기억의 자리를 먼저 떼어 둔다. 나머지 항목이 예산을 다 써서 밀려나지 않게 한다.
+      const hasRecall = recall.episodes.length > 0 || recall.docScores.size > 0;
+      const recallReserve = hasRecall ? Math.floor(deltaAvailTok * 0.6) : 0;
+      deltaAvailTok -= recallReserve;
 
       // (a) 현재 상황 (기준 블록 이후 사용자가 수동 편집했거나 초기 1~4턴 구간일 때만 델타에 추가 — 중복 전송 및 불필요한 래퍼 과금 0%!)
       const curSitTrim = String(mem.currentSituation || '').trim();
@@ -1910,6 +2060,13 @@
         }
       }
 
+      deltaAvailTok += recallReserve;
+      const recallBlock = hasRecall ? buildRecallBlock(Math.floor(deltaAvailTok * 0.75)) : { text: '', tok: 0, episodes: 0 };
+      if (recallBlock.text) {
+        deltaParts.push(recallBlock.text);
+        deltaAvailTok -= recallBlock.tok;
+      }
+
       // (d) 현재 사용자 발화(recallHintText)로 검색된 관련 과거 기억 카드 + 기준 마일스톤 이후 신규 카드 (기준 블록에 없는 카드만!)
       let deltaRelCardCnt = 0;
       let deltaRecCardCnt = 0;
@@ -1926,9 +2083,9 @@
           return;
         }
         const sumObj = resolveEnPackedText(mem, c.summary || '', useEnPack);
-        const line = `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}`;
+        const line = `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${sumObj.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}`;
         const tok = estimateMemoryTokens(line);
-        const relScore = weightedTerms.length ? computeRelevanceScore(rawCombined, weightedTerms) : 0;
+        const relScore = cardRecallScore(c);
         const isPostMilestone = Number(c.sourceTurnEnd) > stableMilestoneTurn;
         deltaCardPool.push({ c, idx, line, tok, relScore, isPostMilestone, isImp: Boolean(c.pinned || c.userEdited) });
       });
@@ -1943,8 +2100,18 @@
 
       const pickedDeltaCards = [];
       for (const item of deltaCardPool) {
-        if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0 && weightedTerms.length > 0) {
+        if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0) {
           continue;
+        }
+        if (isSendAll && cachedSnap?.charsLeft != null && item.line.length + 1 > cachedSnap.charsLeft) continue;
+        // 관련 카드가 남은 자리보다 길면 버리지 않고 앞뒤 사실을 골라 줄여 담는다
+        if (useSemanticCompress && item.relScore > 0 && item.tok + 12 > deltaAvailTok && deltaAvailTok > 90) {
+          const cut = compactLinesSemantically(String(item.c.summary || ''), deltaAvailTok - 40, weightedTerms, { addDeferTag: false });
+          if (cut.text) {
+            item.line = `• [${item.c.title || '기억'}] ${cut.text}`;
+            item.tok = estimateMemoryTokens(item.line);
+            compactedBlockCount++;
+          }
         }
         if (item.tok + 12 <= deltaAvailTok) {
           pickedDeltaCards.push(item);
@@ -1967,16 +2134,16 @@
         : '';
       const deltaWrappedTok = wrappedDeltaFull ? estimateMemoryTokens(wrappedDeltaFull) : 0;
 
-      const totalSentCards = (cachedSnap?.importantCardCount || 0) + (cachedSnap?.recentCardCount || 0) + pickedDeltaCards.length;
-      const totalInjectedTok = stableWrappedTok + deltaWrappedTok;
+      const totalSentCards = baseCardIds.size + (cachedSnap?.importantCardCount || 0) + (cachedSnap?.recentCardCount || 0) + pickedDeltaCards.length;
+      const totalInjectedTok = baseTok + stableWrappedTok + deltaWrappedTok;
       const splitMetrics = {
         mode: isSendAll ? 'all' : 'smart_hybrid_d',
         overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
-        tokenBudget: effectiveTokenBudget,
+        tokenBudget: isSendAll ? 0 : effectiveTokenBudget,
         storedChars,
         storedTokens,
-        injectedMainChars: stableText.length,
-        injectedMainTokens: stableWrappedTok,
+        injectedMainChars: baseText.length + stableText.length,
+        injectedMainTokens: baseTok + stableWrappedTok,
         injectedSubChars: innerDelta.length,
         injectedSubTokens: deltaWrappedTok,
         injectedStableChars: stableText.length,
@@ -1998,11 +2165,14 @@
         queryTerms: weightedTerms.slice(0, 12).map((x) => x.term),
         activeSceneActors: [...activeActors],
         condensedRelationCount,
+        recalledEpisodeCount: recallBlock.episodes,
+        recallCues: recall.cues,
       };
 
       return {
-        mainBlock: stableText,
+        mainBlock: [baseText, stableText].filter(Boolean).join('\n\n'),
         subBlock: '',
+        baseBlock: baseText,
         stableBlock: stableText,
         deltaBlock: innerDelta,
         metrics: splitMetrics,
@@ -2230,6 +2400,13 @@
       }
     }
 
+    const recallBlock = recall.episodes.length || recall.docScores.size ? buildRecallBlock(Math.min(availableTokens, Math.floor(effectiveTokenBudget * 0.26))) : { text: '', tok: 0, episodes: 0 };
+    if (recallBlock.text) {
+      acceptedCoreBlocks.push(recallBlock.text);
+      availableTokens = Math.max(0, availableTokens - recallBlock.tok);
+      remainingChars = Math.max(0, remainingChars - recallBlock.text.length - 2);
+    }
+
     // [3] 장기기억 카드 HypaV3 3단계 예산 배분 (잔여 availableTokens 안에서만 엄격 배분!)
     let importantCardCount = 0;
     let recentCardCount = 0;
@@ -2258,7 +2435,7 @@
           return;
         }
         registerAccepted(rawCombined);
-        const relScore = weightedTerms.length ? computeRelevanceScore(rawCombined, weightedTerms) : 0;
+        const relScore = cardRecallScore(c);
         uniqueCandidates.push({ c, idx, line, tok, isImportant, relScore });
       });
 
@@ -2323,7 +2500,7 @@
           .sort((a, b) => b.relScore - a.relScore || b.idx - a.idx);
 
         for (const item of remainingPool) {
-          if (item.relScore <= 0 && weightedTerms.length > 0) {
+          if (item.relScore <= 0) {
             unselectedRankedCards.push(item);
             continue;
           }
@@ -2510,7 +2687,7 @@
     const metrics = {
       mode: isSendAll ? 'all' : 'smart_budget',
       overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
-      tokenBudget: effectiveTokenBudget,
+      tokenBudget: isSendAll ? 0 : effectiveTokenBudget,
       storedChars,
       storedTokens,
       injectedMainChars: mainBlock.length,
@@ -2536,6 +2713,8 @@
       queryTerms: weightedTerms.slice(0, 12).map((x) => x.term),
       activeSceneActors: [...activeActors],
       condensedRelationCount,
+      recalledEpisodeCount: recallBlock.episodes,
+      recallCues: recall.cues,
     };
 
     return { mainBlock, subBlock, stableBlock: '', deltaBlock: '', metrics };
@@ -3222,7 +3401,7 @@
 
   function describeSummarizerRuntime({ prefs = {}, secrets = {}, room = null, story = null, persona = null } = {}) {
     const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '');
-    const turns = (room?.turns || []).filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length)));
+    const turns = (room?.turns || []).filter(isCompletedTurn);
     const totalRealTurns = turns.length;
     const mem = ensureRichMemory(room?.rpMemory);
     const lastSumTurn = Math.min(totalRealTurns, Math.max(0, Number(mem.lastSummarizedTurn) || 0));
@@ -3350,7 +3529,7 @@
       statusLabel = `호출 불가 (${plan.unavailableReason})`;
     } else if (meta?.status === 'error') {
       statusKey = 'error';
-      statusLabel = `최근 요약 실패 — 기존 기억 보존됨 (${meta.errorMessage || '오류'})`;
+      statusLabel = `최근 요약 실패, 기존 기억 보존됨 (${meta.errorMessage || '오류'})`;
     } else if (meta?.status === 'success') {
       statusKey = 'success';
       statusLabel = `정상 (최근 ${meta.toTurn || lastSumTurn}턴까지 성공)`;
@@ -3360,9 +3539,9 @@
     }
 
     const fallbackText = meta?.fallbackUsed
-      ? `사용됨 — ${meta.fallbackReason || '지정 모델 일시 오류로 대체'}`
+      ? `사용됨: ${meta.fallbackReason || '지정 모델 일시 오류로 대체'}`
       : plan.fallbackUsed
-      ? `예정됨 — ${plan.fallbackReason}`
+      ? `예정됨: ${plan.fallbackReason}`
       : '없음 (고가 모델 임의 전환 및 몰래 유료 호출 차단됨)';
 
     return {
@@ -3755,7 +3934,7 @@
       .slice(0, 28);
   }
 
-  function dedupeBulletLines(existingText, incomingText, maxBullets = 260) {
+  function dedupeBulletLines(existingText, incomingText) {
     const out = [];
     const seen = new Set();
     const pushLines = (raw) => {
@@ -3770,7 +3949,7 @@
     };
     pushLines(existingText);
     pushLines(incomingText);
-    return out.slice(-maxBullets).join('\n');
+    return out.join('\n');
   }
 
   function buildSummaryPromptForSlice({
@@ -3946,7 +4125,7 @@ ${scopeHeading}
 [기억 정합성 원칙]
 1. 이미 기존 기록에 정리된 사실을 표현만 바꿔 중복 생성하지 마세요.
 2. 신규 대화에서 기존 설정·관계·상황이 변경되었거나 오해가 풀렸다면 최신 확정 상태를 우선 반영하세요. 단, pinned가 true인 사용자 고정 항목은 절대 임의로 삭제하거나 왜곡하지 마세요.
-3. 기억 카드에는 핵심 사건·약속·관계 전환·중요 설정만(title 20자 이내 명사구, summary 300자 이내 한국어 평서문) 작성하세요.
+3. 기억 카드에는 핵심 사건·약속·관계 전환·중요 설정만(title 20자 이내 명사구, summary 300자 이내 한국어 평서문) 작성하세요. 사건 카드에는 나중에 떠올릴 단서가 되도록 함께 있던 인물, 장소, 시간대나 날씨, 원인과 결과 중 대화에 나온 것을 포함하세요. 대화에 없는 내용은 만들지 마세요.
 4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${deltaHint}${enPackHint}
 
 [기존 기록 요약본]
@@ -3985,14 +4164,10 @@ ${schemaJson}
     const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
     const turnOffset = hasPrologue ? 1 : 0;
     // 미확정 최신 턴(아직 답변이 비어 있는 마지막 턴)은 집계·요약 대상에서 제외
-    const confirmedTurnsArr = turns.filter((t, idx) => {
-      if (idx === 0 && hasPrologue) return true;
-      const rep = (t?.replies || [])[t?.activeIdx || 0];
-      return Boolean(String(rep?.content || '').trim());
-    });
+    const confirmedTurnsArr = turns.filter((t, idx) => (idx === 0 && hasPrologue) || isCompletedTurn(t));
     const rawStartIdx = prevSumTurn > 0 ? Math.max(0, turnOffset + prevSumTurn) : 0;
     const sliceFrom = Math.min(rawStartIdx, Math.max(0, confirmedTurnsArr.length - 1));
-    const targetTurns = confirmedTurnsArr.slice(sliceFrom).slice(-28);
+    const targetTurns = confirmedTurnsArr.slice(sliceFrom).slice(-RESUMMARIZE_WINDOW);
     const actualSliceFrom = confirmedTurnsArr.length - targetTurns.length;
 
     return buildSummaryPromptForSlice({
@@ -4098,12 +4273,6 @@ ${schemaJson}
           updatedAt: Date.now(),
         });
       }
-    }
-
-    while (mergedCards.length > 220) {
-      const dropIdx = mergedCards.findIndex((c) => !c.pinned && !c.userEdited);
-      if (dropIdx < 0) break;
-      mergedCards.splice(dropIdx, 1);
     }
 
     // 2) 인물 목록·관계·호칭·인지 사실 병합 (기억만 정리일 때는 인물 데이터를 절대 변경하지 않음!)
@@ -4235,25 +4404,30 @@ ${schemaJson}
       !allowMemMerge || locked.eventLog
         ? prevMem.eventLog
         : parsed.newEventLog
-        ? dedupeBulletLines(prevMem.eventLog, parsed.newEventLog, 280)
+        ? dedupeBulletLines(prevMem.eventLog, parsed.newEventLog)
         : parsed.eventLog
-        ? dedupeBulletLines(prevMem.eventLog, parsed.eventLog, 280)
+        ? dedupeBulletLines(prevMem.eventLog, parsed.eventLog)
         : String(prevMem.eventLog || '').trim();
     const nextTimeline =
       !allowMemMerge || locked.timeline
         ? prevMem.timeline
         : parsed.newTimeline
-        ? dedupeBulletLines(prevMem.timeline, parsed.newTimeline, 180)
+        ? dedupeBulletLines(prevMem.timeline, parsed.newTimeline)
         : parsed.timeline
-        ? dedupeBulletLines(prevMem.timeline, parsed.timeline, 180)
+        ? dedupeBulletLines(prevMem.timeline, parsed.timeline)
         : String(prevMem.timeline || '').trim();
 
     let nextThreadsList = (prevMem.threadsList || []).map((t) => ({ ...t }));
     let nextForeshadowing = prevMem.foreshadowing;
     if (allowMemMerge && !locked.foreshadowing && parsed.foreshadowing !== undefined) {
       nextForeshadowing = String(parsed.foreshadowing || '').trim();
-      const closedOrPinned = nextThreadsList.filter((t) => t.status === 'closed' || t.pinned || t.userEdited);
       const freshOpen = parseThreadsTextToList(nextForeshadowing);
+      const freshKeys = new Set(freshOpen.map((t) => normalizeCardKey(t.title)));
+      // 이번 정리에서 빠진 약속은 지우지 않고 마무리된 것으로 옮긴다. 다시 언급되면 진행 중으로 되돌린다.
+      const closedOrPinned = nextThreadsList
+        .filter((t) => !(t.autoClosed && freshKeys.has(normalizeCardKey(t.title))))
+        .filter((t) => t.status === 'closed' || t.pinned || t.userEdited || !freshKeys.has(normalizeCardKey(t.title)))
+        .map((t) => (t.status === 'closed' || t.pinned || t.userEdited ? t : { ...t, status: 'closed', closedType: '목록에서 빠짐', autoClosed: true }));
       const seenTitles = new Set(closedOrPinned.map((t) => normalizeCardKey(t.title)));
       nextThreadsList = [
         ...closedOrPinned,
@@ -4301,6 +4475,29 @@ ${schemaJson}
     });
   }
 
+  /** 정리를 시작할 때(before)와 지금(current)이 다르면, 사용자가 그사이 바꾼 것을 정리 결과(next)에 다시 적용한다.
+   *  그사이 대화가 지워지거나 바뀌어 정리 위치가 뒤로 갔으면 null을 돌려준다. 그 결과는 낡았으므로 쓰지 않는다. */
+  function rebaseOrganizedMemory(before, current, next) {
+    const a = ensureRichMemory(before);
+    const b = ensureRichMemory(current);
+    if ((Number(b.lastMemorySummarizedTurn) || 0) < (Number(a.lastMemorySummarizedTurn) || 0) || (Number(b.lastObserveSummarizedTurn) || 0) < (Number(a.lastObserveSummarizedTurn) || 0)) return null;
+    const out = { ...next };
+    const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
+    for (const k of ['summaryCards', 'threadsList', 'timelineList', 'actors', 'facts', 'relations', 'speechRows']) {
+      if (same(a[k], b[k])) continue;
+      const idOf = (x) => x?.id || `${x?.from || ''}>${x?.to || ''}>${x?.name || x?.title || x?.statement || ''}`;
+      const was = new Map((a[k] || []).map((x) => [idOf(x), x]));
+      const now = new Map((b[k] || []).map((x) => [idOf(x), x]));
+      out[k] = (next[k] || [])
+        .filter((x) => !was.has(idOf(x)) || now.has(idOf(x)))
+        .map((x) => (now.has(idOf(x)) && !same(was.get(idOf(x)), now.get(idOf(x))) ? now.get(idOf(x)) : x));
+      const have = new Set(out[k].map(idOf));
+      for (const [id, x] of now) if (!was.has(id) && !have.has(id)) out[k].push(x);
+    }
+    for (const k of ['currentSituation', 'eventLog', 'foreshadowing', 'timeline', 'userLockedFields']) if (!same(a[k], b[k])) out[k] = b[k];
+    return ensureRichMemory(out);
+  }
+
   async function organizeRoomMemory({
     story,
     room,
@@ -4330,7 +4527,7 @@ ${schemaJson}
       const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: chosenChannel });
 
       // 미요약 구간이 30턴을 넘어가고 전체/기억 자동 API 채널인 경우 자동으로 구간 분할 요약하여 누락 0% 보장!
-      if (chosenChannel !== 'manual_copy' && normScope !== 'observe' && confirmedCount - prevSumTurn > 30) {
+      if (chosenChannel !== 'manual_copy' && normScope !== 'observe' && confirmedCount - prevSumTurn > RESUMMARIZE_WINDOW) {
         return rebuildRoomMemoryFromScratch({
           story,
           room,
@@ -4447,7 +4644,7 @@ ${schemaJson}
           );
           if (room) {
             room.rpMemory = ensureRichMemory({
-              ...prevMem,
+              ...room.rpMemory,
               lastSummaryMeta: {
                 ...(prevMem.lastSummaryMeta || {}),
                 status: 'error',
@@ -4502,8 +4699,9 @@ ${schemaJson}
     }
 
     const execRebuild = async () => {
-      const turns = room?.turns || [];
-      const realTurns = turns.filter((t) => !t?.prologue && (t?.user || (t?.replies && t.replies.length)));
+      const allTurns = room?.turns || [];
+      const turns = allTurns.filter((t, i) => isCompletedTurn(t) || (i === 0 && (t?.prologue || !t?.user)));
+      const realTurns = turns.filter(isCompletedTurn).filter((t, i) => !(i === 0 && t === allTurns[0] && !t.user));
       if (!realTurns.length) throw new Error('정리할 대화가 없습니다.');
 
       const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
@@ -4698,7 +4896,7 @@ ${schemaJson}
   "currentSituation": "가장 마지막 턴 기준 날짜·시각·장소와 현재 진행 상황 2~4줄",
   "newEventLog": "• 주요 사건을 시간순 불릿으로 정리",
   "foreshadowing": "• 아직 회수되지 않은 열린 약속·복선·기한 불릿 목록",
-  "newTimeline": "• '[시점] 사건 — 요약' 형식의 연표 불릿",
+  "newTimeline": "• '[시점] 사건 : 요약' 형식의 연표 불릿",
   "relations": [
     {
       "from": "인물 이름",
@@ -4773,18 +4971,29 @@ ${schemaJson}
     let translatedList = null;
     const NativeTranslator = global.Translator;
     if (NativeTranslator) {
+      // 내장 번역기가 응답하지 않을 때가 있다. 번역은 부가 작업이므로 시간을 넘기면 그때까지 된 것만 쓰고 끝낸다.
+      const deadline = Date.now() + 15000;
+      const within = (job) => {
+        let timer;
+        const limit = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('translator timeout')), Math.max(0, Math.min(5000, deadline - Date.now())));
+        });
+        return Promise.race([job, limit]).finally(() => clearTimeout(timer));
+      };
+      const done = [];
       try {
-        const avail = await NativeTranslator.availability({ sourceLanguage: 'ko', targetLanguage: 'en' });
+        const avail = await within(NativeTranslator.availability({ sourceLanguage: 'ko', targetLanguage: 'en' }));
         if (avail === 'available') {
           onStatus?.('브라우저 내장 번역기(0원)로 기억을 영문 압축하고 있습니다…');
-          const tr = await NativeTranslator.create({ sourceLanguage: 'ko', targetLanguage: 'en' });
-          translatedList = [];
-          for (const p of pending) {
-            translatedList.push(String((await tr.translate(p.text)) || '').trim());
-          }
+          const tr = await within(NativeTranslator.create({ sourceLanguage: 'ko', targetLanguage: 'en' }));
+          for (const p of pending) done.push(String((await within(tr.translate(p.text))) || '').trim());
         }
-      } catch (_) {
-        translatedList = null;
+      } catch (e) {
+        console.warn('[기억 영문 압축] 내장 번역기 중단', e);
+      }
+      if (done.length) {
+        translatedList = done;
+        pending.length = done.length;
       }
     }
 
@@ -5146,6 +5355,7 @@ ${draftContent}`;
     level = 3,
     direction = '',
     engineOverride = '',
+    draftText = '',
     onChunk = null,
     signal = null,
   }) {
@@ -5154,7 +5364,8 @@ ${draftContent}`;
     if (!targetTurn) throw new Error('다시 쓸 턴을 찾을 수 없습니다.');
 
     const curRep = (targetTurn.replies || [])[targetTurn.activeIdx || 0];
-    const draftContent = curRep?.content || '';
+    const draftContent = draftText || curRep?.content || '';
+    if (!draftContent.trim()) throw new Error('다시 쓸 원래 답변이 없습니다.');
     const lvObj = REWRITE_LEVELS.find((x) => x.level === Number(level)) || REWRITE_LEVELS[2];
     const effStory = story || room?.storySnapshot || null;
 
@@ -6387,6 +6598,9 @@ ${draftContent}
     parseTimelineTextToList,
     formatTimelineToText,
     reconcileMemoryAfterTurnMutation,
+    rebaseOrganizedMemory,
+    isCompletedTurn,
+    countConfirmedRoomTurns,
     normalizeRpFlags,
     extractRecentAnchor,
     buildUnsummarizedRecentBridge,

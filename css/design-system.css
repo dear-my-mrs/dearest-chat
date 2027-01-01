@@ -2528,7 +2528,7 @@ html[data-color-mode="dark"] #viewChats .sub-card.is-selected {
   padding-left: 14px;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--label-3);
+  color: var(--label-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2887,3 +2887,71 @@ html[data-color-mode="dark"] #viewChats .sub-card.is-selected {
   color: var(--accent, #7c56e6);
   border: 1px solid var(--border-subtle);
 }
+
+/* ==================== 생성 실패 표시 ==================== */
+#viewChatRoom .gen-fail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-family: var(--ds-font-ui);
+  color: var(--label);
+}
+#viewChatRoom .gen-fail-title { margin: 0; font-size: 13.5px; font-weight: 650; }
+#viewChatRoom .gen-fail-desc { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--label-2); overflow-wrap: anywhere; }
+#viewChatRoom .gen-fail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+#viewChatRoom .gen-fail-partial { opacity: 0.72; }
+#viewChatRoom .msg-footer[hidden] { display: none; }
+
+/* ==================== 답변 하단 액션 ==================== */
+#viewChatRoom .act-btn,
+#viewChatRoom .kp-msg-btn { flex: 0 0 auto; }
+#viewChatRoom .act-btn svg,
+#viewChatRoom .kp-msg-btn svg {
+  width: 16px !important;
+  height: 16px !important;
+  flex: 0 0 16px;
+}
+@media (max-width: 860px) {
+  /* 모바일 기본 줄에는 답변 넘기기, 다시 쓰기, 복사, 재생성, 더보기만 둔다. 나머지는 더보기 안에 있다. */
+  #viewChatRoom .msg-actions .act-pc,
+  #viewChatRoom .msg-actions .kp-msg-btn { display: none !important; }
+  #viewChatRoom .msg-footer,
+  #viewChatRoom .msg-actions { flex-wrap: nowrap; gap: 0; }
+  #viewChatRoom .act-btn,
+  #viewChatRoom .act-btn.ico-only { height: 40px; min-width: 40px; }
+  #viewChatRoom .act-btn.ico-only { width: 40px; }
+  #viewChatRoom .msg-row.assistant .msg-footer { margin: 0 -8px; }
+
+  /* 16px보다 작은 입력창에 초점이 가면 iOS가 화면을 확대한다 */
+  #viewChatRoom .composer-textarea,
+  #viewChatRoom .msg-inline-editor textarea,
+  .modal-sheet input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .modal-sheet textarea,
+  .modal-sheet select,
+  .popover-panel input[type="search"],
+  .popover-panel textarea,
+  .rph-sw-shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  .rph-sw-shell textarea,
+  .rph-sw-shell select,
+  .chat-find-bar input { font-size: 16px !important; }
+
+  /* 키보드가 열린 동안: 보이는 영역의 위치와 높이를 그대로 따른다 */
+  html.kb-open,
+  html.kb-open body { overflow: hidden; }
+  html.kb-open .crack-shell {
+    position: fixed;
+    top: var(--vvt, 0px);
+    left: 0;
+    right: 0;
+    height: var(--vvh, 100dvh);
+  }
+  html.kb-open .chat-header { top: var(--vvt, 0px); }
+  html.kb-open .composer-wrap { padding-bottom: 6px; }
+  html.kb-open .modal-backdrop { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh); }
+  html.kb-open .modal-sheet { padding-bottom: 0; }
+}
+.chat-stream { overscroll-behavior: contain; }

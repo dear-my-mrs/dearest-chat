@@ -152,6 +152,94 @@
     return { url: '', label: cleanKey.replace(/::/g, ' / ') };
   }
 
+  // 대사 범위 찾기. 따옴표 모양이 섞이거나 대사가 줄을 넘겨도 짝을 맞추고, 서술문은 건드리지 않는다.
+  function findDialogueRanges(text) {
+    const ranges = [];
+    const isQuote = (c) => c === '"' || c === '“' || c === '”' || c === '＂';
+    for (let i = 0; i < text.length; i++) {
+      if (!isQuote(text[i])) continue;
+      // 6" 같은 단위 기호는 대사의 시작이 아니다
+      if (text[i] === '"' && /\d/.test(text[i - 1] || '')) continue;
+      const lineEnd = text.indexOf('\n', i) < 0 ? text.length : text.indexOf('\n', i);
+      let end = -1;
+      for (let j = i + 1; j < text.length; j++) {
+        if (!isQuote(text[j])) continue;
+        if (j < lineEnd) {
+          end = j;
+          break;
+        }
+        // 다음 줄에서는 앞 글자에 붙은 따옴표만 닫는 것으로 본다. 아니면 새 대사의 시작이다.
+        if (/\S/.test(text[j - 1]) && text[j] !== '“') end = j;
+        break;
+      }
+      if (end < 0) {
+        // 닫는 따옴표가 아직 오지 않은 줄 (생성 중이거나 빠뜨린 경우)
+        if (!text.slice(text.lastIndexOf('\n', i - 1) + 1, i).trim() && lineEnd > i + 1) ranges.push([i, lineEnd]);
+        i = lineEnd;
+        continue;
+      }
+      if (text.slice(i + 1, end).trim()) ranges.push([i, end + 1]);
+      i = end;
+    }
+    return ranges;
+  }
+
+  function markDialogue(html) {
+    const parts = html.replace(/&quot;/g, '"').split(/(<[^>]*>|\u0000TK\d+\u0000)/);
+    const isTag = (k) => k % 2 === 1;
+    const ranges = findDialogueRanges(parts.filter((_, k) => !isTag(k)).join(''));
+    if (!ranges.length) return html;
+    const open = '<span class="dlg-quote">';
+    let out = '';
+    let pos = 0;
+    let r = 0;
+    let buf = null; // 대사 안쪽 조각들
+    const flush = () => {
+      // 굵게 같은 태그가 대사 안에서 열고 닫히면 통째로, 경계에 걸치면 글자 조각별로 감싼다
+      let depth = 0;
+      const balanced = buf.every((b) => {
+        if (b.tag && b.s[0] === '<') depth += b.s[1] === '/' ? -1 : 1;
+        return depth >= 0;
+      }) && depth === 0;
+      out += balanced
+        ? `${open}${buf.map((b) => b.s).join('')}</span>`
+        : buf.map((b) => (b.tag || !b.s ? b.s : `${open}${b.s}</span>`)).join('');
+      buf = null;
+    };
+    parts.forEach((part, k) => {
+      if (isTag(k)) {
+        if (buf) buf.push({ tag: true, s: part });
+        else out += part;
+        return;
+      }
+      let at = 0;
+      while (at < part.length || (buf && pos === ranges[r]?.[1])) {
+        const cur = ranges[r];
+        if (!cur) {
+          out += part.slice(at);
+          pos += part.length - at;
+          at = part.length;
+          break;
+        }
+        const stop = buf ? cur[1] : cur[0];
+        const n = Math.min(part.length - at, stop - pos);
+        const s = part.slice(at, at + n);
+        if (buf) buf.push({ s });
+        else out += s;
+        at += n;
+        pos += n;
+        if (pos === stop) {
+          if (buf) {
+            flush();
+            r++;
+          } else buf = [];
+        }
+      }
+    });
+    if (buf) flush();
+    return out;
+  }
+
   // ==================== 3. 인라인 마크다운 포매터 ====================
   function renderInline(raw, opts = {}) {
     const {
@@ -224,10 +312,7 @@
 
     // 대사 형광펜 강조 ("...", “...”, 혼합 따옴표 포함)
     if (highlightDialogue && mode !== 'pure') {
-      safe = safe.replace(
-        /(&quot;(?:(?!&quot;)[^\n])+&quot;|“[^”\n]+?”|“(?:(?!&quot;)[^”\n])+&quot;|&quot;[^”\n]+?”)/g,
-        '<span class="dlg-quote">$1</span>'
-      );
+      safe = markDialogue(safe);
     }
 
     safe = safe.replace(/\n/g, '<br>');

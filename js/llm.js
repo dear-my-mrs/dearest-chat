@@ -282,7 +282,7 @@
     roleBoundary: `[Role Boundary] {{user}} belongs solely to the player. Never write, extend, echo, or assume {{user}}'s speech, actions, decisions, or unvoiced thoughts. Separate outward actions from inner thoughts regardless of formatting; characters know only what they directly see or hear (zero mind-reading).`,
     authorOocConsistency: `[Character Integrity] Player is co-author; only explicit OOC signals real-world halt/direction (never break immersion to ask permission). Keep each character's flaws, pride, and motives intact per defined stages—no automatic softening after intimacy, no worship/special exceptions for {{user}}, and no same-turn conflict smoothing without cost.`,
     progressionEnding: `[Scene & Ending] Characters act proactively toward their own desire. Hold current scene/time unless moved by concrete action (\`---\` on scene break). On short/silent input, advance 1 step without stalling; treat player actions as attempts, not guaranteed success.`,
-    proseHygiene: `[Korean Prose] Idiomatic 3rd-person Korean literary prose with delicate emotional subtext via gaze, breath, and distance rather than named emotion labels or translationese. Use Arabic numerals (10분). Ban \`—\` outside \`— **이름**\`, trailing ellipses in narration, vocal/contact onomatopoeia, and clichés ("어머", "짐승", "흉곽 안쪽", "알 수 없는 감정", "한 박자").`,
+    proseHygiene: `[Korean Prose] Idiomatic 3rd-person Korean literary prose with delicate emotional subtext via gaze, breath, and distance rather than named emotion labels or translationese. Use Arabic numerals (10분). Do not use the em-dash \`—\` unless the story itself specifies it. Ban trailing ellipses in narration, vocal/contact onomatopoeia, and clichés ("어머", "짐승", "흉곽 안쪽", "알 수 없는 감정", "한 박자").`,
     adultPacing: `[Adult Pacing] All characters are 19+ adults. Advance at most 1 intimacy stage per turn with concrete before/during/after physical detail—no fade-to-black or time-skip summaries. Climax ≠ end within the same turn unless sated; no "싼다"/"간다".`,
   };
 
@@ -321,7 +321,7 @@
 - Language & Perspective: Output strictly in natural, idiomatic Korean (zero Chinese characters/Hanja in prose; include foreign-language dialogue + Korean translation lines ONLY if the story explicitly uses bilingual format). Maintain 3rd-person observational perspective (refer to {{user}} only by outward actions and physical presence; never assert {{user}}'s inner mind or use 2nd-person pronouns in narration).
 - 한국어 문장 호흡 (번역투 차단): 일본어·영어 직역투('~의 것', '~하고 말았다', 대명사·수동태 남발)를 배제하고 시선과 숨을 따라 감각·동작을 연결 어미(~고·~며·~자)로 겹겹이 이어 서술어로 맺는 한국어 만연체 장단 교차로 서술한다(단문은 숨이 멎는 결정적 순간에만 사용). 지문의 같은 어미 연속과 '~하며·~한 채' 남발, 무리한 쉼표 연결을 금한다. 정량 수치(키·거리 등)는 체감 비유로 풀되, 숫자를 표기할 때는 한글 수사('이 년·삼십 분') 대신 반드시 아라비아 숫자(예: 10분)로 쓴다.
 - Banned Korean Expressions (Zero-Tolerance):
-  1. Em-dash \`—\` is reserved ONLY for speaker tags (\`— **이름**\`); never use \`—\` inside narration or dialogue. Never chain or close narration sentences with ellipses (\`…\` / \`...\`).
+  1. Do not use the em-dash \`—\` unless the story itself specifies it. Never chain or close narration sentences with ellipses (\`…\` / \`...\`).
   2. Never use feminine interjections \`"어머"\`, \`"어머나"\`, \`"킥킥"\`, \`"킬킬"\`, beast/animal clichés (\`"짐승"\`, \`"야수"\`, \`"으르렁"\`류), or vocal/contact onomatopoeia (\`"츕"\`, \`"쭙"\`, \`"질척"\` 등 — describe all sounds purely through narrative prose).
   3. Never use interpretive endings (\`"~를 의미했다"\`, \`"~하는 듯했다"\`), vague emotion labels (\`"알 수 없는 감정"\`, \`"설명할 수 없는"\`류), somatic clichés (\`"흉곽 안쪽"\`, \`"갈비뼈 아래"\`, \`"명치"\`류), summary emotion tags (\`"집착"\`, \`"광기"\`, \`"소유욕"\`, \`"전율"\`, \`"소름"\`류로 감정 개괄), or numeral + abstract beat units (\`"한 박자"\`, \`"반 호흡"\`, \`"반 박자"\` 등 단위를 바꿔도 금지).`,
     },
@@ -340,7 +340,10 @@
     },
 
     hudAndDialogue: {
-      label: 'Dearest HUD 빈 줄 보호 / 이탤릭 지문 / 2줄 대사 규격',
+      label: '작품이 정한 출력 형식 유지',
+      // 작품이 형식을 따로 정하지 않았을 때. 특정 표기를 새로 요구하지 않는다.
+      inheritBottom: `- Format Guard: Use only the notation this story already uses for narration, dialogue, speakers, and headers (as specified in the story prompt; if it specifies none, as in the prologue and earlier replies). Do not add speaker-name lines, dashes before names, or labels the story does not use.`,
+      undoDashBottom: `- A few recent replies placed a dash and a speaker name on a separate line above dialogue. That is not this story's format; do not repeat it.`,
       hudBottom: `- Format Guard: Open directly (no code block): L1 \`p. n\` (+1) → L2 \`YYYY년 M월 D일 요일 · AM/PM H시 M분\` → L3 \`장소 (날씨)\` → L4 [BLANK LINE] → L5 \`[//]: # "..."\` (1-line ledger, straight quotes, U=성별/짧은처지 only) → L6 [BLANK LINE] → Body. [필수] 장소 다음 줄과 주석 다음 줄은 반드시 빈 줄(붙으면 주석 노출됨). Narration in \`*italics*\`; dialogue in 2 lines (\`— **이름**\` no period, next line \`"대사"\`), 1 line per tag; scene break = standalone \`---\`.`,
       dialogueOnlyBottom: `- Format Guard: Narration in \`*italics*\`; dialogue in 2 lines (\`— **이름**\` no period, next line \`"대사"\`), 1 line per tag; scene break = standalone \`---\`.`,
     },
@@ -591,7 +594,7 @@
   }
 
   function getFavoriteModelSet(prefs) {
-    const raw = Array.isArray(prefs?.favoriteModels) ? prefs.favoriteModels : DEFAULT_FAVORITE_MODELS;
+    const raw = Array.isArray(prefs?.favoriteModels) ? prefs.favoriteModels : [];
     return new Set(
       raw
         .map((v) => normalizeToOpenRouterModel(v))
@@ -1027,15 +1030,28 @@
     const hasStoryImages = Boolean(totalImgTagCount > 0 || story?.imageBaseUrl?.trim());
     const hasAtLeastTwoImages = Boolean(totalImgTagCount >= 2 || story?.imageBaseUrl?.trim());
 
+    // 창작자나 사용자가 직접 쓴 글과 다른 곳에서 가져온 기록만 본다. 이 앱이 생성한 답변은 형식의 근거로 삼지 않는다.
+    const turnReply = (t) => (t?.replies || [])[t?.activeIdx || 0];
+    const importedTail = (room?.turns || []).slice(-60).map(turnReply).filter((r) => r?.messageId && !r.usage).slice(-6);
     const sampleCorpus = [
       story?.mainPrompt || '',
       activeStart?.prologue || '',
       room?.turns?.[0]?.replies?.[0]?.content || '',
+      room?.userNote || '',
+      room?.roomSheet || '',
+      prefs?.bridgeTopNote || '',
+      cr.commonExtra || '',
+      (story?.id && prefs?.storyDefaultNotes?.[story.id]) || '',
+      ...(room?.extraRules || []).filter((er) => er?.enabled !== false).map((er) => er?.content || ''),
+      ...importedTail.map((r) => r.content || ''),
     ].join('\n');
-    const isPipeThirdPartyLog =
-      !story?.mainPrompt?.trim() && /(?:^|\n)[^|\n]{1,18}\s*\|\s*["“'「]?[가-힣A-Za-z]/m.test(sampleCorpus);
-    const detectedHud = /\[\/\/\]:\s*#\s*"|(?:^|\n)p\.\s*(?:\d+|n)\b/i.test(sampleCorpus);
-    const detectedDearestDialogue = /—\s*\*\*[^*\n]+\*\*/.test(sampleCorpus) || (Boolean(story?.id) && !isPipeThirdPartyLog);
+    const DASH_NAME = /—\s*\*\*[^*\n]+\*\*/;
+    // 상단 헤더 전체 규격은 작품이 쪽 번호와 상태 주석을 둘 다 쓸 때만 안내한다
+    const detectedHud =
+      /\[\/\/\]:\s*#\s*"/.test(sampleCorpus) && /(?:^|[\n`])\s*p\.\s*(?:\d+|n)\b/i.test(sampleCorpus);
+    const detectedDearestDialogue = DASH_NAME.test(sampleCorpus);
+    const dashLeaked =
+      !detectedDearestDialogue && (room?.turns || []).slice(-40).some((t) => turnReply(t)?.usage && DASH_NAME.test(turnReply(t).content || ''));
 
     const autoSafetyStory = Boolean(
       story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
@@ -1245,11 +1261,21 @@
       }
       if (!isCodeBlockShortcut && cr.formatRuleMode !== 'off') {
         if (cr.formatRuleMode === 'always_hud' || (cr.formatRuleMode === 'auto' && detectedHud)) {
-          staticFormatGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom);
-          breakdownChars.stateHudRules += `\n${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom}`;
+          // 헤더를 쓰는 작품이라도 대사 표기까지 같다고 보지 않는다
+          const hudLine =
+            cr.formatRuleMode === 'always_hud' || detectedDearestDialogue
+              ? DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom
+              : `${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.hudBottom.split(' Narration in ')[0]}\n${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.inheritBottom}`;
+          staticFormatGuardLines.push(hudLine);
+          breakdownChars.stateHudRules += `\n${hudLine}`;
         } else if (cr.formatRuleMode === 'dialogue_only' || (cr.formatRuleMode === 'auto' && detectedDearestDialogue)) {
           staticFormatGuardLines.push(DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom);
           breakdownChars.outputFormat += `\n${DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue.dialogueOnlyBottom}`;
+        } else {
+          const blocks = DEAREST_COMMON_SYSTEM_BLOCKS.hudAndDialogue;
+          const line = dashLeaked ? `${blocks.inheritBottom}\n${blocks.undoDashBottom}` : blocks.inheritBottom;
+          staticFormatGuardLines.push(line);
+          breakdownChars.outputFormat += `\n${line}`;
         }
       }
     }
@@ -1380,6 +1406,9 @@
             omitStaticRoomAssets: injMode === 'hybrid_d',
             recallHintText,
             querySegments,
+            currentInput: isContinue ? '' : latestUserRawText,
+            previousReply: [...apiMessages].reverse().find((m) => m.role === 'assistant')?.content || '',
+            windowStartTurn: apiMessages.find((m) => m._realTurnNo > 0)?._realTurnNo || Infinity,
             wrapArchiveTag: injMode === 'assistant_prev',
             prefs,
           })
@@ -1402,6 +1431,11 @@
           : apiMessages.length - 1;
 
       if (injMode === 'hybrid_d') {
+        if (carriers.baseBlock) {
+          const baseBlk = `<long_term_memory_cards>\n${carriers.baseBlock}\n</long_term_memory_cards>`;
+          semiStaticParts.push(baseBlk);
+          breakdownChars.longTermMemory += `\n${baseBlk}`;
+        }
         const stableText = carriers.stableBlock || '';
         const deltaText = carriers.deltaBlock || '';
         let milestoneMsgIdx = -1;
@@ -2076,7 +2110,7 @@
     const highUsd = inHighUsd + outHighUsd;
     const firstTurnInFactor = 5600 * writeMul + 550;
     const firstUsd = (firstTurnInFactor / 1e6) * pricing.inPerM + outHighUsd;
-    const noCacheUsd = (11180 / 1e6) * pricing.inPerM + outHighUsd;
+    const noCacheUsd = ((11180 * writeMul) / 1e6) * pricing.inPerM + outHighUsd;
 
     const minKrw = lowUsd * rate;
     const maxKrw = highUsd * rate;
@@ -2092,7 +2126,7 @@
       if (rLo === rHi) return `${rLo}원`;
       return `${rLo}~${rHi}원`;
     };
-    const rangeStr = fmtRange(minKrw, maxKrw);
+    const rangeStr = fmtRange(minKrw, noCacheKrw);
     const thinkNote =
       thinkLevel !== 'off' && extraThinkTok > 0
         ? ` (추론 ${thinkLevel.toUpperCase()} 포함)`
@@ -2109,11 +2143,8 @@
       noCacheKrw,
       cacheDiscountPct,
       badge: `1회 약 ${rangeStr}`,
-      shortBadge: `~${Math.max(1, Math.round((minKrw + maxKrw) / 2))}원`,
-      detail: `입력(캐시 ${cacheDiscountPct}% 할인) 약 ${Math.max(1, Math.round(inAvgKrw))}원 + 출력 약 ${Math.max(
-        1,
-        Math.round(outAvgKrw)
-      )}원${thinkNote} / 첫 턴 약 ${Math.max(1, Math.round(firstTurnKrw))}원`,
+      shortBadge: `~${Math.max(1, Math.round((minKrw + noCacheKrw) / 2))}원`,
+      detail: `예상값 / 캐시가 유지되면 약 ${Math.max(1, Math.round((minKrw + maxKrw) / 2))}원, 첫 턴이거나 캐시가 끊기면 약 ${Math.max(1, Math.round(noCacheKrw))}원${thinkNote}`,
     };
   }
 
@@ -2242,7 +2273,39 @@
     return merged;
   }
 
-  async function readSseStream(response, extractDelta, onChunk) {
+  // 연결 실패와 제공자 오류를 호출부가 구분할 수 있도록 kind를 붙인다.
+  function makeLlmError(kind, message, extra = {}) {
+    const err = new Error(message);
+    err.kind = kind;
+    return Object.assign(err, extra);
+  }
+
+  async function llmFetch(url, init) {
+    try {
+      return await fetch(url, init);
+    } catch (e) {
+      if (e?.name === 'AbortError' || init?.signal?.aborted) throw e;
+      throw makeLlmError('network', '연결이 끊겨 답변을 받지 못했어요.', { cause: e, detail: String(e?.message || e), partial: '' });
+    }
+  }
+
+  // 스트림 도중 200 응답 안에 실려 오는 오류 이벤트 (OpenRouter, Anthropic, Gemini 공통)
+  function readSseErrorEvent(line) {
+    const t = line.trim();
+    if (!t.startsWith('data:') || !t.includes('"error"')) return null;
+    try {
+      const j = JSON.parse(t.slice(5).trim());
+      if (!j?.error) return null;
+      return {
+        message: String(j.error.message || j.error.type || j.error),
+        status: Number(j.error.code) || undefined,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function readSseStream(response, extractDelta, onChunk, isFinished = null) {
     if (!response.body || typeof response.body.getReader !== 'function') {
       const raw = await response.text();
       let full = '';
@@ -2259,14 +2322,32 @@
     let buffer = '';
     let accumulated = '';
 
+    let sawDone = false;
     for (;;) {
-      const { value, done } = await reader.read();
+      let step;
+      try {
+        step = await reader.read();
+      } catch (e) {
+        if (e?.name === 'AbortError') throw e;
+        throw makeLlmError('network', '답변을 받는 중에 연결이 끊겼어요.', {
+          cause: e,
+          detail: String(e?.message || e),
+          partial: accumulated,
+        });
+      }
+      const { value, done } = step;
       if (done) break;
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
       let changed = false;
       for (const line of lines) {
+        if (/^data:\s*\[DONE\]/.test(line)) sawDone = true;
+        const sseErr = readSseErrorEvent(line);
+        if (sseErr) {
+          reader.cancel().catch(() => {});
+          throw makeLlmError('api', sseErr.message, { status: sseErr.status, partial: accumulated });
+        }
         const delta = extractDelta(line);
         if (delta) {
           accumulated += delta;
@@ -2277,11 +2358,18 @@
     }
 
     if (buffer.trim()) {
+      if (/^data:\s*\[DONE\]/.test(buffer)) sawDone = true;
+      const sseErr = readSseErrorEvent(buffer);
+      if (sseErr) throw makeLlmError('api', sseErr.message, { status: sseErr.status, partial: accumulated });
       const delta = extractDelta(buffer);
       if (delta) {
         accumulated += delta;
         if (onChunk) onChunk(accumulated);
       }
+    }
+    // 종료 신호 없이 닫힌 스트림은 완성된 답변으로 취급하지 않는다.
+    if (isFinished && !sawDone && !isFinished()) {
+      throw makeLlmError('network', '답변을 받는 중에 연결이 끊겼어요.', { detail: 'stream closed early', partial: accumulated });
     }
     return accumulated;
   }
@@ -2289,6 +2377,7 @@
   async function streamLlmCall(spec, payload, prefs = {}, onChunk = null, signal = null, onStatus = null) {
     streamLlmCall.lastFinishReason = '';
     streamLlmCall.lastThoughtChars = 0;
+    streamLlmCall.lastUsage = null; // 실패한 요청에 직전 요청의 비용이 붙지 않게 한다
     const isProbe = Boolean(prefs._isConnectionTest);
     const taskKind = String(prefs._taskKind || 'chat');
     const baseMaxTokens = Math.max(1024, Number(prefs.maxTokens) || 6144);
@@ -2389,7 +2478,7 @@
           claudeHeaders['anthropic-beta'] = 'extended-cache-ttl-2025-04-11';
         }
 
-        const res = await fetch('https://api.anthropic.com/v1/messages', {
+        const res = await llmFetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: claudeHeaders,
           body: JSON.stringify(body),
@@ -2438,7 +2527,8 @@
             } catch (_) {}
             return '';
           },
-          withPrefill && payload.prefill ? (acc) => onChunk && onChunk(payload.prefill + acc) : onChunk
+          withPrefill && payload.prefill ? (acc) => onChunk && onChunk(payload.prefill + acc) : onChunk,
+          () => Boolean(claudeStopReason)
         );
         const finalOut = withPrefill && payload.prefill ? payload.prefill + text : text;
         streamLlmCall.lastFinishReason = claudeStopReason;
@@ -2538,7 +2628,7 @@
           max_output_tokens: isProbe ? 512 : Math.max(baseMaxTokens, 8192) + thinkRoom,
           thinking_level: wantThinking ? thinkLevel : 'low',
         };
-        const iRes = await fetch(iUrl, {
+        const iRes = await llmFetch(iUrl, {
           method: 'POST',
           headers: {
             'x-goog-api-key': spec.apiKey,
@@ -2598,7 +2688,7 @@
           generationConfig.thinkingConfig = { thinkingBudget: 0 };
         }
 
-        const res = await fetch(url, {
+        const res = await llmFetch(url, {
           method: 'POST',
           headers: {
             'x-goog-api-key': spec.apiKey,
@@ -2657,7 +2747,8 @@
             } catch (_) {}
             return '';
           },
-          onChunk
+          onChunk,
+          () => Boolean(gemFinishReason)
         );
         streamLlmCall.lastFinishReason = gemFinishReason;
         streamLlmCall.lastThoughtChars = gemThoughtChars;
@@ -2918,7 +3009,7 @@
         body.temperature = temperature;
       }
 
-      const res = await fetch(endpoint, {
+      const res = await llmFetch(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),
@@ -2990,7 +3081,9 @@
           if (onChunk && parsed.visible) {
             onChunk(parsed.visible);
           }
-        }
+        },
+        // 사용자가 직접 연 서버는 종료 신호를 안 보낼 수 있어 공식 제공자만 검사한다
+        spec.provKey === 'colab' || spec.provKey === 'custom' ? null : () => Boolean(oaFinishReason)
       );
       const parsedFinal = splitInlineThink(useOaPrefill ? payload.prefill + rawOut : rawOut, true);
       const finalOut = parsedFinal.visible;

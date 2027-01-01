@@ -24,10 +24,8 @@
   // ==================== 1. IndexedDB 래퍼 (iOS Safari 연결 끊김 자동 복구 + 메모리 폴백 내장) ====================
   let dbPromise = null;
   const memFallbackStores = { stories: new Map(), rooms: new Map(), personas: new Map(), illustrations: new Map(), kv: new Map() };
-  let useMemFallback = false;
 
   function openDb() {
-    if (useMemFallback) return Promise.resolve(null);
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
       try {
@@ -54,32 +52,74 @@
         dbPromise = null;
         reject(err);
       }
-    }).catch(() => {
-      useMemFallback = true;
-      return null;
-    });
+    }).catch(() => null);
     return dbPromise;
   }
 
-  async function withIdbRetry(storeName, runner, fallbackFn) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+  // 기기 저장에 실패한 기록은 메모리에 보관했다가 저장소가 돌아오면 다시 쓴다.
+  // 한 번 실패했다고 이후 저장까지 메모리로 돌리지 않으며, 실패 사실을 화면에 알린다.
+  let lastStorageAlertAt = 0;
+  function reportStorageFailure(err) {
+    console.error('[storage] 기기 저장 실패', err);
+    if (Date.now() - lastStorageAlertAt < 15000) return;
+    lastStorageAlertAt = Date.now();
+    try { global.dispatchEvent(new CustomEvent('dearest:storage-failed')); } catch (_) {}
+  }
+
+  async function withIdbRetry(storeName, runner, fallbackFn, { isWrite = false } = {}) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
       const db = await openDb();
-      if (!db || useMemFallback) return fallbackFn();
+      if (!db) {
+        dbPromise = null;
+        lastErr = new Error('IndexedDB를 열 수 없습니다.');
+        continue;
+      }
       try {
         return await runner(db);
-      } catch (_) {
+      } catch (e) {
+        lastErr = e;
         dbPromise = null;
-        if (attempt === 1) {
-          useMemFallback = true;
-          return fallbackFn();
-        }
+        if (e?.name === 'QuotaExceededError') break;
       }
     }
+    if (isWrite) reportStorageFailure(lastErr);
     return fallbackFn();
   }
 
+  let flushingMem = false;
+  async function flushMemFallback() {
+    if (flushingMem || !Object.values(memFallbackStores).some((m) => m.size)) return;
+    flushingMem = true;
+    try {
+      for (const [name, map] of Object.entries(memFallbackStores)) {
+        for (const [key, value] of [...map]) {
+          const db = await openDb();
+          if (!db) return;
+          await putInto(db, name, value);
+          if (map.get(key) === value) map.delete(key);
+        }
+      }
+    } catch (_) {
+    } finally {
+      flushingMem = false;
+    }
+  }
+
+  function putInto(db, storeName, value) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(storeName, 'readwrite');
+      tx.objectStore(storeName).put(value);
+      tx.oncomplete = () => resolve(value);
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('저장이 중단되었습니다.'));
+    });
+  }
+
   async function idbGetAll(storeName) {
-    return withIdbRetry(
+    const mem = memFallbackStores[storeName];
+    const kField = storeName === 'kv' ? 'key' : 'id';
+    const rows = await withIdbRetry(
       storeName,
       (db) =>
         new Promise((resolve, reject) => {
@@ -88,11 +128,15 @@
           req.onsuccess = () => resolve(req.result || []);
           req.onerror = () => reject(req.error);
         }),
-      () => [...(memFallbackStores[storeName]?.values() || [])]
+      () => []
     );
+    if (!mem?.size) return rows;
+    return [...rows.filter((r) => !mem.has(r[kField])), ...mem.values()];
   }
 
   async function idbGet(storeName, key) {
+    const mem = memFallbackStores[storeName];
+    if (mem?.has(key)) return mem.get(key);
     return withIdbRetry(
       storeName,
       (db) =>
@@ -102,7 +146,7 @@
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => reject(req.error);
         }),
-      () => memFallbackStores[storeName]?.get(key) || null
+      () => null
     );
   }
 
@@ -110,21 +154,22 @@
     const kField = storeName === 'kv' ? 'key' : 'id';
     return withIdbRetry(
       storeName,
-      (db) =>
-        new Promise((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readwrite');
-          tx.objectStore(storeName).put(value);
-          tx.oncomplete = () => resolve(value);
-          tx.onerror = () => reject(tx.error);
-        }),
+      async (db) => {
+        await putInto(db, storeName, value);
+        memFallbackStores[storeName]?.delete(value[kField]);
+        flushMemFallback();
+        return value;
+      },
       () => {
         memFallbackStores[storeName]?.set(value[kField], value);
         return value;
-      }
+      },
+      { isWrite: true }
     );
   }
 
   async function idbDelete(storeName, key) {
+    memFallbackStores[storeName]?.delete(key);
     return withIdbRetry(
       storeName,
       (db) =>
@@ -133,10 +178,10 @@
           tx.objectStore(storeName).delete(key);
           tx.oncomplete = () => resolve();
           tx.onerror = () => reject(tx.error);
+          tx.onabort = () => reject(tx.error);
         }),
-      () => {
-        memFallbackStores[storeName]?.delete(key);
-      }
+      () => {},
+      { isWrite: true }
     );
   }
 
@@ -148,6 +193,112 @@
   async function setKv(key, value) {
     await idbPut('kv', { key, value, updatedAt: Date.now() });
     return value;
+  }
+
+  // ---------- 사용자 설정: 항목별 변경 시각 ----------
+  // 문서 전체의 저장 시각만 비교하면, 앱 시작 때 도는 마이그레이션이나 오래 안 쓴 기기가
+  // 사용자가 다른 기기에서 고른 설정을 통째로 덮는다. 그래서 사용자가 실제로 바꾼 항목에만 시각을 남긴다.
+  //   value._fieldTimes[k] : 사용자가 k를 마지막으로 바꾼 시각
+  //   value._baseAt        : 항목별 시각이 없던 예전 문서의 저장 시각
+  const prefsSnapshots = new Map();
+  // 읽고 고쳐 쓰는 일이 겹치면 나중 저장이 먼저 바꾼 항목을 되돌리므로 한 번에 하나씩 처리한다
+  let prefsQueue = Promise.resolve();
+  function queuePrefsWrite(fn) {
+    const run = prefsQueue.then(fn, fn);
+    prefsQueue = run.catch(() => {});
+    return run;
+  }
+  const PREFS_META_KEYS = new Set(['_fieldTimes', '_baseAt']);
+
+  function snapshotPrefs(value) {
+    const snap = {};
+    for (const [k, v] of Object.entries(value || {})) {
+      if (!PREFS_META_KEYS.has(k)) snap[k] = JSON.stringify(v);
+    }
+    return snap;
+  }
+
+  async function loadAppPrefs(uid = currentUserId()) {
+    const row =
+      (await idbGet('kv', `appPrefs:${uid}`)) || (uid === 'local' ? await idbGet('kv', 'appPrefs') : null);
+    prefsSnapshots.set(uid, snapshotPrefs(row?.value));
+    return row?.value || null;
+  }
+
+  // system: 마이그레이션이나 기본값 채우기처럼 사용자가 바꾼 것이 아닌 저장
+  async function saveAppPrefs(prefs, { uid = currentUserId(), system = false } = {}) {
+    const key = `appPrefs:${uid}`;
+    const now = Date.now();
+    const next = snapshotPrefs(prefs);
+    const snap = prefsSnapshots.get(uid) || {};
+    const changedKeys = [...new Set([...Object.keys(snap), ...Object.keys(next)])].filter((k) => snap[k] !== next[k]);
+    const applied = Object.fromEntries(changedKeys.map((k) => [k, next[k] === undefined ? undefined : JSON.parse(next[k])]));
+    prefsSnapshots.set(uid, next);
+
+    return queuePrefsWrite(async () => {
+      const row = await idbGet('kv', key);
+      const value = { ...(row?.value || {}) };
+      if (value._baseAt === undefined) value._baseAt = Number(row?.updatedAt) || 0;
+      value._fieldTimes = { ...(value._fieldTimes || {}) };
+      for (const k of changedKeys) {
+        if (applied[k] === undefined) delete value[k];
+        else value[k] = applied[k];
+        if (!system) value._fieldTimes[k] = now;
+      }
+      await idbPut('kv', { key, value, updatedAt: system ? Number(row?.updatedAt) || 0 : now });
+      return changedKeys;
+    });
+  }
+
+  function prefFieldTime(value, docAt, k) {
+    return Number(value?._fieldTimes?.[k] ?? value?._baseAt ?? docAt) || 0;
+  }
+
+  function mergeAppPrefs(localValue, localAt, remoteValue, remoteAt) {
+    if (!localValue) return remoteValue;
+    if (!remoteValue) return localValue;
+    const out = { _fieldTimes: {}, _baseAt: 0 };
+    const keys = new Set([...Object.keys(localValue), ...Object.keys(remoteValue)]);
+    for (const k of keys) {
+      if (PREFS_META_KEYS.has(k)) continue;
+      const lt = prefFieldTime(localValue, localAt, k);
+      const rt = prefFieldTime(remoteValue, remoteAt, k);
+      const hasL = k in localValue || localValue._fieldTimes?.[k];
+      const hasR = k in remoteValue || remoteValue._fieldTimes?.[k];
+      const useRemote = !hasL || (hasR && rt >= lt);
+      const src = useRemote ? remoteValue : localValue;
+      if (k in src) out[k] = src[k];
+      const t = useRemote ? rt : lt;
+      if (t) out._fieldTimes[k] = t;
+    }
+    return out;
+  }
+
+  const applyRemotePrefs = (uid, remoteValue, remoteAt) => queuePrefsWrite(() => applyRemotePrefsNow(uid, remoteValue, remoteAt));
+  async function applyRemotePrefsNow(uid, remoteValue, remoteAt) {
+    const key = `appPrefs:${uid}`;
+    const row = await idbGet('kv', key);
+    const localAt = Number(row?.updatedAt) || 0;
+    const value = mergeAppPrefs(row?.value, localAt, remoteValue, Number(remoteAt) || 0);
+    await idbPut('kv', { key, value, updatedAt: Math.max(localAt, Number(remoteAt) || 0) });
+    return value;
+  }
+
+  // 올리기 전에 서버본을 합쳐서, 이 기기가 아직 못 받은 다른 기기의 설정을 지우지 않게 한다.
+  async function pushMergedPrefs(uid, idxPrefs) {
+    const key = `appPrefs:${uid}`;
+    if (idxPrefs?.fileId) {
+      const [item] = await gdriveFetchFilesInBatches([idxPrefs.fileId]);
+      if (!item?.payload) throw new Error('서버 설정을 읽지 못해 설정 업로드를 미룹니다.');
+      if (item.payload.appPrefs) await applyRemotePrefs(uid, item.payload.appPrefs, item.updatedAt);
+    }
+    const row = await idbGet('kv', key);
+    if (!row?.value) return 0;
+    const payload = { appPrefs: row.value };
+    if (loadGDriveConfig().syncApiKeys) payload.secrets = loadSecrets();
+    const stamp = Math.max(Number(row.updatedAt) || 0, Number(idxPrefs?.updatedAt) || 0) || Date.now();
+    await gdriveCall('put', { kind: 'prefs', id: 'main', updatedAt: stamp, payload });
+    return Number(row.updatedAt) || 0;
   }
 
   // ==================== 2. 내 구글 드라이브 프라이빗 4인 분리 클라이언트 ====================
@@ -901,7 +1052,7 @@
           if (item.payload.appPrefs) {
             const nextPrefs = { ...item.payload.appPrefs };
             if (idx.theme && nextPrefs.theme !== 'dark') nextPrefs.theme = idx.theme;
-            await idbPut('kv', { key: prefKey, value: nextPrefs, updatedAt: Number(item.updatedAt || Date.now()) });
+            await applyRemotePrefs(uidNow, nextPrefs, item.updatedAt);
           }
           if (gd.syncApiKeys && item.payload.secrets) {
             saveSecrets(item.payload.secrets);
@@ -912,7 +1063,7 @@
       // 서버 계정에 귀속된 캐릭터 테마 유지
       const curPrefVal = localPrefsRow?.value;
       if (curPrefVal && curPrefVal.theme !== 'dark' && curPrefVal.theme !== idx.theme) {
-        await idbPut('kv', { key: prefKey, value: { ...curPrefVal, theme: idx.theme }, updatedAt: localPrefsAt || Date.now() });
+        await idbPut('kv', { key: prefKey, value: { ...curPrefVal, theme: idx.theme }, updatedAt: localPrefsAt });
       }
     }
 
@@ -958,16 +1109,8 @@
       }
     }
 
-    const gdNow = loadGDriveConfig();
     if (localPrefsRow?.value && (!idx.prefs || localPrefsAt > Number(idx.prefs.updatedAt || 0))) {
-      const prefPayload = { appPrefs: localPrefsRow.value };
-      if (gdNow.syncApiKeys) prefPayload.secrets = loadSecrets();
-      await gdriveCall('put', {
-        kind: 'prefs',
-        id: 'main',
-        updatedAt: localPrefsAt || Date.now(),
-        payload: prefPayload,
-      });
+      await pushMergedPrefs(uidNow, idx.prefs);
     }
 
     const syncedAt = Date.now();
@@ -1204,6 +1347,14 @@
   }
 
   // PC <-> 모바일 간 대화방 충돌 시 데이터 손실 방지 병합 (더 많은 턴/최신 상태 유지 + 고정 기억 보존)
+  // 지운 대화와 기억의 표시. 다른 기기의 예전 사본과 합칠 때 되살아나지 않게 한다.
+  const turnKeyOf = (t) => String(t?.id || t?.messageId || '');
+  function markDeleted(room, { turns = [], cards = [] } = {}) {
+    const add = (list, keys) => [...new Set([...(Array.isArray(list) ? list : []), ...keys.filter(Boolean)])].slice(-400);
+    if (turns.length) room.deletedTurnIds = add(room.deletedTurnIds, turns.map(turnKeyOf));
+    if (cards.length) room.deletedCardIds = add(room.deletedCardIds, cards.map((c) => c?.id));
+  }
+
   function mergeRoomRecords(localRoom, remoteRoom) {
     if (!localRoom) return remoteRoom;
     if (!remoteRoom) return localRoom;
@@ -1216,9 +1367,21 @@
     const secondary = primary === remoteRoom ? localRoom : remoteRoom;
     const merged = { ...secondary, ...primary };
 
+    for (const f of ['deletedTurnIds', 'deletedCardIds']) {
+      const all = [...new Set([...(localRoom[f] || []), ...(remoteRoom[f] || [])])].slice(-400);
+      if (all.length) merged[f] = all;
+    }
+    const goneTurns = new Set(merged.deletedTurnIds || []);
+    const goneCards = new Set(merged.deletedCardIds || []);
+    const alive = (list) => (list || []).filter((t) => !goneTurns.has(turnKeyOf(t)));
+    const pTurns = alive(primary.turns);
+    const sTurns = alive(secondary.turns);
+    merged.turns = pTurns;
     // 한쪽에 턴이 더 많이 진행된 내역이 있으면 긴 쪽 대화 내역 보존
-    if ((secondary.turns || []).length > (primary.turns || []).length && Math.abs(remAt - locAt) < 120000) {
-      merged.turns = secondary.turns;
+    if (sTurns.length > pTurns.length) {
+      const sameStart = pTurns.every((t, i) => turnKeyOf(t) && turnKeyOf(t) === turnKeyOf(sTurns[i]));
+      if (sameStart) merged.turns = [...pTurns, ...sTurns.slice(pTurns.length)];
+      else if (Math.abs(remAt - locAt) < 120000) merged.turns = sTurns;
     }
 
     // 장기기억 병합: 최신 요약본을 기준으로 하되 다른 기기에서 고정(pinned)/직접 수정(userEdited)한 기억 카드는 누락 없이 합침
@@ -1228,11 +1391,11 @@
       const baseMem =
         Number(pMem?.updatedAt || 0) >= Number(sMem?.updatedAt || 0) ? (pMem || sMem) : (sMem || pMem);
       const otherMem = baseMem === pMem ? sMem : pMem;
-      const cards = Array.isArray(baseMem?.summaryCards) ? [...baseMem.summaryCards] : [];
+      const cards = Array.isArray(baseMem?.summaryCards) ? baseMem.summaryCards.filter((c) => !goneCards.has(c?.id)) : [];
       if (Array.isArray(otherMem?.summaryCards)) {
         const seenIds = new Set(cards.map((c) => c?.id).filter(Boolean));
         for (const oc of otherMem.summaryCards) {
-          if (oc && (oc.pinned || oc.userEdited) && !seenIds.has(oc.id)) {
+          if (oc && (oc.pinned || oc.userEdited) && !seenIds.has(oc.id) && !goneCards.has(oc.id)) {
             cards.unshift(oc);
           }
         }
@@ -1240,6 +1403,19 @@
       merged.rpMemory = { ...otherMem, ...baseMem, summaryCards: cards };
     }
     return merged;
+  }
+
+  function replaceInlineIllustrations(room, urlByData) {
+    for (const t of room?.turns || []) {
+      for (const rep of t?.replies || []) {
+        for (const il of rep?.illustrations || []) {
+          const url = il?.dataUrl && urlByData.get(il.dataUrl);
+          if (!url) continue;
+          il.url = url;
+          delete il.dataUrl;
+        }
+      }
+    }
   }
 
   // NAI 생성 삽화(data:image/...)가 대화방 JSON을 비대화시켜 모바일 동기화를 느리게 하지 않도록 구글 드라이브 미디어 파일로 자동 업로드
@@ -1257,7 +1433,7 @@
             const ext = mime.includes('webp') ? 'webp' : mime.includes('jpeg') ? 'jpg' : 'png';
             const key = `ill_${ti}_${ri}_${ii}_${Date.now().toString(36)}`;
             pending.push({ key, fileName: `${key}.${ext}`, mimeType: mime, base64: b64 });
-            locators.push({ key, il });
+            locators.push({ key, dataUrl: dUrl });
           }
         });
       });
@@ -1279,16 +1455,19 @@
         hud.finish(`삽화 ${uploaded.length}장 클라우드 저장 완료`);
       }
       const urlByKey = new Map((uploaded || []).map((u) => [u.key, u.url]));
-      let changed = false;
+      const urlByData = new Map();
       for (const loc of locators) {
         const remoteUrl = urlByKey.get(loc.key);
-        if (remoteUrl) {
-          loc.il.url = remoteUrl;
-          delete loc.il.dataUrl;
-          changed = true;
-        }
+        if (remoteUrl) urlByData.set(loc.dataUrl, remoteUrl);
       }
-      if (changed) await idbPut('rooms', room);
+      if (urlByData.size) {
+        // 업로드하는 동안 대화가 더 진행됐을 수 있으므로 최신 기록을 다시 읽어 이미지 주소만 바꾼다
+        const latest = (await idbGet('rooms', room.id)) || room;
+        replaceInlineIllustrations(latest, urlByData);
+        await idbPut('rooms', latest);
+        global.dispatchEvent(new CustomEvent('dearest:illustrations-uploaded', { detail: { roomId: room.id, urlByData } }));
+        return latest;
+      }
     } catch (_) {}
     return room;
   }
@@ -1351,17 +1530,9 @@
         clearEntityDirtyForCloud('prefs', 'main', item.updatedAt);
         return;
       }
-      const gd = loadGDriveConfig();
-      const payload = { appPrefs: prefRow.value };
-      if (gd.syncApiKeys) payload.secrets = loadSecrets();
-      const stamp = Number(prefRow.updatedAt) || Date.now();
-      await gdriveCall('put', {
-        kind: 'prefs',
-        id: 'main',
-        updatedAt: stamp,
-        payload,
-      });
-      clearEntityDirtyForCloud('prefs', 'main', stamp);
+      const idx = await gdriveCall('index');
+      const stamp = await pushMergedPrefs(uidNow, idx.prefs);
+      clearEntityDirtyForCloud('prefs', 'main', Math.max(stamp, Number(item.updatedAt) || 0));
     }
   }
 
@@ -1487,11 +1658,7 @@
         });
       } else if (item.kind === 'prefs') {
         if (item.payload.appPrefs) {
-          await idbPut('kv', {
-            key: `appPrefs:${uidNow}`,
-            value: item.payload.appPrefs,
-            updatedAt: Number(item.updatedAt || Date.now()),
-          });
+          await applyRemotePrefs(uidNow, item.payload.appPrefs, item.updatedAt);
         }
         if (gd.syncApiKeys && item.payload.secrets) saveSecrets(item.payload.secrets);
       }
@@ -1560,6 +1727,42 @@
     if (isCloudConfigured() && loadSession()?.user?.id) {
       sbRest('dearest_stories', { method: 'DELETE', query: `id=eq.${encodeURIComponent(storyId)}` }).catch(() => {});
     }
+  }
+
+  // 끝나지 않은 생성과 예전 버전이 답변으로 저장한 오류 문구를 답변 목록에서 분리한다.
+  // 사용자 메시지와 정상 답변은 건드리지 않고, 받다 만 글은 failure.partial에 남긴다.
+  function normalizeRoomGenerationState(room) {
+    for (const t of room?.turns || []) {
+      const reps = t?.replies;
+      if (!Array.isArray(reps) || !reps.length) continue;
+      const activeRep = reps[Math.min(reps.length - 1, Math.max(0, Number(t.activeIdx) || 0))];
+      let failure = null;
+      const kept = reps.filter((r) => {
+        const txt = String(r?.content || '').trim();
+        const legacyErr = txt.match(/^\*\((?:생성|다시 쓰기) 오류:\s*([\s\S]*)\)\*$/);
+        const legacyStop = txt === '*(생성을 멈췄어요.)*' || txt === '(빈 응답이 반환되었습니다.)';
+        if (!r?.pending && !legacyErr && !legacyStop) return true;
+        const detail = legacyErr ? legacyErr[1].trim() : '';
+        failure = {
+          kind: r.pending
+            ? 'interrupted'
+            : legacyStop
+            ? txt.startsWith('*') ? 'aborted' : 'empty'
+            : /load failed|failed to fetch|network/i.test(detail) ? 'network' : 'api',
+          detail,
+          partial: r.pending ? txt : '',
+          model: r.model || '',
+          at: r.createdAt || Date.now(),
+        };
+        return false;
+      });
+      if (!failure) continue;
+      t.replies = kept;
+      const activePos = kept.indexOf(activeRep);
+      t.activeIdx = activePos >= 0 ? activePos : Math.max(0, kept.length - 1);
+      t.failure = failure;
+    }
+    return room;
   }
 
   async function saveRoom(room, { skipCloud = false } = {}) {
@@ -1685,11 +1888,11 @@
       await idbPut('rooms', { ...r.payload, id: r.id, ownerId: uidNow, updatedAt: Number(r.updated_at || Date.now()) });
     }
     for (const p of remotePersonas || []) {
-      await idbPut('personas', { ...p.payload, id: p.id, ownerId: uidNow, updatedAt: Number(r.updated_at || Date.now()) });
+      await idbPut('personas', { ...p.payload, id: p.id, ownerId: uidNow, updatedAt: Number(p.updated_at || Date.now()) });
     }
     const remPrefRow = Array.isArray(remotePrefs) && remotePrefs[0] ? remotePrefs[0] : null;
     if (remPrefRow?.payload?.appPrefs) {
-      await setKv(`appPrefs:${uidNow}`, remPrefRow.payload.appPrefs);
+      await applyRemotePrefs(uidNow, remPrefRow.payload.appPrefs, remPrefRow.updated_at);
     }
     return { ok: true, mode: 'supabase', syncedAt: Date.now() };
   }
@@ -1708,6 +1911,7 @@
     const uidNow = currentUserId();
     return all
       .filter((r) => (r.ownerId || 'local') === uidNow)
+      .map(normalizeRoomGenerationState)
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   }
 
@@ -1823,11 +2027,18 @@
     saveStory,
     deleteStory,
     saveRoom,
+    markDeleted,
+    mergeRoomRecords,
     deleteRoom,
     savePersona,
     deletePersona,
     listStoriesForCurrentUser,
     listRoomsForCurrentUser,
+    normalizeRoomGenerationState,
+    replaceInlineIllustrations,
+    loadAppPrefs,
+    saveAppPrefs,
+    mergeAppPrefs,
     listPersonasForCurrentUser,
     countUnclaimedLocalItems,
     adoptLocalDataToCurrentAccount,

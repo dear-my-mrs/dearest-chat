@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v5.3.8';
+const CACHE_NAME = 'dearest-chat-v5.4.0';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
@@ -33,6 +33,7 @@ const STATIC_ASSETS = [
   './js/renderer.js',
   './js/storage.js',
   './js/llm.js',
+  './js/recall.js',
   './js/rp-helper.js',
   './js/crack-painter.js',
   './js/fx-painter.js',
@@ -190,7 +191,12 @@ self.addEventListener('fetch', (event) => {
       .catch(() =>
         caches
           .match(req, { ignoreSearch: true })
-          .then((cached) => cached || caches.match('./index.html', { ignoreSearch: true }))
+          .then((cached) => {
+            if (cached) return cached;
+            // 화면 이동 요청에만 index.html을 돌려준다. JS나 CSS 자리에 HTML을 주면 앱 전체가 깨진다.
+            if (req.mode === 'navigate') return caches.match('./index.html', { ignoreSearch: true });
+            return Response.error();
+          })
       )
   );
 });

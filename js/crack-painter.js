@@ -3682,7 +3682,7 @@ const Engine = (() => {
             if (b.syntaxErrors?.length) warns.push(`가중치(::) 문법 오류 ${b.syntaxErrors.length}건`);
             Kit.toast({
                 title: warns.length ? '삽화 완성 (프롬프트 확인 필요)' : '삽화 완성',
-                body: [state.title, warns.length ? `⚠ ${warns.join(' · ')}` : ''].filter(Boolean).join(' — '),
+                body: [state.title, warns.length ? `⚠ ${warns.join(' · ')}` : ''].filter(Boolean).join(' · '),
                 kind: warns.length ? 'info' : 'ok',
                 timeout: warns.length ? 6500 : 3200
             });
@@ -4182,7 +4182,7 @@ const Studio = (() => {
                 : `<div class="style-preview is-mono" data-do="toggle-style" title="클릭해 스타일 태그 펼치기">${esc(st.style.pos)}</div>`}
           </div>
           <div class="block">
-            <div class="block-head"><span class="swatch k-scene"></span><span class="block-name">장면</span><span class="dim small">인원수 · 구도 · 배경 · 조명 — AI</span><span class="fill"></span><span class="tag" data-tok="scene"></span></div>
+            <div class="block-head"><span class="swatch k-scene"></span><span class="block-name">장면</span><span class="dim small">인원수 · 구도 · 배경 · 조명 · AI</span><span class="fill"></span><span class="tag" data-tok="scene"></span></div>
             <div class="line"><span class="sublabel" style="width:44px">인원수</span><input class="input is-mono" data-bind="scene.count" placeholder="자동: ${esc(Compose.autoCount(st, s.model) || '없음')}" value="${esc(st.scene.count)}"></div>
             ${area('scene.tags', st.scene.tags, { placeholder: 'cowboy shot, indoors, bedroom, night, lamplight…' })}
             ${isV5 ? `${sub('장면 문장', 'V5 자연어')}${area('scene.caption', st.scene.caption, { mono: false, short: true, placeholder: 'Soft light falls from the window on the left…' })}` : ''}

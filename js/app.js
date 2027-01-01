@@ -525,6 +525,13 @@
     hide: hideUploadProgress,
   };
 
+  // 저장소에서 다시 읽은 사본이 생성 중인 방 객체를 대체하면 받던 답변이 화면과 저장에서 분리된다.
+  async function refreshRooms() {
+    const rooms = await S.listRoomsForCurrentUser();
+    const live = state.liveGenRoom;
+    state.rooms = live ? rooms.map((r) => (r.id === live.id ? live : r)) : rooms;
+  }
+
   function upsertRoomInState(savedRoom) {
     if (!savedRoom?.id) return;
     const idx = state.rooms.findIndex((r) => r.id === savedRoom.id);
@@ -723,7 +730,7 @@
   async function savePrefs() {
     applyVisualPrefs();
     const uidNow = S.currentUserId();
-    await S.setKv(`appPrefs:${uidNow}`, state.prefs);
+    await S.saveAppPrefs(state.prefs, { uid: uidNow });
     if (S.isGDriveConfigured()) {
       S.pushPrefsToGDrive(state.prefs).catch(() => {});
     }
@@ -750,7 +757,7 @@
     if (!usage) return '내역';
     if (usage.isFree) return '0원';
     if (usage.costUnknown) return '단가 미확인';
-    if (!(Number(usage.costUsd) > 0)) return '0원';
+    if (usage.costUsd == null || (!(Number(usage.costUsd) > 0) && !usage.exactCost)) return '단가 미확인';
     const rate = Number(state.prefs?.usdToKrw) > 500 ? Number(state.prefs.usdToKrw) : 1450;
     const krw = Number(usage.costUsd) * rate;
     if (krw < 1) return `₩${krw.toFixed(1)}`;
@@ -807,8 +814,9 @@
       FX.Painter?.resetAccountCache?.();
     }
     state._lastBoundUid = uidNow;
-    const savedPrefs = (await S.getKv(`appPrefs:${uidNow}`, null)) || (uidNow === 'local' ? await S.getKv('appPrefs', null) : null);
-    state.prefs = { ...DEFAULT_PREFS, ...(savedPrefs || {}) };
+    const savedPrefs = await S.loadAppPrefs(uidNow);
+    // 기본값 객체를 그대로 공유하면 한 계정의 변경이 기본값에 남으므로 복사해서 쓴다
+    state.prefs = { ...structuredClone(DEFAULT_PREFS), ...(savedPrefs || {}) };
 
     // v5.2 장기기억 주기 OFF->ON 복구 & 원문 유지 턴 수 분리 마이그레이션
     let v52Migrated = false;
@@ -922,27 +930,12 @@
       prefsMigrated = true;
     }
     L.fetchOpenRouterCatalog?.().catch(() => {});
-    if (!Array.isArray(state.prefs.favoriteModels) || !state.prefs.favoriteModels.length) {
-      state.prefs.favoriteModels = [...(L.DEFAULT_FAVORITE_MODELS || [])];
-      prefsMigrated = true;
-    } else {
-      const cleanedFavs = Array.from(
-        new Set(
-          state.prefs.favoriteModels
-            .map((v) => L.normalizeToOpenRouterModel(v))
-            .filter((v) => {
-              const mid = String(v || '').split(':').slice(1).join(':');
-              return mid && !L.isDeprecatedModelId?.(mid);
-            })
-        )
-      );
-      if (
-        cleanedFavs.length !== state.prefs.favoriteModels.length ||
-        cleanedFavs.some((v, i) => v !== state.prefs.favoriteModels[i])
-      ) {
-        state.prefs.favoriteModels = cleanedFavs.length ? cleanedFavs : [...(L.DEFAULT_FAVORITE_MODELS || [])];
-        prefsMigrated = true;
-      }
+    // 즐겨찾기는 사용자가 고른 그대로 둔다. 기본값은 저장된 설정이 전혀 없을 때만 쓰며, 빈 목록도 정상 값이다.
+    // 예전 형식의 모델 주소만 새 형식으로 바꾼다.
+    if (Array.isArray(state.prefs.favoriteModels)) {
+      state.prefs.favoriteModels = [
+        ...new Set(state.prefs.favoriteModels.filter(Boolean).map((v) => L.normalizeToOpenRouterModel(v))),
+      ];
     }
 
     // 로그인 세션에 서버 귀속 캐릭터 테마가 있으면 자동 적용 (다크 모드 여부와 독립적으로 테마 캐릭터 유지!)
@@ -956,16 +949,14 @@
     state.cloudCfg = S.loadCloudConfig();
 
     // 이미 입력된 API 키가 있는데 기본 모델의 키가 비어 있거나 구형 지원종료 모델이면 자동으로 최신 모델 선택
-    const prevModelBeforePick = state.prefs.activeModel;
     autoPickAvailableModelIfNeeded();
-    if (prefsMigrated || v52Migrated || state.prefs.activeModel !== prevModelBeforePick) {
-      S.setKv(`appPrefs:${uidNow}`, state.prefs).catch(() => {});
-    }
+    // 시작할 때의 보정은 사용자가 바꾼 것으로 기록하지 않는다. 그래야 다른 기기의 설정을 덮지 않는다.
+    await S.saveAppPrefs(state.prefs, { uid: uidNow, system: true });
 
     applyVisualPrefs();
 
     state.stories = await S.listStoriesForCurrentUser();
-    state.rooms = await S.listRoomsForCurrentUser();
+    await refreshRooms();
     state.personas = await S.listPersonasForCurrentUser();
 
     // 기존 대화방 제목에 자동 부착되어 있던 ' · 시작설정' 및 '(분기 N턴~)' 문자열을 깔끔한 작품 제목으로 자동 정리 + 유저노트 반영 기본값 보장
@@ -991,7 +982,7 @@
     }
     if (needUserNoteFlagMigration) {
       state.prefs._v538RoomNoteFlagChecked = true;
-      S.setKv(`appPrefs:${uidNow}`, state.prefs).catch(() => {});
+      await S.saveAppPrefs(state.prefs, { uid: uidNow, system: true });
     }
 
     if (!state.personas.length) {
@@ -1195,7 +1186,7 @@
     for (const rm of pickedRooms) {
       await S.deleteRoom(rm.id);
     }
-    state.rooms = await S.listRoomsForCurrentUser();
+    await refreshRooms();
     if (state.activeRoomId && ids.includes(state.activeRoomId)) {
       state.activeRoomId = null;
       if (state.nav === 'chatroom') switchNav('stories');
@@ -1482,6 +1473,14 @@
     if (nav !== 'chatroom') {
       FX.SelectiveCapture?.stop?.();
     }
+    // 다른 화면에서 대화방으로 들어오면 항상 마지막 대화부터 보여준다
+    if (nav === 'chatroom' && state.nav !== 'chatroom') {
+      state._navBeforeChat = state.nav === 'chats' ? 'chats' : 'stories';
+      state._enteringRoom = true;
+      state.chatStick = true;
+      state.roomWinStart = null;
+      state.roomWinEnd = null;
+    }
     state.nav = nav;
     closeMobileSidebar();
     document.body.classList.toggle('is-in-chat', nav === 'chatroom');
@@ -1545,7 +1544,7 @@
       if (state.activeRoomId !== '__tut_preview__') {
         if (state.prefs.lastActiveRoomId !== state.activeRoomId) {
           state.prefs.lastActiveRoomId = state.activeRoomId;
-          S.setKv(`appPrefs:${S.currentUserId()}`, state.prefs).catch(() => {});
+          S.saveAppPrefs(state.prefs).catch(() => {});
           if (S.isGDriveConfigured()) S.pushPrefsToGDrive(state.prefs).catch(() => {});
         }
         // 다른 기기(PC <-> 모바일)에서 진행한 최신 대화/기억이 있으면 입장 시 즉시 증분 동기화
@@ -1554,7 +1553,7 @@
           S.pullLatestFromCloudDelta?.({ targetRoomId: enteringRoomId })
             .then(async (res) => {
               if (res?.changed && !state.busyAbort) {
-                state.rooms = await S.listRoomsForCurrentUser();
+                await refreshRooms();
                 renderSidebarAndCounts();
                 if (state.nav === 'chatroom' && state.activeRoomId === enteringRoomId) {
                   renderActiveChatRoom();
@@ -2595,7 +2594,7 @@
       turns,
     });
 
-    state.rooms = await S.listRoomsForCurrentUser();
+    await refreshRooms();
     state.activeRoomId = newRoom.id;
     switchNav('chatroom');
   }
@@ -4105,7 +4104,7 @@
       monBtn.classList.toggle('is-off', !rphStats.masterOn);
       monBtn.title = !rphStats.masterOn
         ? 'RP 도우미 (꺼짐 / 클릭하여 열기)'
-        : `RP 도우미 / 총 ${rphStats.totalSystemInjectedChars.toLocaleString()}자 반영 중 (기억/노트 ${rphStats.memoryOnlyChars.toLocaleString()}자)`;
+        : `RP 도우미 / 저장된 기억 ${rphStats.memoryOnlyChars.toLocaleString()}자`;
     }
     if (monArc) {
       const mainCap = Math.max(3000, Number(state.prefs.rpMainBudgetChars) || 50000);
@@ -4149,6 +4148,15 @@
     const totalTurns = allTurns.length;
     const INIT_WIN = 36;
     const MAX_DOM_WIN = 160;
+
+    const scrollEl = $('chatScrollArea');
+    if (scrollToBottom || state._windowedRoomId !== room.id) state.chatStick = true;
+    if (findQ) state.chatStick = false;
+    // 아직 대화를 시작하지 않은 방은 프롤로그를 처음부터 읽도록 맨 위에서 연다 (크랙과 같음)
+    const openAtTop = (state._enteringRoom || state._windowedRoomId !== room.id) && !allTurns.some((t) => t.user);
+    state._enteringRoom = false;
+    if (openAtTop) state.chatStick = false;
+    const keepAnchor = state.chatStick ? null : captureChatAnchor(scrollEl);
 
     if (state._windowedRoomId !== room.id) {
       state._windowedRoomId = room.id;
@@ -4302,6 +4310,14 @@
         }
 
         const replies = turn.replies || [];
+        if (!replies.length && !turn.failure && turn.user?.content && !findQ) {
+          parts.push(`
+            <div class="msg-row assistant gen-fail-row" data-turn-idx="${tIdx}">
+              <div class="gen-fail-actions">
+                <button type="button" class="btn sm" data-retry-turn="${tIdx}" ${state.busyAbort ? 'disabled' : ''}>답변 받기</button>
+              </div>
+            </div>`);
+        }
         if (replies.length) {
           const rIdx = Math.min(replies.length - 1, Math.max(0, Number(turn.activeIdx) || 0));
           const rep = replies[rIdx];
@@ -4349,8 +4365,8 @@
             findQ ? `<button type="button" class="act-btn" data-jump-turn-ctx="${tIdx}"><span>#${tIdx}턴 문맥 열기</span></button>` : ''
           }
           ${
-            !inCrack && !turn.prologue
-              ? `<button type="button" class="act-btn" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
+            !inCrack && !turn.prologue && rep.usage
+              ? `<button type="button" class="act-btn act-pc" data-open-usage="${tIdx}" title="${esc(costTitle)}">${UI_ICONS.coin}<span>${esc(
                   costBadgeText
                 )}</span></button>`
               : ''
@@ -4369,7 +4385,7 @@
           }
           ${
             isLastTurn && !state.busyAbort
-              ? `<button type="button" class="act-btn" data-continue-turn="${tIdx}" title="내 대사 없이 다음 장면 이어쓰기">${UI_ICONS.continuePlay}<span>이어쓰기</span></button>`
+              ? `<button type="button" class="act-btn act-pc" data-continue-turn="${tIdx}" title="내 대사 없이 다음 장면 이어쓰기">${UI_ICONS.continuePlay}<span>이어쓰기</span></button>`
               : ''
           }`;
 
@@ -4392,18 +4408,31 @@
                 ${illustHtml}
                 ${cmtHtml}
               </div>
-              <div class="msg-footer">
+              <div class="msg-footer" ${rep.pending ? 'hidden' : ''}>
                 <div class="msg-actions">
                   ${leftActionsHtml}
                 </div>
                 <div class="msg-actions" style="margin-left:auto">
-                  <span class="msg-badge" title="표시 본문 글자 수 (숨김 상태주석 및 이미지 태그 제외)">${aRes.charCount.toLocaleString()}자${sentAtText ? ` / ${esc(sentAtText)}` : ''}</span>
+                  <span class="msg-badge act-pc" title="표시 본문 글자 수 (숨김 상태주석 및 이미지 태그 제외)">${aRes.charCount.toLocaleString()}자${sentAtText ? ` / ${esc(sentAtText)}` : ''}</span>
                   <button type="button" class="act-btn ico-only" data-copy-ai="${tIdx}" title="답변 복사" aria-label="답변 복사">${UI_ICONS.copy}</button>
                   ${!turn.prologue ? `<button type="button" class="act-btn ico-only" data-reroll="${tIdx}" title="재생성" aria-label="재생성">${UI_ICONS.refresh}</button>` : ''}
                   <button type="button" class="act-btn ico-only" data-more-turn="${tIdx}:${rIdx}:${aRes.comments.length}" title="더보기" aria-label="더보기">${UI_ICONS.more}</button>
                 </div>
               </div>
             </div>`);
+        }
+        if (turn.failure && !replies.some((r) => r.pending)) {
+          parts.push(
+            buildGenFailureHtml(turn, tIdx, (txt) =>
+              R.renderMarkdown(txt, {
+                mode: state.prefs.renderMode,
+                highlightDialogue: useDlgHl,
+                applyMacro: true,
+                ctx: macroCtx,
+                story,
+              }).html
+            )
+          );
         }
         return parts.join('\n');
       })
@@ -4436,9 +4465,249 @@
     // 크랙 페인터 인라인 문단 캐러셀 및 하단 삽화 버튼 마운트
     FX.Painter?.scan?.({ room, story }).catch(() => {});
 
-    if (scrollToBottom) {
-      const sc = $('chatScrollArea');
-      sc.scrollTop = sc.scrollHeight;
+    if (state.chatStick) pinChatToBottom();
+    else if (openAtTop) scrollEl.scrollTop = 0;
+    else restoreChatAnchor(scrollEl, keepAnchor);
+  }
+
+  // ---------- 대화 스크롤 ----------
+  // chatStick이 켜져 있는 동안에는 이미지, 글꼴, 스트리밍, 키보드로 높이가 바뀌어도 최하단을 유지한다.
+  function pinChatToBottom() {
+    const sc = $('chatScrollArea');
+    if (!sc) return;
+    sc.scrollTop = sc.scrollHeight;
+    syncScrollFab();
+  }
+
+  function captureChatAnchor(sc) {
+    if (!sc) return null;
+    const top = sc.getBoundingClientRect().top;
+    for (const row of sc.querySelectorAll('.msg-row[data-turn-idx]')) {
+      const r = row.getBoundingClientRect();
+      if (r.bottom > top + 1) {
+        return { turn: row.dataset.turnIdx, isUser: row.classList.contains('user'), offset: r.top - top };
+      }
+    }
+    return null;
+  }
+
+  function restoreChatAnchor(sc, anchor) {
+    if (!sc || !anchor) return;
+    const row = sc.querySelector(`.msg-row${anchor.isUser ? '.user' : ':not(.user)'}[data-turn-idx="${anchor.turn}"]`);
+    if (!row) return;
+    sc.scrollTop += row.getBoundingClientRect().top - sc.getBoundingClientRect().top - anchor.offset;
+  }
+
+  function syncScrollFab() {
+    const sc = $('chatScrollArea');
+    const fab = $('btnScrollBottom');
+    if (!sc || !fab) return;
+    const dist = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+    fab.hidden = state.roomWinEnd === null && (state.chatStick || dist < 160);
+  }
+
+  function setupChatScroll() {
+    const sc = $('chatScrollArea');
+    const inner = $('chatMessages');
+    if (!sc || !inner) return;
+    let lastTop = sc.scrollTop;
+    let touchY = null;
+    const release = () => {
+      if (sc.scrollHeight > sc.clientHeight + 4 && sc.scrollTop > 0) state.chatStick = false;
+    };
+    sc.addEventListener('scroll', () => {
+      const dist = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
+      if (dist <= 4 && state.roomWinEnd === null && !state.roomMsgSearch?.trim() && !state.editingMsg) state.chatStick = true;
+      else if (sc.scrollTop < lastTop - 1) state.chatStick = false;
+      lastTop = sc.scrollTop;
+      syncScrollFab();
+    }, { passive: true });
+    sc.addEventListener('wheel', (e) => { if (e.deltaY < 0) release(); }, { passive: true });
+    sc.addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? null; }, { passive: true });
+    sc.addEventListener('touchmove', (e) => {
+      const y = e.touches[0]?.clientY;
+      if (touchY !== null && y > touchY + 3) release();
+    }, { passive: true });
+    const ro = new ResizeObserver(() => {
+      if (state.nav === 'chatroom' && state.chatStick) pinChatToBottom();
+      else syncScrollFab();
+    });
+    ro.observe(sc);
+    ro.observe(inner);
+  }
+
+  // ---------- 생성 실패 표시 ----------
+  function describeGenFailure(f) {
+    const st = Number(f?.status) || 0;
+    switch (f?.kind) {
+      case 'aborted':
+        return { title: '생성을 멈췄어요.', desc: '' };
+      case 'interrupted':
+        return { title: '답변을 받는 중에 앱이 닫혔어요.', desc: '보낸 메시지는 그대로 남아 있습니다.' };
+      case 'empty':
+        return { title: 'AI가 빈 답변을 보냈어요.', desc: '다시 시도하거나 다른 모델로 바꿔 보세요.' };
+      case 'network':
+        return {
+          title: f.partial ? '답변을 받는 중에 연결이 끊겼어요.' : '연결이 끊겨 답변을 받지 못했어요.',
+          desc: f.wasHidden
+            ? '생성 중에 화면이 꺼지거나 다른 앱으로 이동하면 연결이 끊길 수 있습니다.'
+            : navigator.onLine === false
+            ? '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'
+            : '네트워크 상태를 확인한 뒤 다시 시도해 주세요.',
+        };
+      default: {
+        // 기억 전체 전달이 모델의 입력 한도를 넘은 경우. 실제 한도 숫자는 제공자 문구에 들어 있어 그대로 보여 준다
+        if (/context.{0,24}(length|limit|window)|prompt is too long|input.{0,20}too long|maximum.{0,20}tokens/i.test(String(f?.detail || ''))) {
+          return {
+            title: '보낸 기억과 대화가 이 모델이 받을 수 있는 길이를 넘었어요.',
+            desc: `기억은 지워지지 않았습니다. 기억 상한을 줄이거나 선별 전달로 바꾼 뒤 다시 시도해 주세요. ${f.detail}`,
+          };
+        }
+        const title =
+          st === 401 || st === 403
+            ? 'API 키를 확인해 주세요.'
+            : st === 402
+            ? 'API 잔액이 부족합니다.'
+            : st === 429
+            ? '요청이 많아 잠시 제한됐어요.'
+            : 'AI 제공자가 요청을 처리하지 못했어요.';
+        return { title, desc: [f?.detail, st ? `(HTTP ${st})` : ''].filter(Boolean).join(' ') };
+      }
+    }
+  }
+
+  function buildGenFailureHtml(turn, tIdx, renderMd) {
+    const f = turn.failure;
+    const { title, desc } = describeGenFailure(f);
+    return `
+      <div class="msg-row assistant gen-fail-row" data-turn-idx="${tIdx}" role="status">
+        ${f.partial ? `<div class="ai-card gen-fail-partial"><div class="ai-md-slot">${renderMd(f.partial)}</div></div>` : ''}
+        <div class="gen-fail-card">
+          <p class="gen-fail-title">${esc(title)}</p>
+          ${desc ? `<p class="gen-fail-desc">${esc(desc)}</p>` : ''}
+          <div class="gen-fail-actions">
+            <button type="button" class="btn sm primary" data-retry-turn="${tIdx}" ${state.busyAbort ? 'disabled' : ''}>다시 시도</button>
+            ${f.partial ? `<button type="button" class="btn sm" data-keep-partial="${tIdx}">받은 데까지 남기기</button>` : ''}
+            ${turn.user?.content ? `<button type="button" class="btn sm" data-edit-user="${tIdx}">메시지 수정</button>` : ''}
+            ${(turn.replies || []).length ? `<button type="button" class="btn sm" data-dismiss-failure="${tIdx}">닫기</button>` : ''}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  // 생성 중에 화면이 자동으로 꺼져 연결이 끊기는 것을 막는다. 지원하지 않는 브라우저에서는 아무 일도 하지 않는다.
+  function holdScreenAwake() {
+    let lock = null;
+    let released = false;
+    let wasHidden = document.visibilityState === 'hidden';
+    const acquire = async () => {
+      if (released || document.visibilityState !== 'visible' || !navigator.wakeLock?.request) return;
+      try {
+        lock = await navigator.wakeLock.request('screen');
+        if (released) lock.release().catch(() => {});
+      } catch (_) {}
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') wasHidden = true;
+      else acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    acquire();
+    return {
+      wasHidden: () => wasHidden,
+      release: () => {
+        released = true;
+        document.removeEventListener('visibilitychange', onVis);
+        lock?.release?.().catch(() => {});
+      },
+    };
+  }
+
+  function toGenFailure(err, { partial = '', model = '', wasHidden = false } = {}) {
+    const aborted = err?.name === 'AbortError';
+    return {
+      kind: aborted ? 'aborted' : err?.kind || 'api',
+      detail: aborted ? '' : String(err?.kind === 'network' ? err.detail || '' : err?.message || err).slice(0, 400),
+      status: Number(err?.status) || 0,
+      partial: String(partial || err?.partial || '').trim(),
+      model,
+      wasHidden,
+      at: Date.now(),
+    };
+  }
+
+  function removeReply(turn, rep, prevActiveIdx) {
+    const i = turn.replies.indexOf(rep);
+    if (i >= 0) turn.replies.splice(i, 1);
+    turn.activeIdx = Math.max(0, Math.min(turn.replies.length - 1, prevActiveIdx));
+  }
+
+  // 다시 쓰기: 빠른 창, RP 도우미, 답변 메뉴가 모두 이 함수를 쓴다.
+  async function runRewriteOnTurn({ room, story, persona, turnIdx, level, direction = '', engineOverride = '' }) {
+    if (state.busyAbort) return;
+    const turn = room.turns[turnIdx];
+    const prevActiveIdx = Math.max(0, Number(turn?.activeIdx) || 0);
+    const draftText = turn?.replies?.[prevActiveIdx]?.content || '';
+    if (!draftText.trim()) {
+      toast('다시 쓸 AI 답변이 아직 없습니다.', 'warn');
+      return;
+    }
+    const repObj = { id: S.uid('rep'), content: '', pending: true, model: '', createdAt: Date.now(), illustrations: [] };
+    const abortCtrl = new AbortController();
+    state.busyAbort = abortCtrl;
+    state.liveGenRoom = room;
+    const awake = holdScreenAwake();
+    turn.replies.push(repObj);
+    turn.activeIdx = turn.replies.length - 1;
+    setBusyState(true);
+    renderActiveChatRoom();
+    injectTypingBadge(turnIdx, '답변을 다시 쓰고 있어요…');
+    try {
+      const res = await RP.rewriteTurnReply({
+        story,
+        room,
+        persona,
+        prefs: state.prefs,
+        secrets: state.secrets,
+        turnIndex: turnIdx,
+        level,
+        direction,
+        draftText,
+        engineOverride: engineOverride || state.prefs.activeModel,
+        onChunk: (partial) => {
+          repObj.content = partial;
+          const slot = document.querySelector(`#aiCardBody_${turnIdx} .ai-md-slot`);
+          if (slot) {
+            slot.innerHTML = R.renderMarkdown(partial, {
+              mode: state.prefs.renderMode,
+              highlightDialogue: Boolean(state.prefs.dialogueHighlight),
+              applyMacro: true,
+              ctx: { userName: persona.name || '유저', charName: story.title || '캐릭터' },
+              story,
+            }).html;
+          }
+        },
+        signal: abortCtrl.signal,
+      });
+      const text = (res.text || '').trim();
+      if (!text) throw Object.assign(new Error('AI가 빈 답변을 보냈어요.'), { kind: 'empty' });
+      repObj.content = text;
+      repObj.model = res.modelName;
+      repObj.createdAt = Date.now();
+      if (res.usage) repObj.usage = { ...res.usage, taskKind: 'rewrite' };
+      delete repObj.pending;
+      RP.reconcileMemoryAfterTurnMutation(room, turnIdx, 'reroll');
+      upsertRoomInState(await S.saveRoom(room));
+    } catch (err) {
+      // 원래 답변이 그대로 있으므로 실패한 시도만 걷어낸다
+      removeReply(turn, repObj, prevActiveIdx);
+      const { title, desc } = describeGenFailure(toGenFailure(err, { wasHidden: awake.wasHidden() }));
+      toast(err?.name === 'AbortError' ? '다시 쓰기를 멈췄어요.' : `${title} ${desc}`.trim(), err?.name === 'AbortError' ? 'info' : 'err', 4000);
+    } finally {
+      awake.release();
+      state.liveGenRoom = null;
+      setBusyState(false);
+      renderActiveChatRoom();
     }
   }
 
@@ -4474,12 +4743,9 @@
     }
   }
 
-  async function executeChatTurn({ userText = '', isContinue = false, rerollTurnIdx = null } = {}) {
-    if (state.busyAbort) {
-      state.busyAbort.abort();
-      setBusyState(false);
-      return;
-    }
+  async function executeChatTurn({ userText = '', isContinue = false, rerollTurnIdx = null, onStarted = null } = {}) {
+    // 이미 생성 중이면 새 요청을 만들지 않는다. 중지는 보내기 버튼이 따로 처리한다.
+    if (state.busyAbort) return;
     const ctxObj = getCurrentChatContext();
     if (!ctxObj) return;
     const { room, story, persona } = ctxObj;
@@ -4500,22 +4766,23 @@
 
     if (rerollTurnIdx !== null) {
       targetTurnIndex = rerollTurnIdx;
-      const targetTurn = room.turns[targetTurnIndex];
-      if (!targetTurn) return;
-      RP.reconcileMemoryAfterTurnMutation(room, targetTurnIndex, 'reroll');
+      const existing = room.turns[targetTurnIndex];
+      if (!existing) return;
       payloadRoomSnap = { ...room, turns: room.turns.slice(0, targetTurnIndex) };
-      userText = targetTurn.user?.content || '';
+      userText = existing.user?.content || '';
       isContinue = !userText;
     } else {
+      // 이어쓰기가 실패해 아무 내용도 없이 남은 턴은 다음 전송 때 정리한다
+      const tail = room.turns[room.turns.length - 1];
+      if (tail && !tail.prologue && !tail.user?.content && !(tail.replies || []).length) room.turns.pop();
       payloadRoomSnap = { ...room, turns: (room.turns || []).slice() };
-      const newTurn = {
+      room.turns.push({
         id: S.uid('turn'),
         prologue: false,
         user: userText ? { content: userText, createdAt: Date.now() } : null,
         activeIdx: 0,
         replies: [],
-      };
-      room.turns.push(newTurn);
+      });
       targetTurnIndex = room.turns.length - 1;
       state.roomWinEnd = null;
       if (targetTurnIndex - (state.roomWinStart || 0) > 160) {
@@ -4523,20 +4790,31 @@
       }
     }
 
+    const targetTurn = room.turns[targetTurnIndex];
+    const prevActiveIdx = Math.max(0, Number(targetTurn.activeIdx) || 0);
+    const hadReplies = (targetTurn.replies || []).length > 0;
+    delete targetTurn.failure;
+
+    // pending인 동안에는 답변으로 취급하지 않는다. 앱이 도중에 종료되면 다음에 열 때 실패 상태로 바뀐다.
     const repObj = {
       id: S.uid('rep'),
       content: '',
+      pending: true,
       model: spec.providerName,
       createdAt: Date.now(),
       illustrations: [],
     };
-    room.turns[targetTurnIndex].replies.push(repObj);
-    room.turns[targetTurnIndex].activeIdx = room.turns[targetTurnIndex].replies.length - 1;
+    targetTurn.replies = targetTurn.replies || [];
+    targetTurn.replies.push(repObj);
+    targetTurn.activeIdx = targetTurn.replies.length - 1;
 
     const allModelsNow = L.listSelectableModels(state.prefs, state.secrets) || [];
     const activeModelMeta = allModelsNow.find((m) => m.value === state.prefs.activeModel);
     const liveModelLabel = activeModelMeta?.shortName || spec.model || spec.providerName || 'AI';
 
+    const abortCtrl = new AbortController();
+    state.busyAbort = abortCtrl;
+    state.liveGenRoom = room;
     state.liveGenStatus = {
       roomId: room.id,
       turnIdx: targetTurnIndex,
@@ -4546,18 +4824,15 @@
       visibleChars: 0,
       startedAt: Date.now(),
     };
-
-    renderActiveChatRoom({ scrollToBottom: true });
-    syncLiveGenStatusBadge();
-
+    setBusyState(true);
+    const awake = holdScreenAwake();
     const liveTickTimer = setInterval(() => {
-      if (!state.liveGenStatus) return;
-      syncLiveGenStatusBadge();
+      if (state.liveGenStatus) syncLiveGenStatusBadge();
     }, 1000);
 
-    const abortCtrl = new AbortController();
-    state.busyAbort = abortCtrl;
-    setBusyState(true);
+    onStarted?.();
+    renderActiveChatRoom({ scrollToBottom: targetTurnIndex === room.turns.length - 1 });
+    syncLiveGenStatusBadge();
 
     const nowTurnAt = Date.now();
     if (room._lastTurnSentAt && nowTurnAt > room._lastTurnSentAt) {
@@ -4566,13 +4841,16 @@
       room._avgTurnIntervalMs = room._avgTurnIntervalMs
         ? Math.round(room._avgTurnIntervalMs * 0.6 + gap * 0.4)
         : gap;
-      if (payloadRoomSnap) {
-        payloadRoomSnap._lastTurnGapMs = room._lastTurnGapMs;
-        payloadRoomSnap._avgTurnIntervalMs = room._avgTurnIntervalMs;
-      }
+      payloadRoomSnap._lastTurnGapMs = room._lastTurnGapMs;
+      payloadRoomSnap._avgTurnIntervalMs = room._avgTurnIntervalMs;
     }
     room._lastTurnSentAt = nowTurnAt;
 
+    // 모바일에서 앱이 종료돼도 보낸 메시지가 사라지지 않도록 요청 전에 기기에 먼저 저장한다
+    const preSave = S.saveRoom(room, { skipCloud: true }).catch((e) => console.warn('[chat] 전송 전 저장 실패', e));
+
+    let streamErr = null;
+    let cleanedReply = '';
     try {
       const payload = L.assemblePromptPayload({
         story,
@@ -4583,9 +4861,11 @@
         extraUserText: userText,
         isContinue,
       });
-
-      if (room.pendingOoc) room.pendingOoc = '';
-
+      const memSent = payload.memoryCarrierMeta?.metrics;
+      if (memSent?.mode === 'all' && memSent.omittedCardCount > 0 && state._fullMemoryCutNotified !== room.id) {
+        state._fullMemoryCutNotified = room.id;
+        toast(`기억 카드 ${memSent.omittedCardCount}장이 글자 수 상한을 넘어 이번 요청에서 빠졌어요. RP 도우미 설정에서 상한을 늘릴 수 있어요.`, 'err', 6000);
+      }
       const slotEl = () => document.querySelector(`#aiCardBody_${targetTurnIndex} .ai-md-slot`);
       let lastPaint = 0;
 
@@ -4604,7 +4884,7 @@
             lastPaint = now;
             syncLiveGenStatusBadge();
             const el = slotEl();
-            if (el) {
+            if (el && state.activeRoomId === room.id) {
               el.innerHTML = R.renderMarkdown(partial, {
                 mode: state.prefs.renderMode,
                 highlightDialogue: Boolean(state.prefs.dialogueHighlight),
@@ -4623,16 +4903,42 @@
           syncLiveGenStatusBadge();
         }
       );
+      cleanedReply = RP.stripLeakedInternalPrompt(fullReply || '').trim();
+      if (!cleanedReply) {
+        throw Object.assign(new Error('AI가 빈 답변을 보냈어요.'), { kind: 'empty' });
+      }
+    } catch (err) {
+      streamErr = err;
+      if (err?.name !== 'AbortError') console.error('[chat] 생성 실패', err?.kind || '', err?.status || '', err?.detail || err?.message, err);
+    }
 
-      const cleanedReply = RP.stripLeakedInternalPrompt(fullReply || '').trim();
-      repObj.content = cleanedReply || '(빈 응답이 반환되었습니다.)';
+    const wasHidden = awake.wasHidden();
+    awake.release();
+    clearInterval(liveTickTimer);
+    await preSave;
+
+    if (streamErr) {
+      const partial = repObj.content;
+      if (streamErr.name === 'AbortError' && partial.trim()) {
+        // 사용자가 직접 멈춘 경우에는 받은 데까지를 답변으로 남긴다
+        repObj.content = partial.trim();
+        repObj.stopped = true;
+        delete repObj.pending;
+      } else {
+        removeReply(targetTurn, repObj, prevActiveIdx);
+        targetTurn.failure = toGenFailure(streamErr, { partial, model: repObj.model, wasHidden });
+      }
+    } else {
+      repObj.content = cleanedReply;
       repObj.createdAt = Date.now();
-      const exactVisChars = cleanedReply ? R.countVisibleProseChars(cleanedReply, { applyMacro: true, ctx: macroCtx }) : 0;
+      delete repObj.pending;
+      room.pendingOoc = '';
+      if (hadReplies) RP.reconcileMemoryAfterTurnMutation(room, targetTurnIndex, 'reroll');
       if (L.streamLlmCall.lastUsage) {
         repObj.usage = {
           ...L.streamLlmCall.lastUsage,
           taskKind: 'chat',
-          visibleChars: exactVisChars,
+          visibleChars: R.countVisibleProseChars(cleanedReply, { applyMacro: true, ctx: macroCtx }),
         };
         S.recordUsageEntry({
           ...repObj.usage,
@@ -4641,60 +4947,58 @@
           roomTitle: room.title || '',
         }).catch(() => {});
       }
-      const savedAfterTurn = await S.saveRoom(room);
-      upsertRoomInState(savedAfterTurn);
-      renderSidebarAndCounts();
-      state.liveGenStatus = null;
-      renderActiveChatRoom();
+    }
 
-      // 크랙 페인터 자동 삽화 생성 조건 체크 (켜져 있고 조건 충족 시 실행)
-      const prevTurnObj = targetTurnIndex > 0 ? room.turns[targetTurnIndex - 1] : null;
-      const prevTurnText = (prevTurnObj?.replies || [])[prevTurnObj?.activeIdx || 0]?.content || '';
-      FX.Painter?.maybeAutoGenerateAfterReply?.(targetTurnIndex, prevTurnText, repObj.content).catch(() => {});
+    // 생성 결과와 저장 결과는 따로 다룬다. 저장에 실패해도 받은 답변을 오류로 바꾸지 않는다.
+    try {
+      const saved = await S.saveRoom(room);
+      room.updatedAt = saved.updatedAt;
+      upsertRoomInState(room);
+    } catch (e) {
+      console.error('[chat] 저장 실패', e);
+      toast('답변을 기기에 저장하지 못했어요. 저장 공간을 확인해 주세요.', 'err', 6000);
+    }
+    state.liveGenStatus = null;
+    state.liveGenRoom = null;
+    setBusyState(false);
+    renderSidebarAndCounts();
+    if (state.nav === 'chatroom' && state.activeRoomId === room.id) renderActiveChatRoom();
+    if (streamErr) return;
 
-      const autoPlan = RP.planAutoOrganize ? RP.planAutoOrganize(room, state.prefs) : null;
-      if (autoPlan?.due && autoPlan.scope !== 'none') {
-        const prevMemBackup = JSON.parse(JSON.stringify(room.rpMemory || RP.createEmptyMemory()));
-        RP.organizeRoomMemory({
-          story,
-          room,
-          persona,
-          prefs: state.prefs,
-          secrets: state.secrets,
-          scope: autoPlan.scope,
+    // 크랙 페인터 자동 삽화 생성 조건 체크 (켜져 있고 조건 충족 시 실행)
+    const prevTurnObj = targetTurnIndex > 0 ? room.turns[targetTurnIndex - 1] : null;
+    const prevTurnText = (prevTurnObj?.replies || [])[prevTurnObj?.activeIdx || 0]?.content || '';
+    FX.Painter?.maybeAutoGenerateAfterReply?.(targetTurnIndex, prevTurnText, repObj.content).catch(() => {});
+
+    const autoPlan = RP.planAutoOrganize ? RP.planAutoOrganize(room, state.prefs) : null;
+    if (autoPlan?.due && autoPlan.scope !== 'none') {
+      const prevMemBackup = JSON.parse(JSON.stringify(room.rpMemory || RP.createEmptyMemory()));
+      RP.organizeRoomMemory({
+        story,
+        room,
+        persona,
+        prefs: state.prefs,
+        secrets: state.secrets,
+        scope: autoPlan.scope,
+      })
+        .then(async (res) => {
+          const merged = RP.rebaseOrganizedMemory(prevMemBackup, room.rpMemory, res.memory);
+          if (!merged) return;
+          room.rpMemory = merged;
+          room._rpNeedsRefresh = false;
+          room._rpRetryPending = false;
+          room._rpRetryCount = 0;
+          await S.saveRoom(room);
+          if (state.nav === 'chatroom' && state.activeRoomId === room.id) {
+            renderActiveChatRoom();
+          }
         })
-          .then(async (res) => {
-            room.rpMemory = res.memory;
-            room._rpNeedsRefresh = false;
-            room._rpRetryPending = false;
-            room._rpRetryCount = 0;
-            await S.saveRoom(room);
-            if (state.nav === 'chatroom' && state.activeRoomId === room.id) {
-              renderActiveChatRoom();
-            }
-          })
-          .catch(async (e) => {
-            console.warn('[Auto Long-Term Memory]', e);
-            room.rpMemory = prevMemBackup;
-            room._rpRetryCount = (Number(room._rpRetryCount) || 0) + 1;
-            room._rpRetryPending = room._rpRetryCount <= 2;
-            await S.saveRoom(room).catch(() => {});
-          });
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') {
-        repObj.content = repObj.content || '*(생성을 멈췄어요.)*';
-      } else {
-        repObj.content = `*(생성 오류: ${err.message || err})*`;
-        toast(err.message || '응답 생성 실패', 'err', 4000);
-      }
-      await S.saveRoom(room);
-      renderActiveChatRoom();
-    } finally {
-      clearInterval(liveTickTimer);
-      state.liveGenStatus = null;
-      document.getElementById(`aiLiveStatus_${targetTurnIndex}`)?.remove();
-      setBusyState(false);
+        .catch(async (e) => {
+          console.warn('[Auto Long-Term Memory]', e);
+          room._rpRetryCount = (Number(room._rpRetryCount) || 0) + 1;
+          room._rpRetryPending = room._rpRetryCount <= 2;
+          await S.saveRoom(room).catch(() => {});
+        });
     }
   }
 
@@ -4916,6 +5220,7 @@
             $('inpCrPName')?.focus();
             return;
           }
+          $('btnCrSavePersona').disabled = true;
           if (ep.isDefault) {
             for (const other of state.personas) {
               if (other.id !== ep.id && other.isDefault) {
@@ -6708,7 +7013,7 @@
           }
           <div class="sq-head">
             <div class="sq-head-t">
-              <b>전달 중인 기억</b>
+              <b>저장된 기억</b>
               <small>${
                 stats.masterOn
                   ? `확인됨 ${itemRows.filter((r) => r[3]).length}개 · ${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${
@@ -6866,55 +7171,7 @@
           openRpHelperModal('bridge');
           return;
         }
-        const turn = room.turns[tIdx];
-        const repObj = { id: S.uid('rep'), content: '', model: '다시 쓰는 중…', createdAt: Date.now(), illustrations: [] };
-        turn.replies.push(repObj);
-        turn.activeIdx = turn.replies.length - 1;
-        renderActiveChatRoom();
-        injectTypingBadge(tIdx, `${qRwLevel}단계로 답변을 다시 쓰고 있습니다…`);
-        const abortCtrl = new AbortController();
-        state.busyAbort = abortCtrl;
-        setBusyState(true);
-        try {
-          const res = await RP.rewriteTurnReply({
-            story,
-            room,
-            persona,
-            prefs: state.prefs,
-            secrets: state.secrets,
-            turnIndex: tIdx,
-            level: qRwLevel,
-            direction: qRwHint,
-            engineOverride: state.prefs.activeModel,
-            onChunk: (partial) => {
-              repObj.content = partial;
-              const slot = document.querySelector(`#aiCardBody_${tIdx} .ai-md-slot`);
-              if (slot) {
-                slot.innerHTML = R.renderMarkdown(partial, {
-                  mode: state.prefs.renderMode,
-                  highlightDialogue: Boolean(state.prefs.dialogueHighlight),
-                  applyMacro: true,
-                  ctx: { userName: persona.name || '유저', charName: story.title || '캐릭터' },
-                  story,
-                }).html;
-              }
-            },
-            signal: abortCtrl.signal,
-          });
-          repObj.content = (res.text || '').trim();
-          repObj.model = res.modelName;
-          await S.saveRoom(room);
-        } catch (err) {
-          if (turn.replies[turn.replies.length - 1] === repObj && !repObj.content) {
-            turn.replies.pop();
-            turn.activeIdx = Math.max(0, turn.replies.length - 1);
-          }
-          toast(err.message || '다시 쓰기 실패', 'err');
-        } finally {
-          state.busyAbort = null;
-          setBusyState(false);
-          renderActiveChatRoom();
-        }
+        await runRewriteOnTurn({ room, story, persona, turnIdx: tIdx, level: qRwLevel, direction: qRwHint });
       };
       $('qBtnRunRewrite')?.addEventListener('click', execQuickRewrite);
       $('qInpRwHint')?.addEventListener('keydown', (ev) => {
@@ -7099,6 +7356,7 @@
         btn.disabled = true;
         btn.textContent = fullRebuild ? '구간 정리 중…' : `${scopeLabel} 정리 중…`;
       }
+      const memBefore = JSON.parse(JSON.stringify(room.rpMemory || RP.createEmptyMemory()));
       try {
         const res = fullRebuild
           ? await RP.rebuildRoomMemoryFromScratch({
@@ -7122,7 +7380,9 @@
               scope: normScope,
               onStatus: (m) => toast(m, 'ok', 2200),
             });
-        room.rpMemory = res.memory;
+        const merged = fullRebuild ? res.memory : RP.rebaseOrganizedMemory(memBefore, room.rpMemory, res.memory);
+        if (!merged) throw new Error('정리하는 동안 대화가 바뀌었어요. 다시 정리해 주세요.');
+        room.rpMemory = merged;
         room.rpMemoryEnabled = true;
         await S.saveRoom(room);
         renderActiveChatRoom();
@@ -7329,7 +7589,7 @@
         check:
           (story.title && story.title !== cleanRoomName ? `${story.title} / ` : '') +
           (stats.masterOn
-            ? `기억 ${stats.memoryOnlyChars.toLocaleString()}자 전달 중 (전체 시스템 ${stats.totalSystemInjectedChars.toLocaleString()}자)`
+            ? `저장된 기억 ${stats.memoryOnlyChars.toLocaleString()}자`
             : '기억 전달 꺼짐 / 저장된 기억은 그대로 유지됩니다'),
         memory: '현재 상황 / 사건 일지 / 복선 / 연표 / 기타 OOC / 장기기억 카드',
         lore: '세계관 / 인물 / 장소 / 사물 / 자료 팩 호환',
@@ -7354,11 +7614,16 @@
 
       // 1) AI에게 보내는 기억 (원본 vCheck 1:1 + v3.1.9 시점 잇기 표시)
       if (curTab === 'check') {
-        const memPreview = RP.buildMemoryPromptBlock(room, macroCtx, {
-          includeDynamicAnchor: false,
-          useEnPack: state.prefs.rpEnPackEnabled !== false,
-          maxChars: mainCap,
-        });
+        // 저장된 양이 아니라 지금 보낼 요청에서 실제로 들어간 기억을 꺼내 보여 준다
+        const sendPreview = buildSafePromptPreview();
+        const sentMetrics = sendPreview.memoryCarrierMeta?.metrics || {};
+        const sentMemText = [sendPreview.systemStatic, ...(sendPreview.messages || []).map((m) => m.content), sendPreview.bottomForce]
+          .join('\n')
+          .match(/<(rph_milestone_archive|long_term_memory_base|long_term_memory_cards|long_term_memory|rph_scene_focus|rph_readonly_archive)>[\s\S]*?<\/\1>/g);
+        const sentChars = (Number(sentMetrics.injectedMainChars) || 0) + (Number(sentMetrics.injectedSubChars) || 0);
+        const sentTokens = Number(sentMetrics.totalInjectedTokens) || 0;
+        const leftOut = Number(sentMetrics.omittedCardCount) || 0;
+        const memPreview = (sentMemText || []).join('\n\n');
         const totalMemBase = Math.max(1, stats.memoryOnlyChars || 1);
         const totalSysAll = Math.max(1, stats.totalSystemInjectedChars);
         const segSit = stats.sitChars;
@@ -7369,8 +7634,8 @@
 
         const getRawPreviewForKey = (k) => {
           if (k === 'full_xml') {
-            const pld = buildSafePromptPreview();
-            return `[1. 상단 고정 시스템 프롬프트 (프롬프트 캐시 불변 구간)]\n${pld.systemStatic || pld.systemTop || '(비어 있음)'}\n\n[2. 하단 동적 지침 (Post-History)]\n${
+            const pld = sendPreview;
+            return `[1. 상단 고정 시스템 프롬프트 (프롬프트 캐시 불변 구간)]\n${pld.systemStatic || pld.systemTop || '(비어 있음)'}\n\n[2. 대화에 붙여 보내는 기억]\n${memPreview || '(비어 있음)'}\n\n[3. 하단 동적 지침 (Post-History)]\n${
               [pld.systemDynamic, pld.bottomForce].filter(Boolean).join('\n\n') || '(비어 있음)'
             }`;
           }
@@ -7478,7 +7743,7 @@
                 isOpen
                   ? `<div style="padding:2px 0 12px 19px;display:flex;flex-direction:column;gap:8px">
                       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                        <span class="sw-sub">실제 전달 원문</span>
+                        <span class="sw-sub">저장된 원문</span>
                         ${
                           jumpTab
                             ? `<button type="button" class="sw-btn" data-rph-jump="${jumpTab}" data-rph-jumpsub="${jumpSub}">편집 화면으로 ›</button>`
@@ -7539,7 +7804,7 @@
               <div class="sw-rm"><div class="sw-t">상태</div></div>
               <span class="sw-state ${stats.masterOn ? 'ok' : ''}"><i></i>${
                 stats.masterOn
-                  ? '정상 반영 중 · 직전 답변 캐리어로 캐시 보존 전달 중'
+                  ? '켜져 있음'
                   : '꺼져 있음 · 저장된 기억은 그대로 보존됨'
               }</span>
             </div>
@@ -7605,20 +7870,29 @@
             </div>
           </div>
 
-          <div class="sw-sec-h"><span>무엇이 들어갔나</span></div>
+          <div class="sw-sec-h"><span>이번 요청에 들어가는 기억</span></div>
           <div class="sw-grp">
             <div class="sw-row sw-stack">
               <div class="sw-big">
-                <b>${stats.memoryOnlyChars.toLocaleString()}</b>
-                <span>/ ${mainCap.toLocaleString()}자 (작품 설정 / 프로필 포함 전체 ${stats.totalSystemInjectedChars.toLocaleString()}자)</span>
+                <b id="rphSentChars">${sentChars.toLocaleString()}</b>
+                <span>자 전달 (약 ${sentTokens.toLocaleString()}토큰) / 저장된 기억 ${stats.memoryOnlyChars.toLocaleString()}자</span>
               </div>
+              ${
+                leftOut > 0
+                  ? `<div class="sw-sub" id="rphLeftOut">${
+                      sentMetrics.mode === 'all'
+                        ? `글자 수 상한을 넘어 기억 카드 ${leftOut}장이 빠집니다. 상한을 늘리면 모두 전달됩니다.`
+                        : `지금 장면과 관련이 적은 기억 카드 ${leftOut}장은 이번 요청에 넣지 않습니다.`
+                    }</div>`
+                  : ''
+              }
               <div class="sw-bar" title="기억 분량 비중">
                 ${segSit > 0 ? `<span style="width:${barPct(segSit)}%;background:var(--sw-b1)"></span>` : ''}
                 ${segCards > 0 ? `<span style="width:${barPct(segCards)}%;background:var(--sw-b2)"></span>` : ''}
                 ${segRel > 0 ? `<span style="width:${barPct(segRel)}%;background:var(--sw-b3)"></span>` : ''}
                 ${segNote > 0 ? `<span style="width:${barPct(segNote)}%;background:var(--sw-b4)"></span>` : ''}
               </div>
-              <div class="sw-sub">각 항목을 누르면 실제 전달 원문이 펼쳐지고 오른쪽 스위치로 전달 여부를 켜고 끌 수 있습니다.</div>
+              <div class="sw-sub">각 항목을 누르면 저장된 원문이 펼쳐지고 오른쪽 스위치로 전달 여부를 켜고 끌 수 있습니다. 항목별 글자 수는 저장된 양입니다.</div>
             </div>
 
             ${renderCatRow({
@@ -7785,7 +8059,7 @@
                   timelineTextMode
                     ? `<div class="sw-grp">
                         <div class="sw-row sw-stack">
-                          <textarea class="sw-inp" id="rphInpTimeline" rows="9" placeholder="• [11월 2일] 첫 재회 — 비 오는 역 앞에서 우연히 마주침">${esc(
+                          <textarea class="sw-inp" id="rphInpTimeline" rows="9" placeholder="• [11월 2일] 첫 재회 : 비 오는 역 앞에서 우연히 마주침">${esc(
                             mem.timeline || ''
                           )}</textarea>
                         </div>
@@ -8136,8 +8410,8 @@
                                   </div>
                                   ${
                                     cogSub === 'people'
-                                      ? `<input class="sw-inp" data-rrel-knows="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실 — 직접 보거나 들어서 아는 것">
-                                         <input class="sw-inp" data-rrel-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 / 은폐 — 아직 몰라서 알아채면 안 되는 것">`
+                                      ? `<input class="sw-inp" data-rrel-knows="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실: 직접 보거나 들어서 아는 것">
+                                         <input class="sw-inp" data-rrel-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 / 은폐: 아직 몰라서 알아채면 안 되는 것">`
                                       : cogSub === 'speech'
                                       ? `<input class="sw-inp" data-rrel-sp="${idx}" value="${esc(r.speech || '')}" placeholder="부르는 호칭 / 높임 / 말투 (예: 선배라고 부름 / 공손한 존댓말)">`
                                       : `<textarea class="sw-inp" data-rrel-desc="${idx}" rows="2" placeholder="현재 태도와 관계 요약">${esc(
@@ -8979,9 +9253,9 @@
                               <div class="sw-t">웹 / 코랩 연결</div>
                               <div class="sw-sub">${
                                 curAuxPref === 'colab_zero'
-                                  ? `구글 코랩 노트북 서버 (${colabReady ? '연결됨' : '미연결 — 유료 API로 임의 전환하지 않음'})`
+                                  ? `구글 코랩 노트북 서버 (${colabReady ? '연결됨' : '미연결, 유료 API로 임의 전환하지 않음'})`
                                   : `브라우저 로그인 + 브릿지 유저스크립트 (${
-                                      webBridgeReady ? '브릿지 감지됨' : '미감지 — 유료 API로 임의 전환하지 않음'
+                                      webBridgeReady ? '브릿지 감지됨' : '미감지, 유료 API로 임의 전환하지 않음'
                                     })`
                               }</div>
                             </div>
@@ -9209,7 +9483,7 @@
                      (state.prefs.rpMemorySelectionMode || 'smart') !== 'all'
                        ? `<div class="sw-row sw-stack">
                             <div class="sw-rm">
-                              <div class="sw-t">턴당 기억 토큰 예산 하드 상한 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰 엄수)</div>
+                              <div class="sw-t">턴당 기억 토큰 예산 하드 상한 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</div>
                               <div class="sw-sub">메인(기준 기억) + 서브/장면 기억 + 래퍼 태그를 모두 합산한 총 전송 상한이며, 예산 초과 시 조용히 추가 과금하지 않고 아래 정책대로 처리합니다</div>
                             </div>
                             <div class="rph-cap-chips" style="flex-wrap:wrap">
@@ -9236,10 +9510,10 @@
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
                        <div class="sw-t">기억 삽입 위치 및 캐싱 전략</div>
-                       <div class="sw-sub">혼합 방식(D)은 4턴 기준 기억을 동결해 90~95% 캐시 할인을 받고, 최신 상황·장면 관련 기억만 하단에 붙여 캐시 깨짐을 막습니다</div>
+                       <div class="sw-sub">D는 잘 바뀌지 않는 기억을 앞쪽에 두어 캐시로 다시 쓰고, 지금 장면과 관련된 기억만 마지막에 붙입니다. 5분 넘게 쉬면 캐시가 사라져 다음 한 번은 비용이 커집니다</div>
                      </div>
                      <div class="rph-cap-chips" style="flex-wrap:wrap">
-                       <button type="button" class="rph-cap-chip ${(state.prefs.rpInjectionPosition || 'hybrid_d') === 'hybrid_d' ? 'is-on' : ''}" data-rph-inj-pos="hybrid_d">D. 기준+장면 분리 혼합 (최저 비용 권장)</button>
+                       <button type="button" class="rph-cap-chip ${(state.prefs.rpInjectionPosition || 'hybrid_d') === 'hybrid_d' ? 'is-on' : ''}" data-rph-inj-pos="hybrid_d">D. 기준+장면 분리 혼합 (권장)</button>
                        <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'assistant_prev' ? 'is-on' : ''}" data-rph-inj-pos="assistant_prev">A. 직전 AI 답변 사본</button>
                        <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'user_tail' ? 'is-on' : ''}" data-rph-inj-pos="user_tail">C. 현재 입력 인접</button>
                        <button type="button" class="rph-cap-chip ${state.prefs.rpInjectionPosition === 'system' ? 'is-on' : ''}" data-rph-inj-pos="system">B. 시스템 프롬프트</button>
@@ -10389,7 +10663,7 @@
         document.querySelectorAll('[data-ltm-del]').forEach((b) => {
           b.onclick = async () => {
             await collectRphDraft();
-            mem.summaryCards.splice(Number(b.dataset.ltmDel), 1);
+            S.markDeleted(room, { cards: mem.summaryCards.splice(Number(b.dataset.ltmDel), 1) });
             await S.saveRoom(room);
             renderActiveChatRoom();
             paintRph();
@@ -10580,55 +10854,7 @@
           await collectRphDraft();
           window.removeEventListener('keydown', onRphKeyDown);
           closeModal();
-          const turn = room.turns[tIdx];
-          const repObj = { id: S.uid('rep'), content: '', model: '다시 쓰는 중…', createdAt: Date.now(), illustrations: [] };
-          turn.replies.push(repObj);
-          turn.activeIdx = turn.replies.length - 1;
-          renderActiveChatRoom();
-          injectTypingBadge(tIdx, '선택한 강도로 문장을 다시 쓰고 있습니다…');
-          const abortCtrl = new AbortController();
-          state.busyAbort = abortCtrl;
-          setBusyState(true);
-          try {
-            const res = await RP.rewriteTurnReply({
-              story,
-              room,
-              persona,
-              prefs: state.prefs,
-              secrets: state.secrets,
-              turnIndex: tIdx,
-              level: rwPickLevel,
-              direction: dir,
-              engineOverride: state.prefs.activeModel,
-              onChunk: (partial) => {
-                repObj.content = partial;
-                const slot = document.querySelector(`#aiCardBody_${tIdx} .ai-md-slot`);
-                if (slot) {
-                  slot.innerHTML = R.renderMarkdown(partial, {
-                    mode: state.prefs.renderMode,
-                    highlightDialogue: Boolean(state.prefs.dialogueHighlight),
-                    applyMacro: true,
-                    ctx: { userName: persona.name || '유저', charName: story.title || '캐릭터' },
-                    story,
-                  }).html;
-                }
-              },
-              signal: abortCtrl.signal,
-            });
-            repObj.content = (res.text || '').trim();
-            repObj.model = res.modelName;
-            await S.saveRoom(room);
-          } catch (err) {
-            if (turn.replies[turn.replies.length - 1] === repObj && !repObj.content) {
-              turn.replies.pop();
-              turn.activeIdx = Math.max(0, turn.replies.length - 1);
-            }
-            toast(err.message || '다시 쓰기 실패', 'err');
-          } finally {
-            state.busyAbort = null;
-            setBusyState(false);
-            renderActiveChatRoom();
-          }
+          await runRewriteOnTurn({ room, story, persona, turnIdx: tIdx, level: rwPickLevel, direction: dir });
         };
         $('rphBtnExecRwInline')?.addEventListener('click', runInlineRewrite);
         $('rphInpRwDirInline')?.addEventListener('keydown', (ev) => {
@@ -11858,63 +12084,7 @@
       closeModal();
 
       const { room, story, persona } = ctxObj;
-      const turn = room.turns[turnIdx];
-      if (!turn) return;
-
-      const repObj = {
-        id: S.uid('rep'),
-        content: '',
-        model: '다시 쓰는 중…',
-        createdAt: Date.now(),
-        illustrations: [],
-      };
-      turn.replies.push(repObj);
-      turn.activeIdx = turn.replies.length - 1;
-      renderActiveChatRoom();
-      injectTypingBadge(turnIdx, '문장을 정성껏 다시 다듬고 있어요…');
-
-      const abortCtrl = new AbortController();
-      state.busyAbort = abortCtrl;
-      setBusyState(true);
-
-      try {
-        const res = await RP.rewriteTurnReply({
-          story,
-          room,
-          persona,
-          prefs: state.prefs,
-          secrets: state.secrets,
-          turnIndex: turnIdx,
-          level: selLv,
-          direction,
-          engineOverride,
-          onChunk: (partial) => {
-            repObj.content = partial;
-            const slot = document.querySelector(`#aiCardBody_${turnIdx} .ai-md-slot`);
-            if (slot) {
-              slot.innerHTML = R.renderMarkdown(partial, {
-                mode: state.prefs.renderMode,
-                highlightDialogue: Boolean(state.prefs.dialogueHighlight),
-                applyMacro: true,
-                ctx: { userName: persona.name || '유저', charName: story.title || '캐릭터' },
-                story,
-              }).html;
-            }
-          },
-          signal: abortCtrl.signal,
-        });
-        repObj.content = (res.text || '').trim();
-        repObj.model = res.modelName;
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-        toast('다시 쓰기가 완료되었어요! (‹ › 버튼으로 이전 답변과 비교할 수 있어요)');
-      } catch (err) {
-        repObj.content = `*(다시 쓰기 오류: ${err.message || err})*`;
-        renderActiveChatRoom();
-        toast(err.message || '다시 쓰기 실패', 'err', 4000);
-      } finally {
-        setBusyState(false);
-      }
+      await runRewriteOnTurn({ room, story, persona, turnIdx, level: selLv, direction, engineOverride });
     };
   }
 
@@ -12876,6 +13046,12 @@
             const rmList = j.rooms || [];
             const psList = j.personas || [];
             const totalItems = stList.length + rmList.length + psList.length;
+            if (!totalItems && !j.prefs) throw new Error('디어리스트챗 백업 파일이 아닙니다.');
+            const shorter = rmList.filter((rm) => (state.rooms.find((r) => r.id === rm.id)?.turns || []).length > (rm.turns || []).length);
+            if (shorter.length && !confirm(`대화방 ${shorter.length}개는 지금 저장된 대화가 백업보다 깁니다. 백업 내용으로 바꾸면 그 뒤의 대화가 사라집니다. 계속할까요?`)) {
+              finishUploadProgress('복원을 취소했습니다.', '바뀐 내용이 없습니다.');
+              return;
+            }
             let doneItems = 0;
             for (const st of stList) {
               await S.saveStory(st);
@@ -12896,7 +13072,8 @@
               await S.setKv(`usageLedger:${S.currentUserId()}`, j.usageLedger);
             }
             if (j.prefs) {
-              state.prefs = { ...DEFAULT_PREFS, ...j.prefs };
+              // 예전 백업에 없는 설정은 지금 값을 유지한다
+              state.prefs = { ...state.prefs, ...j.prefs };
               await savePrefs();
             }
             await reloadAllData();
@@ -13010,7 +13187,7 @@
             lorebook: item.loreCards || [],
             turns: [],
           });
-          state.rooms = await S.listRoomsForCurrentUser();
+          await refreshRooms();
           state.activeRoomId = created.id;
           closeModal();
           switchNav('chatroom');
@@ -13069,7 +13246,7 @@
               lorebook: item.loreCards || [],
               turns: [],
             });
-            state.rooms = await S.listRoomsForCurrentUser();
+            await refreshRooms();
             state.activeRoomId = created.id;
             switchNav('chatroom');
             toast(`「${item.title}」 기억으로 새 대화방을 열었어요!`);
@@ -13238,7 +13415,7 @@
             boundTheme = regInfo.theme || chosenTheme;
             const newUidKey = S.currentUserId();
             const initPrefs = { ...DEFAULT_PREFS, theme: boundTheme, _prevPastelTheme: boundTheme };
-            await S.setKv(`appPrefs:${newUidKey}`, initPrefs);
+            await S.saveAppPrefs(initPrefs, { uid: newUidKey });
             try { localStorage.setItem('dearest_bound_theme_v1', boundTheme); } catch (_) {}
             await S.pushPrefsToGDrive(initPrefs).catch(() => {});
           } else {
@@ -13709,7 +13886,7 @@
             const targetRoom = state.rooms.find((r) => r.id === targetId);
             if (targetRoom) {
               await applyParsedRpHelperRoom(targetRoom, item);
-              state.rooms = await S.listRoomsForCurrentUser();
+              await refreshRooms();
               state.activeRoomId = targetRoom.id;
               closeModal();
               switchNav('chatroom');
@@ -13736,7 +13913,7 @@
             rpMemory: item.rpMemory,
             turns: [],
           });
-          state.rooms = await S.listRoomsForCurrentUser();
+          await refreshRooms();
           state.activeRoomId = created.id;
           closeModal();
           switchNav('chatroom');
@@ -13862,7 +14039,7 @@
           doneImportCnt++;
         }
 
-        state.rooms = await S.listRoomsForCurrentUser();
+        await refreshRooms();
         closeModal();
         finishUploadProgress(
           `대화방 ${indices.length}개 가져오기 완료!`,
@@ -13872,10 +14049,6 @@
         if (indices.length === 1 && lastCreatedId) {
           state.activeRoomId = lastCreatedId;
           switchNav('chatroom');
-          setTimeout(() => {
-            const sc = $('chatScrollArea');
-            if (sc) sc.scrollTop = sc.scrollHeight;
-          }, 60);
           toast('기존 대화를 그대로 이어받았습니다. 아래 입력창에서 바로 다음 메시지를 보내세요.');
         } else {
           state.sideTab = 'episodes';
@@ -14475,7 +14648,7 @@
         closePopover();
         if (!confirm('이 대화를 삭제할까요?')) return;
         await S.deleteRoom(r.id);
-        state.rooms = await S.listRoomsForCurrentUser();
+        await refreshRooms();
         if (state.activeRoomId === r.id) {
           state.activeRoomId = null;
           if (state.nav === 'chatroom') switchNav('stories');
@@ -14682,7 +14855,7 @@
     };
 
     // 대화방 상단 바 & 우측 드로어
-    $('btnChatBack').onclick = () => switchNav('stories');
+    $('btnChatBack').onclick = () => switchNav(state._navBeforeChat || 'stories');
     $('btnChatOpenStoryDetail')?.addEventListener('click', () => {
       const ctxObj = getCurrentChatContext();
       if (ctxObj?.story?.id) openStoryStartModal(ctxObj.story.id);
@@ -14749,6 +14922,7 @@
       const anchorTurnIdx = targetRow ? targetRow.getAttribute('data-turn-idx') : null;
       const prevRelTop = targetRow ? targetRow.getBoundingClientRect().top - scArea.getBoundingClientRect().top : 0;
       state._histScrollLock = true;
+      state.chatStick = false;
       mutateWindowFn();
       renderActiveChatRoom();
       const afterRow =
@@ -14764,7 +14938,6 @@
 
     scArea?.addEventListener('scroll', () => {
       const dist = scArea.scrollHeight - scArea.scrollTop - scArea.clientHeight;
-      if (scFab) scFab.hidden = dist < 240 && state.roomWinEnd === null;
       if (
         state._histScrollLock ||
         state.nav !== 'chatroom' ||
@@ -14813,8 +14986,10 @@
         renderActiveChatRoom({ scrollToBottom: true });
         return;
       }
-      scArea.scrollTo({ top: scArea.scrollHeight, behavior: 'smooth' });
+      state.chatStick = true;
+      pinChatToBottom();
     });
+    setupChatScroll();
 
     const monBtn = $('btnRpHelperMonitor');
     if (monBtn) {
@@ -15017,8 +15192,10 @@
         $('popoverRoot').querySelectorAll('[data-fav-model]').forEach((b) => {
           b.onclick = async (ev) => {
             ev.stopPropagation();
-            await toggleFavModel(b.dataset.favModel);
+            // 저장을 기다린 뒤 그리면, 그사이 닫은 창이 다시 열린다
+            const saving = toggleFavModel(b.dataset.favModel);
             paintModelPop();
+            await saving;
           };
         });
         $('popoverRoot').querySelectorAll('[data-pick-model]').forEach((b) => {
@@ -15328,17 +15505,17 @@
       hideSlashAutocomplete();
       const txt = chatInp.value.trim();
       if (!txt) return;
-      if (state.activeRoomId) {
+      const onStarted = () => {
         try { localStorage.removeItem(`dearest_draft_${state.activeRoomId}`); } catch (_) {}
-      }
-      chatInp.value = '';
-      chatInp.style.height = 'auto';
-      syncSendButtonState();
+        chatInp.value = '';
+        chatInp.style.height = 'auto';
+        syncSendButtonState();
+      };
       if (txt === '/이어가기') {
-        executeChatTurn({ isContinue: true });
+        executeChatTurn({ isContinue: true, onStarted });
         return;
       }
-      executeChatTurn({ userText: txt });
+      executeChatTurn({ userText: txt, onStarted });
     };
 
     // 메시지 액션 (깔끔한 기본 액션 + ⋯ 더보기 팝오버)
@@ -15389,6 +15566,7 @@
       }
       const histFirstBtn = e.target.closest('[data-hist-first]');
       if (histFirstBtn) {
+        state.chatStick = false;
         state.roomWinStart = 0;
         state.roomWinEnd = totalRoomTurns > 45 ? 45 : null;
         renderActiveChatRoom();
@@ -15413,6 +15591,7 @@
             const targetIdx = Math.max(0, Math.min(totalRoomTurns - 1, Math.round(Number(rawVal) || 0)));
             const wStart = Math.max(0, targetIdx - 12);
             const wEnd = Math.min(totalRoomTurns, wStart + 45);
+            state.chatStick = false;
             state.roomWinStart = wStart;
             state.roomWinEnd = wEnd >= totalRoomTurns ? null : wEnd;
             renderActiveChatRoom();
@@ -15438,6 +15617,7 @@
         if ($('chatFindBar')) $('chatFindBar').hidden = true;
         const wStart = Math.max(0, targetIdx - 14);
         const wEnd = Math.min(totalRoomTurns, wStart + 45);
+        state.chatStick = false;
         state.roomWinStart = wStart;
         state.roomWinEnd = wEnd >= totalRoomTurns ? null : wEnd;
         renderActiveChatRoom();
@@ -15454,6 +15634,7 @@
         const sc = $('chatScrollArea');
         const prevTop = sc ? sc.scrollTop : 0;
         const curText = role === 'user' ? t.user?.content || '' : (t.replies || [])[t.activeIdx || 0]?.content || '';
+        state.chatStick = false;
         state.editingMsg = { roomId: room.id, turnIdx: ti, role, draft: curText };
         renderActiveChatRoom();
         if (sc) sc.scrollTop = prevTop;
@@ -15567,15 +15748,61 @@
         return;
       }
 
-      const usageBtn = e.target.closest('[data-open-usage]');
-      if (usageBtn) {
-        e.stopPropagation();
-        const ti = Number(usageBtn.dataset.openUsage);
+      const retryBtn = e.target.closest('[data-retry-turn]');
+      if (retryBtn) {
+        executeChatTurn({ rerollTurnIdx: Number(retryBtn.dataset.retryTurn) });
+        return;
+      }
+      const keepPartialBtn = e.target.closest('[data-keep-partial]');
+      if (keepPartialBtn) {
+        const t = room.turns[Number(keepPartialBtn.dataset.keepPartial)];
+        if (t?.failure?.partial) {
+          t.replies = t.replies || [];
+          t.replies.push({
+            id: S.uid('rep'),
+            content: t.failure.partial,
+            model: t.failure.model || '',
+            createdAt: t.failure.at || Date.now(),
+            illustrations: [],
+            stopped: true,
+          });
+          t.activeIdx = t.replies.length - 1;
+          delete t.failure;
+          await S.saveRoom(room);
+          renderActiveChatRoom();
+        }
+        return;
+      }
+      const dismissBtn = e.target.closest('[data-dismiss-failure]');
+      if (dismissBtn) {
+        const t = room.turns[Number(dismissBtn.dataset.dismissFailure)];
+        if (t) {
+          delete t.failure;
+          await S.saveRoom(room);
+          renderActiveChatRoom();
+        }
+        return;
+      }
+
+      const openMessageInfo = (anchorEl, ti) => {
         const t = room.turns[ti];
         const rep = (t?.replies || [])[t?.activeIdx || 0];
-        const u = rep?.usage;
+        if (!rep) return;
+        const u = rep.usage;
+        const chars = R.countVisibleProseChars(rep.content || '', { applyMacro: true, ctx: macroCtx });
+        const metaRows = `<div>• 글자 수: ${chars.toLocaleString()}자</div>
+             ${rep.createdAt ? `<div>• 받은 시각: ${esc(fmtCrackFooterTime(rep.createdAt))}</div>` : ''}
+             ${rep.stopped ? '<div>• 도중에 멈춘 답변</div>' : ''}`;
         if (!u) {
-          openSettingsModal('api');
+          openPopoverNear(
+            anchorEl,
+            `<div style="display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:1.5">
+               <strong>${esc(rep.model || '메시지 정보')}</strong>
+               ${metaRows}
+               <div>• 비용: 기록 없음</div>
+             </div>`,
+            { widthHint: 240 }
+          );
           return;
         }
         const rate = Number(state.prefs?.usdToKrw) > 500 ? Number(state.prefs.usdToKrw) : 1450;
@@ -15593,12 +15820,13 @@
           : `₩${(Number(u.costUsd || 0) * rate).toFixed(1)} ($${Number(u.costUsd || 0).toFixed(5)})`;
         const measureTag = u.exactCost ? '제공자 실측 비용' : u.estimated ? '글자수 기반 추정치' : '공식 토큰 단가 산출';
         openPopoverNear(
-          usageBtn,
+          anchorEl,
           `<div style="display:flex;flex-direction:column;gap:6px;font-size:12px;line-height:1.5">
              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid var(--border-subtle);padding-bottom:5px">
                <strong>${esc(u.modelLabel || rep.model || 'AI')}</strong>
                <span class="tag">${esc(measureTag)}</span>
              </div>
+             ${metaRows}
              <div>• 이번 턴 비용: <strong>${esc(costStr)}</strong></div>
              <div>• 일반 입력: ${uncachedTok.toLocaleString()} tok${
                writeTok > 0 ? ` / 캐시 생성: ${writeTok.toLocaleString()} tok` : ''
@@ -15615,8 +15843,74 @@
           closePopover();
           openSettingsModal('api');
         });
+      };
+      const usageBtn = e.target.closest('[data-open-usage]');
+      if (usageBtn) {
+        e.stopPropagation();
+        openMessageInfo(usageBtn, Number(usageBtn.dataset.openUsage));
         return;
       }
+
+      // 삭제 범위는 네 가지로 구분한다: 답변 한 버전, 내 메시지, 턴 전체, 여기부터 끝까지
+      const finishDeletion = async (ti, kind) => {
+        RP.reconcileMemoryAfterTurnMutation(room, ti, kind);
+        state.editingMsg = null;
+        upsertRoomInState(await S.saveRoom(room));
+        renderSidebarAndCounts();
+        renderActiveChatRoom();
+      };
+      const deleteReplyVersion = async (ti, ri) => {
+        const t = room.turns[ti];
+        if (!t?.replies?.[ri]) return;
+        const wasActive = ri === (Number(t.activeIdx) || 0);
+        const wasCompleted = RP.isCompletedTurn(t);
+        t.replies.splice(ri, 1);
+        if (ri < t.activeIdx) t.activeIdx -= 1;
+        t.activeIdx = Math.max(0, Math.min(t.replies.length - 1, Number(t.activeIdx) || 0));
+        if (!t.replies.length && !t.user?.content) S.markDeleted(room, { turns: room.turns.splice(ti, 1) });
+        if (!wasActive) {
+          upsertRoomInState(await S.saveRoom(room));
+          renderActiveChatRoom();
+          return;
+        }
+        const stillCompleted = room.turns[ti] === t && RP.isCompletedTurn(t);
+        await finishDeletion(ti, wasCompleted && !stillCompleted ? 'delete' : 'edit_ai');
+      };
+      const deleteUserMessage = async (ti) => {
+        const t = room.turns[ti];
+        if (!t) return;
+        if (!(t.replies || []).length) {
+          S.markDeleted(room, { turns: room.turns.splice(ti, 1) });
+          await finishDeletion(ti, 'edit_user');
+          return;
+        }
+        t.user = null;
+        await finishDeletion(ti, 'edit_user');
+      };
+      const deleteWholeTurn = async (ti) => {
+        const wasCompleted = RP.isCompletedTurn(room.turns[ti]);
+        S.markDeleted(room, { turns: room.turns.splice(ti, 1) });
+        await finishDeletion(ti, wasCompleted ? 'delete' : 'edit_user');
+      };
+      const deleteFromTurn = async (ti) => {
+        S.markDeleted(room, { turns: room.turns.splice(ti) });
+        state.roomWinEnd = null;
+        await finishDeletion(ti, 'truncate');
+      };
+      const scopeDeleteButtons = (ti) => `
+        <button type="button" class="nav-btn" style="color:var(--down)" id="popDelTurn">질문과 답변 함께 삭제</button>
+        ${ti < room.turns.length - 1 ? '<button type="button" class="nav-btn" style="color:var(--down)" id="popDelFrom">여기부터 끝까지 삭제</button>' : ''}`;
+      const bindScopeDeleteButtons = (ti) => {
+        $('popDelTurn')?.addEventListener('click', async () => {
+          closePopover();
+          if (confirm('이 메시지와 답변을 함께 삭제할까요?')) await deleteWholeTurn(ti);
+        });
+        $('popDelFrom')?.addEventListener('click', async () => {
+          closePopover();
+          const n = room.turns.length - ti;
+          if (confirm(`여기부터 마지막까지 ${n}턴을 삭제할까요? 되돌릴 수 없습니다.`)) await deleteFromTurn(ti);
+        });
+      };
 
       const paintDirectBtn = e.target.closest('[data-paint-turn]');
       if (paintDirectBtn) {
@@ -15656,7 +15950,7 @@
           RP.reconcileMemoryAfterTurnMutation(cloned, ti + 1, 'branch');
         }
         const created = await S.saveRoom(cloned);
-        state.rooms = await S.listRoomsForCurrentUser();
+        await refreshRooms();
         state.activeRoomId = created.id;
         renderActiveChatRoom();
         renderSidebarAndCounts();
@@ -15687,7 +15981,12 @@
           `<div style="display:flex;flex-direction:column;gap:2px">
              <button type="button" class="nav-btn" id="popUserMsgEdit">수정하기</button>
              <button type="button" class="nav-btn" id="popUserMsgBranch">이 지점에서 새 분기 열기</button>
-             <button type="button" class="nav-btn" style="color:var(--down)" id="popUserMsgDel">삭제하기</button>
+             ${
+               state.busyAbort
+                 ? ''
+                 : `<button type="button" class="nav-btn" style="color:var(--down)" id="popUserMsgDel">내 메시지만 삭제</button>
+                    ${scopeDeleteButtons(ti)}`
+             }
            </div>`,
           { compact: true }
         );
@@ -15699,14 +15998,11 @@
           closePopover();
           startInlineMessageEdit(ti, 'user');
         };
-        $('popUserMsgDel').onclick = async () => {
+        $('popUserMsgDel')?.addEventListener('click', async () => {
           closePopover();
-          if (!confirm('이 메시지를 삭제할까요?')) return;
-          room.turns.splice(ti, 1);
-          RP.reconcileMemoryAfterTurnMutation(room, ti, 'delete');
-          await S.saveRoom(room);
-          renderActiveChatRoom();
-        };
+          if (confirm('내 메시지만 삭제할까요? AI 답변은 남습니다.')) await deleteUserMessage(ti);
+        });
+        bindScopeDeleteButtons(ti);
         return;
       }
 
@@ -15728,12 +16024,25 @@
                  ? `<button type="button" class="nav-btn" id="popTurnComment">숨김 주석 ${isCmtOpen ? '닫기' : '보기'}</button>`
                  : ''
              }
-             <button type="button" class="nav-btn" id="popTurnUsage">사용량 / 캐시 상세</button>
+             ${
+               ti === room.turns.length - 1 && !state.busyAbort
+                 ? '<button type="button" class="nav-btn" id="popTurnContinue">이어쓰기</button>'
+                 : ''
+             }
+             <button type="button" class="nav-btn" id="popTurnUsage">메시지 정보</button>
              <button type="button" class="nav-btn" id="popTurnPaint">삽화 스튜디오 열기</button>
              ${
-               ti > 0
+               document.querySelector(`#aiTurnCard_${ti} .kp-msg-btn.kp-quick`)
+                 ? '<button type="button" class="nav-btn" id="popTurnQuickPaint">빠른 삽화</button>'
+                 : ''
+             }
+             ${
+               ti > 0 && !state.busyAbort
                  ? `<div style="border-top:1px solid var(--border-subtle);margin-top:3px;padding-top:3px">
-                      <button type="button" class="nav-btn" style="color:var(--down)" id="popTurnDelete">삭제하기</button>
+                      <button type="button" class="nav-btn" style="color:var(--down)" id="popTurnDelete">${
+                        (room.turns[ti]?.replies || []).length > 1 ? '보고 있는 답변만 삭제' : '답변만 삭제'
+                      }</button>
+                      ${scopeDeleteButtons(ti)}
                     </div>`
                  : ''
              }
@@ -15741,10 +16050,15 @@
           { compact: true, widthHint: 196 }
         );
 
-        $('popTurnUsage').onclick = () => {
+        $('popTurnUsage').onclick = (ev) => {
+          ev.stopPropagation();
           closePopover();
-          openSettingsModal('api');
+          openMessageInfo(moreBtn, ti);
         };
+        $('popTurnContinue')?.addEventListener('click', () => {
+          closePopover();
+          executeChatTurn({ isContinue: true });
+        });
 
         $('popTurnEditAi').onclick = () => {
           closePopover();
@@ -15771,6 +16085,10 @@
           else state.openComments.add(cmtKey);
           renderActiveChatRoom();
         });
+        $('popTurnQuickPaint')?.addEventListener('click', () => {
+          closePopover();
+          document.querySelector(`#aiTurnCard_${ti} .kp-msg-btn.kp-quick`)?.click();
+        });
         $('popTurnPaint').onclick = () => {
           closePopover();
           if (FX.Painter) {
@@ -15782,12 +16100,9 @@
         };
         $('popTurnDelete')?.addEventListener('click', async () => {
           closePopover();
-          if (!confirm('이 턴을 삭제할까요?')) return;
-          room.turns.splice(ti, 1);
-          RP.reconcileMemoryAfterTurnMutation(room, ti, 'delete');
-          await S.saveRoom(room);
-          renderActiveChatRoom();
+          if (confirm('이 답변만 삭제할까요? 내 메시지는 남습니다.')) await deleteReplyVersion(ti, ri);
         });
+        bindScopeDeleteButtons(ti);
         return;
       }
 
@@ -15800,15 +16115,14 @@
         return;
       }
 
-      const delTurnBtn = e.target.closest('[data-del-turn]');
-      if (delTurnBtn) {
-        const ti = Number(delTurnBtn.dataset.delTurn);
-        if (!confirm('이 메시지를 삭제할까요?')) return;
-        room.turns.splice(ti, 1);
-        RP.reconcileMemoryAfterTurnMutation(room, ti, 'delete');
-        await S.saveRoom(room);
-        renderActiveChatRoom();
-      }
+    });
+
+    window.addEventListener('dearest:illustrations-uploaded', (ev) => {
+      const room = state.rooms.find((r) => r.id === ev.detail?.roomId);
+      if (room) S.replaceInlineIllustrations(room, ev.detail.urlByData);
+    });
+    window.addEventListener('dearest:storage-failed', () => {
+      toast('기기에 저장하지 못했어요. 저장 공간을 확인해 주세요. 앱을 닫지 않으면 자동으로 다시 저장합니다.', 'err', 7000);
     });
 
     // 실시간 백그라운드 동기화 상태 표시
@@ -15818,18 +16132,55 @@
       renderSidebarAndCounts();
     });
 
-    // 모바일 가상 키보드가 올라올 때 채팅 입력창이 가려지지 않도록 실제 가시 뷰포트 높이 반영
+    // 가상 키보드: 보이는 영역(visualViewport)의 높이와 위치에 화면 전체를 맞춘다.
+    // iOS는 키보드를 열 때 페이지를 위로 밀어 올리므로 높이만 맞추면 입력창 아래에 빈 공간이 남는다.
     if (window.visualViewport) {
-      const syncVisualViewportHeight = () => {
-        const vv = window.visualViewport;
-        if (!vv) return;
-        document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      const vv = window.visualViewport;
+      const rootEl = document.documentElement;
+      let frame = 0;
+      const syncViewport = () => {
+        frame = 0;
+        if (vv.scale > 1.01) return; // 확대 중에는 레이아웃을 건드리지 않는다
+        const a = document.activeElement;
+        const typing = Boolean(a && (a.isContentEditable || /^(TEXTAREA|INPUT|SELECT)$/.test(a.tagName)));
+        const hiddenH = rootEl.clientHeight - vv.height;
+        // 보내기 버튼을 눌러 포커스가 빠져도 키보드가 떠 있는 동안에는 위치를 유지한다
+        const kbOpen = hiddenH > 100 && (typing || rootEl.classList.contains('kb-open'));
+        rootEl.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+        rootEl.style.setProperty('--vvt', kbOpen ? `${Math.round(vv.offsetTop)}px` : '0px');
+        rootEl.classList.toggle('kb-open', kbOpen);
       };
-      syncVisualViewportHeight();
-      window.visualViewport.addEventListener('resize', syncVisualViewportHeight);
+      const queueSync = () => {
+        if (!frame) frame = requestAnimationFrame(syncViewport);
+      };
+      syncViewport();
+      vv.addEventListener('resize', queueSync);
+      vv.addEventListener('scroll', queueSync);
+      document.addEventListener('focusin', queueSync);
+      document.addEventListener('focusout', queueSync);
+      window.addEventListener('orientationchange', queueSync);
     }
 
     // 04. 공통 DIM 백드롭 클릭/터치 닫기 & 최상단부터 순차적으로 닫는 ESC 처리 (내부 드래그 오작동 방지)
+    // 저장·생성·삭제 버튼을 빠르게 두 번 눌러도 한 번만 처리한다
+    let lastMainBtn = null;
+    let lastMainAt = 0;
+    document.addEventListener(
+      'click',
+      (e) => {
+        const btn = e.target.closest?.('.btn.primary, .btn.danger');
+        if (!btn) return;
+        const now = Date.now();
+        const twice = e.isTrusted && now - lastMainAt < 400 && (btn === lastMainBtn || e.detail > 1);
+        lastMainBtn = btn;
+        lastMainAt = now;
+        if (!twice) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      },
+      true
+    );
+
     let modalDownOnBackdrop = false;
     $('modalRoot')?.addEventListener('pointerdown', (e) => {
       modalDownOnBackdrop = e.target === $('modalRoot');
@@ -15903,6 +16254,39 @@
         setStorySelectMode(false);
       }
     });
+
+    // 브라우저와 휴대폰의 뒤로 가기: 열린 창부터 하나씩 닫고, 그다음 이전 화면으로 간다. 앱 밖으로 바로 나가지 않는다.
+    const hasLayer = () =>
+      ['lightboxRoot', 'popoverRoot', 'modalRoot'].some((id) => $(id) && !$(id).hidden) ||
+      Boolean(FX.Painter?.hasOpenOverlay?.()) ||
+      (state.drawerOpen && state.nav === 'chatroom') ||
+      Boolean(state.editingMsg) ||
+      Boolean($('appShell')?.classList.contains('mobile-side-open'));
+    let backGuard = Boolean(history.state?.dearestBack);
+    let ignorePop = false;
+    const syncBackGuard = () => {
+      const open = hasLayer() || state.nav !== 'stories';
+      if (open && !backGuard) {
+        history.pushState({ dearestBack: true }, '');
+        backGuard = true;
+      } else if (!open && backGuard) {
+        backGuard = false;
+        ignorePop = true;
+        history.back();
+      }
+    };
+    window.addEventListener('popstate', () => {
+      if (ignorePop) {
+        ignorePop = false;
+        return;
+      }
+      backGuard = false;
+      if (hasLayer()) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      else if (state.nav === 'chatroom') switchNav(state._navBeforeChat || 'stories');
+      else if (state.nav !== 'stories') switchNav('stories');
+      setTimeout(syncBackGuard, 0);
+    });
+    for (const ev of ['click', 'keyup']) document.addEventListener(ev, () => setTimeout(syncBackGuard, 0), true);
 
     $('btnOpenPonkkuMobile')?.addEventListener('click', () => openPonkkuAppModal());
     $('btnMobileFullscreen')?.addEventListener('click', () => toggleBrowserFullscreen({ fallbackToModal: true }));
@@ -16924,7 +17308,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.3.8')
+        .register('./sw.js?v=5.4.0')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
@@ -16959,8 +17343,8 @@
       if (Date.now() - lastVisSyncAt < 4000) return;
       lastVisSyncAt = Date.now();
       S.pullLatestFromCloudDelta({ targetRoomId: state.activeRoomId || '' })
-        .then((changed) => {
-          if (!changed || state.busyAbort) return;
+        .then((res) => {
+          if (!res?.changed || state.busyAbort) return;
           return reloadAllData().then(() => {
             if (state.nav === 'stories') renderStoriesGrid();
             else if (state.nav === 'chats') renderChatRoomsView();
