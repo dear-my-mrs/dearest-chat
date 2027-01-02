@@ -4549,6 +4549,11 @@
         return { title: '답변을 받는 중에 앱이 닫혔어요.', desc: '보낸 메시지는 그대로 남아 있습니다.' };
       case 'empty':
         return { title: 'AI가 빈 답변을 보냈어요.', desc: '다시 시도하거나 다른 모델로 바꿔 보세요.' };
+      case 'flex-busy':
+        return {
+          title: '반값 등급에 지금 자리가 없어요.',
+          desc: `잠시 뒤 다시 시도하거나 모델을 Gemini 4 Carbon으로 바꿔 주세요. (HTTP ${st})`,
+        };
       case 'network':
         return {
           title: f.partial ? '답변을 받는 중에 연결이 끊겼어요.' : '연결이 끊겨 답변을 받지 못했어요.',
@@ -17584,7 +17589,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.0')
+        .register('./sw.js?v=5.5.1')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

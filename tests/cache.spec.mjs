@@ -110,3 +110,45 @@ test('빠른 창은 저장량을 전송량처럼 보여 주지 않는다', async
   expect(sent).toBeLessThanOrEqual(100000);
   expect(stored).toBeGreaterThan(150000);
 });
+
+test('카본 반값: 모델 목록에서 고르면 반값 등급으로 보내고, 자리가 없어도 정가로 바꿔 보내지 않는다', async ({ page }) => {
+  const api = await openApp(page, { turns: makeTurns(5) });
+  await enterRoom(page);
+  await page.locator('#btnModelQuick').click();
+  await page.locator('[data-mpop-tab="gemini"]').click();
+  expect(await page.evaluate(() => ['openrouter:google/gemini-4-carbon:flex', 'google/gemini-4-carbon:flex'].map((m) => window.DearestLlm.supportsThinkingLevel(m)))).toEqual([true, true]);
+  await page.getByText('Gemini 4 Carbon 반값', { exact: true }).first().click();
+  await page.keyboard.press('Escape');
+  await talk(page, '안녕.');
+  const [b] = await chats(api);
+  expect(b.model).toBe('google/gemini-4-carbon');
+  expect(b.service_tier).toBe('flex');
+  const price = await page.evaluate(() => ['google/gemini-4-carbon', 'google/gemini-4-carbon:flex'].map((model) => window.DearestLlm.lookupModelPricingPerM({ provKey: 'openrouter', model })));
+  expect(price[1].inPerM).toBe(price[0].inPerM / 2);
+  expect(price[1].outPerM).toBe(price[0].outPerM / 2);
+  await api.set({ mode: 'http503' });
+  const before = (await chats(api)).length;
+  await talk(page, '다음.');
+  await expect(page.locator('.gen-fail-title')).toHaveText('반값 등급에 지금 자리가 없어요.');
+  const after = await chats(api);
+  expect(after.length).toBe(before + 1);
+  expect(after.every((x) => x.service_tier === 'flex')).toBe(true);
+});
+
+test('일반 카본은 등급을 지정하지 않고 보낸다', async ({ page }) => {
+  const api = await openApp(page, { turns: makeTurns(5), prefs: CARBON });
+  await enterRoom(page);
+  await talk(page, '안녕.');
+  expect((await chats(api))[0].service_tier).toBeUndefined();
+});
+
+test('카본 반값을 기억 정리 모델로 골라도 모델과 등급을 나눠 보낸다', async ({ page }) => {
+  const api = await openApp(page, { turns: makeTurns(5) });
+  const before = (await api.log()).length;
+  await page.evaluate(() => window.DearestRpHelper.runAuxiliaryLlmTask({
+    channelPref: 'openrouter:google/gemini-4-carbon:flex', systemPrompt: '정리', userPrompt: '내용', secrets: { keys: { openrouter: 'sk-or-test-000' } },
+  }));
+  const sent = (await api.log()).slice(before);
+  expect(sent.length).toBeGreaterThan(0);
+  for (const x of sent) expect([x.body.model, x.body.service_tier]).toEqual(['google/gemini-4-carbon', 'flex']);
+});

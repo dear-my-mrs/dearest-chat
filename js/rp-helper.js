@@ -3737,7 +3737,7 @@
           ]
         : [{ role: 'user', content: userPrompt }];
       const bodyObj = {
-        model: targetSpec.model,
+        ...(isOr ? L.openRouterModelFields(targetSpec.model) : { model: targetSpec.model }),
         max_tokens: maxTokens,
         temperature,
         stream: false,

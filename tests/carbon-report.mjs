@@ -6,6 +6,7 @@ import { chromium } from '@playwright/test';
 import { openApp, enterRoom, send, idle, makeTurns, bigRoom } from './helpers.mjs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:4173';
+const CAP = Number(process.env.CAP) || 100000;
 const KRW = 1450, OUT = 1205, TURNS = 12, TOTAL = 199;
 const P = { in: 4, read: 0.2, out: 20 }; // 100만 토큰당 달러, OpenRouter 카본 일반 등급
 const H = { inp: 0.1, out: 0.5 }; // 정리용 Haiku 5.5. 입력이 10만 토큰을 넘으면 5배
@@ -24,7 +25,7 @@ const one = async (mode) => {
     turns: makeTurns(TOTAL, { user: (i) => `${i}번째 이야기를 이어서 하자. 나는 문 쪽을 돌아보았다.`, ai: scene }),
     story: { mainPrompt: Array.from({ length: 290 }, (_, i) => `설정 ${i}: 항구 도시의 ${i}번 구역은 상인 조합이 맡고 매년 규칙을 정한다.`).join('\n') },
     room: { rpMemory: bigRoom(TOTAL), userNote: '유저 노트다. 차분하게 쓴다. '.repeat(90) },
-    prefs: { activeModel: 'openrouter:google/gemini-4-carbon', rpMemorySelectionMode: mode, rpSendAllMemory: mode === 'all', rpInjectionPosition: 'hybrid_d', rpMainBudgetChars: 100000, rpMemoryTokenBudget: 1850, recentRawTurns: 6, rpEnPackEnabled: false, _v534EnPackDefaultOn: true, rpAutoEnabled: true, rpAutoMemoryEveryTurns: 4, rpAutoObserveEveryTurns: 2 },
+    prefs: { activeModel: 'openrouter:google/gemini-4-carbon', rpMemorySelectionMode: mode, rpSendAllMemory: mode === 'all', rpInjectionPosition: 'hybrid_d', rpMainBudgetChars: CAP, rpMemoryTokenBudget: 1850, recentRawTurns: 6, rpEnPackEnabled: false, _v534EnPackDefaultOn: true, rpAutoEnabled: true, rpAutoMemoryEveryTurns: 4, rpAutoObserveEveryTurns: 2 },
   });
   await api.set({ mode: 'fast', reply: scene(7), summaryReply: JSON.stringify({ newOrUpdatedCards: [{ title: '부두의 밤', summary: '둘은 부두에서 열쇠를 나눠 가졌다.' }], currentSituation: '밤, 부두다.', relations: [{ from: '인물1', to: '하린', relation: '조금 더 가까워졌다.' }] }) });
   await enterRoom(page);
@@ -38,7 +39,7 @@ const one = async (mode) => {
   const sumIn = sums.map((b) => tok(b.messages.map((m) => m.content).join('\n')) * 1.3);
   const sumWon = sumIn.reduce((s, n) => s + ((n * H.inp + 1200 * H.out) * (n > 1e5 ? 5 : 1) / 1e6) * KRW, 0) / TURNS;
   const best = Math.min(...rows.map((r) => won(r, r.hit)));
-  return [mode === 'all' ? '전체 전달(10만 자)' : '선별 전달', Math.round(avg((r) => r.total)).toLocaleString(), `${((avg((r) => r.hit) / avg((r) => r.total)) * 100).toFixed(1)}%`, `${Math.min(...rows.map((r) => (r.hit / r.total) * 100)).toFixed(0)}~${Math.max(...rows.map((r) => (r.hit / r.total) * 100)).toFixed(0)}%`, `${avg((r) => won(r, 0)).toFixed(0)}원`, `${avg((r) => won(r, r.hit)).toFixed(0)}원`, `${best.toFixed(0)}원`, `${sums.length}회 / 평균 ${Math.round(sumIn.reduce((a, b) => a + b, 0) / Math.max(1, sumIn.length)).toLocaleString()}토큰`, `${sumWon.toFixed(0)}원`];
+  return [mode === 'all' ? `전체 전달(${CAP / 10000}만 자)` : '선별 전달', Math.round(avg((r) => r.total)).toLocaleString(), `${((avg((r) => r.hit) / avg((r) => r.total)) * 100).toFixed(1)}%`, `${Math.min(...rows.map((r) => (r.hit / r.total) * 100)).toFixed(0)}~${Math.max(...rows.map((r) => (r.hit / r.total) * 100)).toFixed(0)}%`, `${avg((r) => won(r, 0)).toFixed(0)}원`, `${avg((r) => won(r, r.hit)).toFixed(0)}원`, `${best.toFixed(0)}원`, `${sums.length}회 / 평균 ${Math.round(sumIn.reduce((a, b) => a + b, 0) / Math.max(1, sumIn.length)).toLocaleString()}토큰`, `${sumWon.toFixed(0)}원`];
 };
 try {
   const out = await Promise.all(['smart', 'all'].map(one));

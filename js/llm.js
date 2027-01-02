@@ -71,9 +71,12 @@
     return 'openrouter:anthropic/claude-opus-5.6';
   }
 
+  // 'openrouter:google/모델'의 앞쪽 제공자만 뗀다. 'google/모델:flex'의 뒤쪽 등급 표시는 남긴다
+  const stripProviderPrefix = (id) => String(id).replace(/^[^:/]+:/, '');
+
   function classifyModelFamilyGroup(modelId) {
     const id = String(modelId || '').toLowerCase();
-    const bare = id.includes(':') ? id.slice(id.indexOf(':') + 1) : id;
+    const bare = stripProviderPrefix(id);
     if (/^(?:google\/|gemini)|gemini|neon|carbon|helium|hydrogen/.test(bare)) {
       return { group: 'gemini', groupLabel: 'Gemini', maker: 'Google' };
     }
@@ -108,6 +111,7 @@
         // Gemini 계열
         ['google/gemini-4-neon', 'Gemini 4 Neon / 고밀도 감각 서사'],
         ['google/gemini-4-carbon', 'Gemini 4 Carbon / 최상위 플래그십'],
+        ['google/gemini-4-carbon:flex', 'Gemini 4 Carbon 반값 / 답변이 늦을 수 있음'],
         ['google/gemini-helium', 'Gemini 4 Helium / 빠른 고지능 전개'],
         ['google/gemini-4-hydrogen', 'Gemini 4 Hydrogen / 균형 올라운더'],
         ['google/gemini-3.8-flash', 'Gemini 3.8 Flash / 경쾌하고 빠른 호흡'],
@@ -496,9 +500,7 @@
   function supportsThinkingLevel(specOrModelId) {
     const raw =
       typeof specOrModelId === 'string'
-        ? specOrModelId.includes(':')
-          ? specOrModelId.slice(specOrModelId.indexOf(':') + 1)
-          : specOrModelId
+        ? stripProviderPrefix(specOrModelId)
         : String(specOrModelId?.model || '');
     return /^(?:google\/|anthropic\/|openai\/|deepseek\/|qwen\/|x-ai\/)?(?:gemini-(?:4|helium|3\.8|3\.6|3\.1)|claude-(?:(?:opus|sonnet|haiku)-[45]|fable-5|mythos-5)|gpt-[56](?:[.-]|$)|o[134](?:-|$)|deepseek-(?:v4(?:-pro|\.1)?|reasoner|r1)|qwen3|qwq|grok-4)/i.test(
       raw
@@ -508,9 +510,7 @@
   function isStrictReasoningModel(specOrModelId) {
     const raw =
       typeof specOrModelId === 'string'
-        ? specOrModelId.includes(':')
-          ? specOrModelId.slice(specOrModelId.indexOf(':') + 1)
-          : specOrModelId
+        ? stripProviderPrefix(specOrModelId)
         : String(specOrModelId?.model || '');
     return /(?:^|\/)(?:o[134](?:-|$)|deepseek-(?:reasoner|r1)\b|qwq\b)/i.test(raw);
   }
@@ -1941,6 +1941,12 @@
       return { inPerM: 0, outPerM: 0, cacheReadRatio: 0, cacheWriteMul: 1, isFree: true, priceKnown: true };
     }
 
+    // flex 등급은 같은 모델을 입력, 출력, 캐시 모두 절반 값에 쓴다
+    if (m.endsWith(':flex')) {
+      const base = lookupModelPricingPerM({ ...spec, model: m.slice(0, -5) });
+      return { ...base, inPerM: base.inPerM / 2, outPerM: base.outPerM / 2 };
+    }
+
     // OpenRouter 실시간 공식 단가 캐시 우선 참조
     const orMap = loadCachedOpenRouterPricingMap();
     const orHit = orMap.get(m);
@@ -2284,6 +2290,12 @@
     const err = new Error(message);
     err.kind = kind;
     return Object.assign(err, extra);
+  }
+
+  // 'google/모델:flex'는 앱 안에서 쓰는 이름이다. OpenRouter에는 모델과 등급을 나눠 보낸다
+  function openRouterModelFields(model) {
+    const m = String(model || '');
+    return m.endsWith(':flex') ? { model: m.slice(0, -5), service_tier: 'flex' } : { model: m };
   }
 
   async function llmFetch(url, init) {
@@ -2971,7 +2983,7 @@
 
     const runOpenAiCompat = async () => {
       const body = {
-        model: spec.model,
+        ...(isOpenRouter ? openRouterModelFields(modelStr) : { model: spec.model }),
         [tokenKey]: curMaxTokens,
         stream: true,
         messages: buildOaMessages(),
@@ -3210,6 +3222,8 @@
           allowOaTemp = false;
           continue;
         }
+        // 반값 등급에 자리가 없으면 그대로 알린다. 묻지 않고 정가로 바꿔 보내지 않는다
+        if (isOpenRouter && modelStr.endsWith(':flex') && (e.status === 429 || e.status === 503)) e.kind = 'flex-busy';
         throw e;
       }
     }
@@ -3222,6 +3236,7 @@
     REPLY_LENGTH_STEPS,
     THINKING_LEVEL_STEPS,
     normalizeToOpenRouterModel,
+    openRouterModelFields,
     classifyModelFamilyGroup,
     isDeprecatedModelId,
     isDearestNativePrompt,

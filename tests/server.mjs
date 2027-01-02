@@ -35,6 +35,7 @@ async function mockChat(req, res, url) {
   };
   if (mode === 'refuse') return req.socket.destroy();
   if (mode === 'http500') return json(500, { error: { message: 'mock upstream failure' } });
+  if (mode === 'http503') return json(503, { error: { message: 'no flex capacity' } });
   if (mode === 'http402') return json(402, { error: { message: 'Insufficient credits' } });
 
   const reply = url.searchParams.get('reply') || '그가 창가에 섰다.\n\n"비가 오네."\n\n빗소리가 방 안을 채웠다.';
@@ -78,3 +79,4 @@ http.createServer(async (req, res) => {
     res.end(String(e));
   }
 }).listen(PORT, '127.0.0.1', () => console.log(`http://127.0.0.1:${PORT}/`));
+
