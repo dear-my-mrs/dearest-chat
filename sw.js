@@ -36,6 +36,7 @@ const STATIC_ASSETS = [
   './js/recall.js',
   './js/recall-ai.js',
   './js/rp-tools.js',
+  './js/rph-backup.js',
   './js/organizer-guides.js',
   './js/organizer.js',
   './js/rp-helper.js',

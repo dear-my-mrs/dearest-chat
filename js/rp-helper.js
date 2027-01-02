@@ -868,6 +868,39 @@
       .join('\n');
   }
 
+  // 사건 일지는 카드 하나가 사건 하나다. 카드로 옮긴 사건은 일지 글에 남기지 않는다.
+  // 글에도 남겨 두면 카드를 고치거나 지운 뒤에도 옛 내용이 계속 전달된다.
+  const blockHash = (b) => tinyHash(b.heading + b.body).replace(':', '');
+  function restOfLog(text, cards) {
+    const src = String(text || '').replace(/\r\n?/g, '\n');
+    const blocks = O.readLog(src);
+    if (!blocks.some((b) => b.body)) return src.trim();
+    const ids = new Set((cards || []).map((c) => String(c?.id || '').replace(/^ltm_log_\d+_/, '')));
+    const same = new Set((cards || []).map((c) => `${c?.title}|${String(c?.summary || '').replace(/\s+/g, '')}`));
+    return [src.slice(0, blocks[0].start).trim(), ...blocks.filter((b) => !ids.has(blockHash(b)) && !same.has(`${O.heading(b.date, b.title)}|${(b.body || b.title).replace(/\s+/g, '')}`)).map((b) => src.slice(b.start, b.end).trim())].filter(Boolean).join('\n\n');
+  }
+  // 사건 일지를 원본과 같은 글로 보여 주고, 고친 글을 다시 카드로 옮긴다
+  const logTextOf = (mem) => [String(mem?.eventLog || '').trim(), ...(mem?.summaryCards || []).filter((c) => c && (c.title || c.summary)).map((c) => { const d = O.cardDate(c); return `[${d.date || '날짜 미상'}｜${d.title.replace(/[[\]]+/g, ' ')}]\n${String(c.summary || '').trim()}`; })].filter(Boolean).join('\n\n');
+  function writeLogText(mem, text) {
+    const src = String(text || '').replace(/\r\n?/g, '\n');
+    const blocks = O.readLog(src);
+    const free = new Set((mem.summaryCards || []).filter(Boolean));
+    const take = (test) => { for (const c of free) if (test(c)) { free.delete(c); return c; } return null; };
+    const rows = blocks.map((b) => ({ title: O.heading(b.date, b.title), summary: b.body || b.title }));
+    const nameOf = (c) => { const d = O.cardDate(c); return O.heading(d.date, d.title); };
+    const hit = rows.map((r) => take((c) => nameOf(c) === r.title && String(c.summary || '').trim() === r.summary));
+    rows.forEach((r, i) => { hit[i] ||= take((c) => nameOf(c) === r.title); });
+    rows.forEach((r, i) => { hit[i] ||= take((c) => String(c.summary || '').trim() === r.summary); });
+    mem.summaryCards = rows.map((r, i) => {
+      const c = hit[i];
+      if (!c) return { id: `ltm_${Date.now().toString(36)}_${i}`, title: r.title, summary: r.summary, enabled: true, pinned: false, userEdited: true, updatedAt: Date.now() };
+      if (nameOf(c) !== r.title || String(c.summary || '').trim() !== r.summary) Object.assign(c, { title: r.title, summary: r.summary, userEdited: true, updatedAt: Date.now() });
+      return c;
+    });
+    mem.eventLog = (blocks.length ? src.slice(0, blocks[0].start) : src).trim();
+    return [...free];
+  }
+
   // 원본 사건 일지([날짜｜제목] 아래 여러 줄)를 줄마다 쪼개 가져왔던 방은 사건 단위 카드로 다시 묶는다
   function repairLogCards(mem) {
     if (!mem || mem._logCardsFixed || !/^\s*•?\s*\[[^\]\n]*[|｜][^\]\n]*\]\s*$/m.test(String(mem.eventLog || ''))) return;
@@ -882,6 +915,12 @@
 
   function ensureRichMemory(rawMem) {
     repairLogCards(rawMem);
+    if (rawMem && !rawMem._logOnce && rawMem._logCardsFixed !== undefined && rawMem.eventLog) { rawMem.eventLog = restOfLog(rawMem.eventLog, rawMem.summaryCards); rawMem._logOnce = true; }
+    // 예전에 가져온 방의 복선에는 이름 대신 원본의 인물 번호가 들어 있다
+    if (rawMem?.actors?.length && rawMem.threadsList?.some?.((t) => t?.who?.some?.((w) => /^cg_/.test(w)))) {
+      const names = new Map(rawMem.actors.map((a) => [a?.id, a?.name]));
+      for (const t of rawMem.threadsList) if (Array.isArray(t?.who)) t.who = t.who.map((w) => names.get(w) || w).filter((w) => !/^cg_[0-9a-f-]{12,}$/i.test(w));
+    }
     const base = {
       ...createEmptyMemory(),
       ...(rawMem && typeof rawMem === 'object' ? rawMem : {}),
@@ -1037,7 +1076,40 @@
       useRecentBridge: f.useRecentBridge !== false,
       useCharacterSlots: f.useCharacterSlots !== false,
       useExtraRules: f.useExtraRules !== false,
+      useThreads: (f.useThreads ?? f.useSituation) !== false,
+      useTimeline: (f.useTimeline ?? f.useSituation) !== false,
+      useFeelings: f.useFeelings !== false,
+      useSpeech: f.useSpeech !== false,
+      useFacts: f.useFacts !== false,
     };
+  }
+
+  const PEOPLE_FLAGS = ['useFacts', 'useSpeech', 'useFeelings'];
+  function setRpFlag(room, flag, on) {
+    const f = normalizeRpFlags(room);
+    if (PEOPLE_FLAGS.includes(flag) && on && !f.useRelations) { for (const k of PEOPLE_FLAGS) f[k] = false; f.useRelations = true; }
+    if (flag === 'useRelations' && on && !PEOPLE_FLAGS.some((k) => f[k])) for (const k of PEOPLE_FLAGS) f[k] = true;
+    f[flag] = Boolean(on);
+    room.rpFlags = f;
+    return f;
+  }
+
+  // 보낼 때 쓰는 기억. 꺼 둔 관계와 꺼 둔 항목은 저장만 하고 보내지 않는다
+  function sentMemory(room) {
+    const mem = ensureRichMemory(room?.rpMemory);
+    const f = normalizeRpFlags(room);
+    const offRel = (r) => r && (r.enabled === false || !f.useFeelings);
+    if (!mem.relations.some(offRel) && f.useSituation && f.useSummaryCards && f.useThreads && f.useTimeline && f.useSpeech && f.useFacts) return mem;
+    const v = { ...mem };
+    if (!f.useSituation) v.currentSituation = '';
+    if (!f.useSummaryCards) v.eventLog = '';
+    if (!f.useThreads) Object.assign(v, { threadsList: [], foreshadowing: '' });
+    if (!f.useTimeline) Object.assign(v, { timelineList: [], timeline: '' });
+    if (!f.useFacts) Object.assign(v, { facts: [], actors: [] });
+    if (!f.useSpeech) v.speechRows = [];
+    const spoken = speechPairs(v);
+    v.relations = mem.relations.map((r) => (r && !f.useSpeech ? { ...r, speech: '' } : r)).map((r) => (r && !f.useFacts ? { ...r, knows: '', secrets: '' } : r)).map((r) => (offRel(r) ? { ...r, relation: '', trajectory: '', unresolved: '' } : r)).filter((r) => r && (r.relation || r.trajectory || r.unresolved || r.knows || r.secrets || (r.speech && !spoken.has(pairKeyOf(r)))));
+    return v;
   }
 
   function extractRecentAnchor(room) {
@@ -1773,8 +1845,10 @@
       return { mainBlock: '', subBlock: '', stableBlock: '', deltaBlock: '', metrics: emptyMetrics };
     }
 
-    const mem = room?.rpMemory ? ensureRichMemory(room.rpMemory) : null;
-    const flags = normalizeRpFlags(room);
+    const mem = room?.rpMemory ? sentMemory(room) : null;
+    const roomFlags = normalizeRpFlags(room);
+    // 끈 항목은 sentMemory가 이미 비웠다. 하나라도 켜져 있으면 그 묶음을 살핀다
+    const flags = { ...roomFlags, useSituation: roomFlags.useSituation || roomFlags.useSummaryCards || roomFlags.useThreads || roomFlags.useTimeline };
     const resolvedPolicy = String(
       overflowPolicy || prefs?.rpBudgetOverflowPolicy || 'compress_fit'
     ).toLowerCase();
@@ -2978,7 +3052,7 @@
       }
     }
 
-    if (includeDynamicAnchor && flags.useSituation && availableTokens > 30) {
+    if (includeDynamicAnchor && roomFlags.useSituation && availableTokens > 30) {
       const anchor = extractRecentAnchor(room);
       if (anchor && anchor.length <= remainingChars && estimateMemoryTokens(anchor) <= availableTokens) {
         finalMainParts.push(anchor);
@@ -3162,6 +3236,17 @@
     const rels = Array.isArray(mem.relations)
       ? mem.relations.filter((r) => r && (r.from || r.relation || r.knows || r.trajectory || r.unresolved))
       : [];
+    const partChars = (list, pick) => list.reduce((n, x) => n + resolveEnPackedText(mem, pick(x).filter(Boolean).join(' / '), useEnPack).text.length, 0);
+    const relOn = rels.filter((r) => r.enabled !== false);
+    const spokenPairs = speechPairs(mem);
+    const feelingChars = partChars(relOn, (r) => (r.relation || r.trajectory || r.unresolved ? [r.from, r.to, r.relation, r.trajectory, r.unresolved] : []));
+    const speechChars = partChars(mem.speechRows, (r) => (r?.address || r?.reg || r?.note ? [r.from, r.to, r.address, r.reg, r.note] : [])) + partChars(rels.filter((r) => r.speech && !spokenPairs.has(pairKeyOf(r))), (r) => [r.speech]);
+    const factChars = partChars(mem.actors.filter((a) => a?.name && !a.isPlayer), (a) => (a.role || a.profile ? [a.name, a.role, a.profile] : [])) + partChars(mem.facts.filter((f) => f && f.enabled !== false && f.statement), (f) => [f.title, f.statement]) + partChars(rels, (r) => [r.knows, r.secrets]);
+    const textChars = (s) => resolveEnPackedText(mem, s || '', useEnPack).text.trim().length;
+    const stateChars = textChars(mem.currentSituation);
+    const logChars = textChars(mem.eventLog);
+    const threadChars = textChars(openThreadsText);
+    const timelineChars = textChars(tlineText);
     const relRawChars = rels.reduce(
       (acc, r) =>
         acc +
@@ -3176,18 +3261,7 @@
         14,
       0
     );
-    const relChars = rels.reduce(
-      (acc, r) =>
-        acc +
-        String(r.from || '').length +
-        String(r.to || '').length +
-        resolveEnPackedText(mem, [r.relation, r.trajectory, r.unresolved].filter(Boolean).join(' / '), useEnPack).text.length +
-        String(r.speech || '').length +
-        resolveEnPackedText(mem, r.knows || '', useEnPack).text.length +
-        resolveEnPackedText(mem, r.secrets || '', useEnPack).text.length +
-        14,
-      0
-    );
+    const relChars = (flags.useFeelings ? feelingChars : 0) + (flags.useSpeech ? speechChars : 0) + (flags.useFacts ? factChars : 0);
 
     const charSlotChars = (room?.characterSlots || [])
       .filter((c) => c && c.enabled !== false && c.content)
@@ -3196,7 +3270,8 @@
       .filter((e) => e && e.enabled !== false && e.content)
       .reduce((acc, e) => acc + String(e.title || '').length + String(e.content || '').length + 4, 0);
 
-    const enPackSavedChars = Math.max(0, cardsRawChars + sitRawChars + relRawChars - (cardsChars + sitChars + relChars));
+    const relPackedChars = rels.reduce((n, r) => n + String(r.from || '').length + String(r.to || '').length + String(r.speech || '').length + textChars([r.relation, r.trajectory, r.unresolved].filter(Boolean).join(' / ')) + textChars(r.knows) + textChars(r.secrets) + 14, 0);
+    const enPackSavedChars = useEnPack ? Math.max(0, cardsRawChars + sitRawChars + relRawChars - (cardsChars + sitChars + relPackedChars)) : 0;
     const enPackCount = Object.keys(mem.enPackMap || {}).length;
 
     const loreList = [...(prefs?.globalLorebook || []), ...(room?.lorebook || [])].filter((c) => c && c.enabled !== false && c.body);
@@ -3258,8 +3333,10 @@
     const startSitChars = String(startSet?.situation || '').trim().length;
 
     const memoryOnlyChars =
-      (masterOn && flags.useSummaryCards ? cardsChars : 0) +
-      (masterOn && flags.useSituation ? sitChars : 0) +
+      (masterOn && flags.useSummaryCards ? cardsChars + logChars : 0) +
+      (masterOn && flags.useSituation ? stateChars : 0) +
+      (masterOn && flags.useThreads ? threadChars : 0) +
+      (masterOn && flags.useTimeline ? timelineChars : 0) +
       (masterOn && flags.useRelations ? relChars : 0) +
       (masterOn && flags.useCharacterSlots ? charSlotChars : 0) +
       (masterOn && flags.useExtraRules ? extraRuleChars : 0) +
@@ -3275,6 +3352,13 @@
       cardsActive: activeCards.length,
       cardsChars,
       sitChars,
+      stateChars,
+      logChars,
+      threadChars,
+      timelineChars,
+      feelingChars,
+      speechChars,
+      factChars,
       threadsTotal: mem.threadsList.length,
       threadsOpen: mem.threadsList.filter((t) => t.status !== 'closed' && t.enabled !== false).length,
       timelineCount: mem.timelineList.length,
@@ -6065,7 +6149,8 @@ ${draftContent}
     const cards = [];
 
     // 0) 원본 사건 일지: 대괄호로 묶은 날짜와 제목 한 줄, 그 아래 본문 여러 줄
-    const blocks = O.readEventBlocks(src);
+    const exact = O.readLog(logText);
+    const blocks = exact.some((b) => b.body) ? exact : O.readEventBlocks(src);
     if (blocks.some((b) => b.body)) {
       const norm = (s) => String(s).replace(/[\s[\]|｜]/g, '');
       const pins = new Set([...pinSet].map(norm));
@@ -6073,14 +6158,14 @@ ${draftContent}
       blocks.forEach((b, idx) => {
         const title = O.heading(b.date, b.title);
         const keys = [b.heading, title].map(norm);
-        const ex = keys.some((k) => exs.has(k));
+        const ex = exSet.has(b.key) || keys.some((k) => exs.has(k));
         cards.push({
           id: `ltm_log_${idx + 1}_${tinyHash(b.heading + b.body).replace(':', '')}`,
           title,
           summary: b.body || b.title,
           enabled: !ex,
           excluded: ex,
-          pinned: keys.some((k) => pins.has(k)),
+          pinned: pinSet.has(b.key) || keys.some((k) => pins.has(k)),
           userEdited: false,
           updatedAt: Date.now(),
         });
@@ -6201,7 +6286,7 @@ ${draftContent}
           title,
           type: normType,
           anchor: isAnchor,
-          prot: Boolean(item.prot || item.locked || item.userEdited),
+          prot: Boolean(item.prot || item.locked || item.userEdited || item.userProtected),
           keywords: [...kws].slice(0, 60),
           body,
           enabled: item.enabled !== false,
@@ -6216,12 +6301,18 @@ ${draftContent}
 
   function extractCognitionAndRelationsFromRph(roomObj, cogObj) {
     const actorById = new Map();
+    const nameById = new Map();
     const actors = [];
+    const listed = (kind) => { const ids = cogObj?.state?.catalog?.[kind]; return (x) => !x.archived && (!x.automatic || !Array.isArray(ids) || ids.includes(x.id)); };
+    const actorOn = listed('actors');
+    const factOn = listed('facts');
     for (const a of cogObj?.actors || roomObj?.actors || roomObj?.people || []) {
       if (!a || typeof a !== 'object') continue;
       const id = String(a.id || `act_${actors.length + 1}`);
       const name = String(a.name || a.displayName || '').trim();
       if (!name) continue;
+      nameById.set(id, name);
+      if (!actorOn(a)) continue;
       actorById.set(id, name);
       actors.push({
         id,
@@ -6231,14 +6322,14 @@ ${draftContent}
         profile: String(a.profile || a.summary || a.note || a.description || '').trim(),
         isPlayer: Boolean(a.isPlayer || a.role === 'player' || a.kind === 'pc'),
         pinned: Boolean(a.pinned || a.locked),
-        userEdited: Boolean(a.origin === 'manual' || a.userEdited || a.identityLocked),
+        userEdited: Boolean(a.origin === 'manual' || a.userEdited || a.identityLocked || a.automatic === false),
       });
     }
 
     const resolveName = (val, idFallback) => {
-      if (val && typeof val === 'string' && !/^cg_[0-9a-f]/i.test(val) && !actorById.has(val)) return val.trim();
-      if (idFallback && actorById.has(String(idFallback))) return actorById.get(String(idFallback));
-      if (val && actorById.has(String(val))) return actorById.get(String(val));
+      if (val && typeof val === 'string' && !/^cg_[0-9a-f]/i.test(val) && !nameById.has(val)) return val.trim();
+      if (idFallback && nameById.has(String(idFallback))) return nameById.get(String(idFallback));
+      if (val && nameById.has(String(val))) return nameById.get(String(val));
       return String(val || '').trim();
     };
 
@@ -6271,6 +6362,8 @@ ${draftContent}
       const to = resolveName(r.target || r.to, r.targetActorId || r.toActorId);
       if (!from && !to) continue;
       const rec = ensurePair(from, to);
+      if (r.id) rec.id = String(r.id);
+      if (r.enabled === false) rec.enabled = false;
       const curVal = String(r.current || r.summary || r.relation || r.status || r.feeling || '').trim();
       if (curVal) rec.relation = curVal;
       if (r.trajectory) rec.trajectory = String(r.trajectory).trim();
@@ -6282,7 +6375,7 @@ ${draftContent}
 
     const speechRows = [];
     for (const sp of roomObj?.speechRelations || roomObj?.speech || []) {
-      if (!sp || typeof sp !== 'object') continue;
+      if (!sp || typeof sp !== 'object' || sp.active === false) continue;
       const from = resolveName(sp.speaker || sp.from, sp.speakerActorId);
       const to = resolveName(sp.target || sp.to, sp.targetActorId) || '유저';
       if (!from) continue;
@@ -6332,7 +6425,7 @@ ${draftContent}
     const facts = [];
 
     rawFacts.forEach((f, idx) => {
-      if (!f || typeof f !== 'object') return;
+      if (!f || typeof f !== 'object' || !factOn(f)) return;
       const stmt = String(f.statement || f.fact || f.summary || f.content || '').trim();
       if (!stmt) return;
       const whoOf = (x) => resolveName(typeof x === 'string' ? x : x?.who || x?.actorId || '');
@@ -6346,7 +6439,7 @@ ${draftContent}
         }))
         .filter((c) => c.hider || c.target);
       for (const c of rawConcealments) {
-        if (!c || c.active === false || !c.factId || String(c.factId) !== String(f.id)) continue;
+        if (!c || c.active === false || !c.factId || String(c.factId) !== String(f.id) || !nameById.has(c.holderId) || !nameById.has(c.targetId)) continue;
         const scope = String(c.scope || '').trim();
         concs.push({ hider: resolveName('', c.holderId), target: resolveName('', c.targetId), strategy: scope || '숨김', scope, active: true });
       }
@@ -6362,9 +6455,9 @@ ${draftContent}
         ...detailKnow,
         ...knowOf(String(f.id)),
         concealments: concs,
-        enabled: f.enabled !== false,
-        pinned: Boolean(f.pinned || f.locked),
-        userEdited: Boolean(f.origin === 'manual' || f.userEdited),
+        enabled: f.enabled !== false && f.injectionMode !== 'exclude',
+        pinned: f.injectionMode ? f.injectionMode === 'always' : Boolean(f.pinned || f.locked),
+        userEdited: Boolean(f.origin === 'manual' || f.userEdited || f.automatic === false),
       });
       if (title) return; // 사실마다 아는 사람이 적혀 있으므로 관계 메모에 되풀이하지 않는다
 
@@ -6419,12 +6512,13 @@ ${draftContent}
       secrets: [...new Set(r.secretsList)].join('; '),
       pinned: r.pinned,
       userEdited: r.userEdited,
+      ...(r.enabled === false ? { enabled: false } : {}),
     }));
 
-    return { actors, facts, speechRows, relations };
+    return { actors, facts, speechRows, relations, nameById };
   }
 
-  function normalizeRphThreads(rawThreads) {
+  function normalizeRphThreads(rawThreads, nameById = new Map()) {
     if (!Array.isArray(rawThreads)) return parseThreadsTextToList(String(rawThreads || ''));
     return rawThreads
       .filter((t) => t && (t.title || t.summary || t.detail))
@@ -6433,7 +6527,7 @@ ${draftContent}
         kind: String(t.kind || 'foreshadow'),
         title: String(t.title || t.summary || `복선 ${idx + 1}`).trim(),
         detail: String(t.detail || (t.title && t.summary && t.title !== t.summary ? t.summary : '') || '').trim(),
-        who: Array.isArray(t.who) ? t.who.map((w) => String(w).trim()).filter(Boolean) : [],
+        who: Array.isArray(t.who) ? t.who.map((w) => String(nameById.get(String(w)) || w).trim()).filter((w) => w && !/^cg_[0-9a-f-]{12,}$/i.test(w)) : [],
         due: String(t.due || '').trim(),
         status: t.status === 'closed' ? 'closed' : 'open',
         closedType: O.closeWord(t.kind, t.closed?.type || t.closedType),
@@ -6464,7 +6558,25 @@ ${draftContent}
       }));
   }
 
-  function parseRpHelperFile(rawText, fileName = '') {
+  // 원본은 방마다 전달할 항목을 켜고 끈다 (slots.enabled, injectionPolicy, loreConfig, relationshipConfig, speechConfig)
+  function rphFlags(r) {
+    const pol = r?.injectionPolicy || {};
+    const slotOn = (id, k) => pol[k] !== 0 && (r.slots || []).find((s) => s?.id === id)?.enabled !== false;
+    return {
+      useSituation: slotOn('currentState', 'currentStateEvery'),
+      useSummaryCards: slotOn('logSummary', 'logEvery'),
+      useThreads: pol.threadsEvery !== 0,
+      useTimeline: pol.timelineEvery !== 0,
+      useLorebook: pol.loreEvery !== 0 && r?.loreConfig?.enabled !== false,
+      useFeelings: r?.relationshipConfig?.enabled !== false,
+      useSpeech: r?.speechConfig?.enabled !== false,
+      useFacts: pol.cognitionEvery !== 0,
+      useCharacterSlots: pol.characterEvery !== 0,
+      useExtraRules: pol.extraEvery !== 0,
+    };
+  }
+
+  function parseRpHelperFile(rawText, fileName = '', { names = null } = {}) {
     let data;
     if (rawText && typeof rawText === 'object') {
       data = rawText;
@@ -6527,6 +6639,7 @@ ${draftContent}
       const cogs = Array.isArray(rootObj.cognitionRooms) ? rootObj.cognitionRooms : [];
       const libs = Array.isArray(rootObj.characterLibraries) ? rootObj.characterLibraries : [];
       const allLoreCards = libs.flatMap((lb) => extractLoreCardsFromLibrary(lb));
+      const everyName = new Map(names || cogs.flatMap((c) => (Array.isArray(c?.actors) ? c.actors : []).map((a) => [String(a?.id), String(a?.name || '').trim()])));
 
       const parsedRooms = rawRoomsArr.map((r, idx) => {
         const slots = Array.isArray(r.slots) ? r.slots : [];
@@ -6542,7 +6655,7 @@ ${draftContent}
             characterSlots.push({
               id: String(s.id || `cs_${characterSlots.length + 1}`),
               title: String(s.title || s.name || '캐릭터').trim(),
-              keywords: Array.isArray(s.keywords) ? s.keywords : [],
+              keywords: [s.keywords, s.aliases].find((x) => Array.isArray(x) && x.length) || [],
               content: body,
               alwaysOn: s.alwaysOn !== false,
               enabled: s.enabled !== false,
@@ -6571,10 +6684,11 @@ ${draftContent}
             activePackSet.has(String(lb?.scopeId || ''))
         );
         const loreCards = roomLibs.flatMap((lb) => extractLoreCardsFromLibrary(lb));
-        const { actors, facts, speechRows, relations } = extractCognitionAndRelationsFromRph(r, cog);
+        const { actors, facts, speechRows, relations, nameById } = extractCognitionAndRelationsFromRph(r, cog);
+        for (const [id, name] of everyName) if (!nameById.has(id)) nameById.set(id, name);
 
         const currentSituation = decodeRphStateSlotContent(getSlot('currentState') || r.currentSituation || '');
-        const eventLog = getSlot('logSummary') || String(r.eventLog || '').trim();
+        const eventLog = String(slots.find((s) => s?.id === 'logSummary')?.content || '') || String(r.eventLog || '').trim();
         const pinnedKeys = Array.isArray(r.autoLogPinnedKeys) ? r.autoLogPinnedKeys : [];
         const excludedKeys = Array.isArray(r.autoLogExcludedKeys) ? r.autoLogExcludedKeys : [];
 
@@ -6587,7 +6701,7 @@ ${draftContent}
           summaryCards = extractSummaryCardsFromEventLog(eventLog, pinnedKeys, excludedKeys);
         }
 
-        const threadsList = normalizeRphThreads(r.threads);
+        const threadsList = normalizeRphThreads(r.threads, nameById);
         const timelineList = normalizeRphTimeline(r.timeline);
         const committedTurns = Array.isArray(r.autoMemory?.committedTurns) ? r.autoMemory.committedTurns.map(String) : [];
         const memoryCursorMessageId = String(
@@ -6612,11 +6726,14 @@ ${draftContent}
           chatId: String(r.chatId || `rph_${idx + 1}`),
           apiChatId: String(r.apiChatId || ''),
           storyId: String(r.storyId || r.characterId || ''),
-          title: String(r.title || r.roomTitle || r.characterName || r.storyTitle || r.name || `채팅방 ${idx + 1}`).trim(),
+          title: String(r.backupDisplayName || r.title || r.roomTitle || r.characterName || r.storyTitle || r.name || r.label || `채팅방 ${idx + 1}`).trim(),
+          savedAt: Date.parse(r.updatedAt) || 0,
+          rpFlags: rphFlags(r),
           rpMemory: ensureRichMemory({
             summaryCards,
             currentSituation,
-            eventLog,
+            eventLog: restOfLog(eventLog, summaryCards),
+            _logCardsFixed: true,
             foreshadowing: formatThreadsToText(threadsList, { includeClosed: false }),
             threadsList,
             timeline: formatTimelineToText(timelineList),
@@ -6744,6 +6861,60 @@ ${draftContent}
     }
 
     throw new Error('인식할 수 없는 RP 도우미 파일 형식입니다. (RP도우미_백업.json / 자료집 팩 / 재정리 JSON 지원)');
+  }
+
+  const turnOfMessage = (room, id) => {
+    const rows = (Array.isArray(room?.turns) ? room.turns : []).filter((t) => !t?.prologue);
+    const is = (x) => x && String(x) === id;
+    return id ? rows.findLastIndex((t) => is(t.user?.messageId) || is(t.messageId) || (t.replies || []).some((r) => is(r?.messageId))) + 1 : 0;
+  };
+  // 백업에 없는 이 기기의 자료, 캐릭터 항목, 기타 항목은 지우지 않고 그대로 둔다
+  function restoreRoomFromRph(room, item, { previous = null } = {}) {
+    ensureRoomRpFields(room);
+    const inc = ensureRichMemory(JSON.parse(JSON.stringify(item.rpMemory)));
+    const total = countConfirmedRoomTurns(room);
+    const [mem, obs] = [inc.memoryCursorMessageId, inc.observeCursorMessageId].map((id) => turnOfMessage(room, id));
+    const all = Math.min(Number(inc.lastSummarizedTurn) || 0, total) || (inc.summaryCards.length || inc.currentSituation ? total : 0);
+    inc.lastMemorySummarizedTurn = mem || all;
+    inc.lastObserveSummarizedTurn = obs || mem || all;
+    inc.lastSummarizedTurn = Math.max(inc.lastMemorySummarizedTurn, inc.lastObserveSummarizedTurn);
+    inc.updatedAt = Number(item.savedAt) || Date.now();
+    room.rpMemory = inc;
+    delete room._rpFullBase;
+    delete room._rpStableSnapCache;
+    const join = (now, next, was, text) => {
+      const ids = new Set([...(next || []), ...(was || [])].map((x) => String(x?.id)));
+      const texts = new Set((next || []).map((x) => `${x?.title}|${String(x?.[text] || '').trim()}`));
+      return [...(next || []).map((x) => JSON.parse(JSON.stringify(x))), ...(now || []).filter((x) => x && !x.auto && !ids.has(String(x.id)) && !texts.has(`${x.title}|${String(x[text] || '').trim()}`))];
+    };
+    room.lorebook = join(room.lorebook, item.loreCards, previous?.loreCards, 'body');
+    room.characterSlots = join(room.characterSlots, item.characterSlots, previous?.characterSlots, 'content');
+    room.extraRules = join(room.extraRules, item.extraRules, previous?.extraRules, 'content');
+    room.rpFlags = { ...(room.rpFlags || {}), ...(item.rpFlags ? { useRelations: true, ...item.rpFlags } : {}) };
+    for (const k of ['roomMemo', 'userNote', 'coachCharacterMemo']) if (!String(room[k] || '').trim() && String(item[k] || '').trim()) room[k] = item[k];
+    if (!room.rpCoachMsgs?.length && item.rpCoachMsgs?.length) room.rpCoachMsgs = item.rpCoachMsgs.map((m) => ({ ...m }));
+    if (item.chatId) room.sourceChatId = item.chatId;
+    if (item.apiChatId) room.apiChatId = item.apiChatId;
+    return room;
+  }
+
+  // 방마다 켜고 끈 전달 항목을 원본의 자리로 되돌린다. 바뀐 스위치만 적는다
+  function roomSettingsToRph(room, src, base) {
+    const now = normalizeRpFlags(room);
+    const was = base?.rpFlags ? normalizeRpFlags({ rpFlags: base.rpFlags }) : normalizeRpFlags({});
+    const diff = (k) => now[k] !== was[k];
+    const out = {};
+    const pol = {};
+    for (const [flag, key] of [['useSituation', 'currentStateEvery'], ['useSummaryCards', 'logEvery'], ['useThreads', 'threadsEvery'], ['useTimeline', 'timelineEvery'], ['useLorebook', 'loreEvery'], ['useFacts', 'cognitionEvery'], ['useCharacterSlots', 'characterEvery'], ['useExtraRules', 'extraEvery']]) if (diff(flag)) pol[key] = now[flag] ? 1 : 0;
+    // 인물 항목 전체 스위치는 원본에 없으므로 원본의 세 스위치를 함께 끈 것과 같다
+    const people = (k) => now[k] && now.useRelations;
+    const peopleWas = (k) => was[k] && was.useRelations;
+    if (people('useFacts') !== peopleWas('useFacts')) pol.cognitionEvery = people('useFacts') ? 1 : 0;
+    if (Object.keys(pol).length) out.injectionPolicy = { version: 3, currentStateEvery: 1, cognitionEvery: 1, logEvery: 1, loreEvery: 1, characterEvery: 1, extraEvery: 1, ...(src?.injectionPolicy || {}), ...pol };
+    if (people('useFeelings') !== peopleWas('useFeelings')) out.relationshipConfig = { ...(src?.relationshipConfig || {}), enabled: people('useFeelings') };
+    if (people('useSpeech') !== peopleWas('useSpeech')) out.speechConfig = { version: 1, ...(src?.speechConfig || {}), enabled: people('useSpeech') };
+    if (diff('useLorebook')) out.loreConfig = { ...(src?.loreConfig || {}), enabled: now.useLorebook };
+    return out;
   }
 
   // 가져온 RP 도우미 방 데이터를 실제 대화방에 무손실 병합 & memoryCursor 기반 lastSummarizedTurn 정확 해석 (중복 재요약 0%!)
@@ -7311,6 +7482,11 @@ ${draftContent}
     askRpCoach,
     parseRpHelperFile,
     mergeRpHelperRoomDataIntoRoom,
+    restoreRoomFromRph,
+    roomSettingsToRph,
+    logTextOf,
+    writeLogText,
+    setRpFlag,
     buildRpHelperBackupJson,
     buildLorePackJson,
     buildRpHelperReadableTxt,

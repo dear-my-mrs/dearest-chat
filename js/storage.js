@@ -1977,6 +1977,7 @@
   async function deleteRoom(roomId) {
     await idbDelete('rooms', roomId);
     global.DearestRecallAi?.forget(roomId);
+    global.DearestRphBackup?.forget(roomId);
     await idbDelete('kv', `rpHistory:${roomId}`).catch(() => {});
     clearEntityDirtyForCloud('room', roomId, Number.MAX_SAFE_INTEGER);
     if (isGDriveConfigured()) {

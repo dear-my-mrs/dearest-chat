@@ -39,7 +39,7 @@ test('폰의 RP 도우미 수정 칸은 글이 잘리지 않고, 고친 값이 �
 
   for (const sub of ['speech', 'relationships']) {
     await page.evaluate((s) => [...document.querySelectorAll('.rph-sw-body button')].find((b) => Object.values(b.dataset).includes(s)).click(), sub);
-    await expect(page.locator(sub === 'speech' ? '[data-rrel-sp="0"]' : '[data-rrel-traj="0"]')).toBeVisible();
+    await expect(page.locator(sub === 'speech' ? '[data-rsp-address="0"]' : '[data-rrel-traj="0"]')).toBeVisible();
     expect(await cut(page)).toEqual([]);
   }
   await press(page, '[data-rphtab="threads"]');

@@ -33,7 +33,7 @@
   // ==================== 정리 기록 ====================
   const HISTORY_MAX = 25; // 되감을 때 쓰는 수. 화면에는 원본처럼 최근 10회만 보인다
   const HISTORY_SHOWN = 10;
-  const REASON = { auto: '자동 정리', manual: '지금 정리', rebuild: '처음부터 정리 적용', paste: '직접 붙여넣기 적용', reset: '기억 비우기' };
+  const REASON = { auto: '자동 정리', manual: '지금 정리', rebuild: '처음부터 정리 적용', paste: '직접 붙여넣기 적용', reset: '기억 비우기', restore: '백업 복원' };
   const historyKey = (roomId) => `rpHistory:${roomId}`;
   const progressOf = (m) => Math.max(Number(m?.lastSummarizedTurn) || 0, Number(m?.lastMemorySummarizedTurn) || 0);
 

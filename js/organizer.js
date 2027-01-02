@@ -105,6 +105,55 @@
     return out.map((b) => ({ date: b.date, title: b.title || '사건', heading: b.heading, lines: b.lines, body: b.lines.join('\n') }));
   }
 
+  // 원본 CrChronicle.readBlocks와 같은 규칙. 고정과 제외에 쓰는 key까지 같고, 본문은 글자 그대로 둔다
+  const CUE = /(?:\d\s*(?:년|월|일|시|분|초|주|개월|세기|기|력|째)|오늘|어제|그제|내일|모레|당일|그날|다음\s*날|전날|직전|직후|이후|이전|사흘|나흘|며칠|아침|오전|오후|저녁|밤|새벽|정오|무렵|시점|계절|봄|여름|가을|겨울|축제|즉위|재위|창세|개국|제국력|왕국력|성력|마력|황력)/iu;
+  const ERA = 'B\\.?[ \\t]*C\\.?(?:[ \\t]*E\\.?)?|A\\.?[ \\t]*D\\.?|C\\.?[ \\t]*E\\.?|기원전|서기';
+  const ERA_HEAD = new RegExp(`^((${ERA})[ \\t]*(\\d{1,6})(?:년)?(?:[ \\t]*(\\d{1,2})월[ \\t]*(\\d{1,2})일)?(?:[ \\t]*[~～](?:[ \\t]*(?:${ERA}[ \\t]*)?\\d{1,6}(?:년)?(?:[ \\t]*\\d{1,2}월[ \\t]*\\d{1,2}일)?)?)?)(?:[ \\t]*[-–—|｜][ \\t]*(.+))?$`, 'i');
+  const fnv36 = (s) => {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return (h >>> 0).toString(36);
+  };
+  const two = (n) => String(n).padStart(2, '0');
+  function logHead(inner, idx, head) {
+    let m = inner.match(/^((?:(\d{1,6})년[ \t]*)?(\d{1,2})월[ \t]*(\d{1,2})일)(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+    if (m) return { date: m[1], title: m[5], dateKey: `${Number(m[2]) || 'x'}-${two(Number(m[3]))}-${two(Number(m[4]))}` };
+    m = inner.match(/^((\d{4,6})[-/.](\d{1,2})[-/.](\d{1,2}))(?:[ \t]*(?:[|｜–—]|-)[ \t]*(.+))?$/);
+    if (m) {
+      const [y, mo, d] = [m[2], m[3], m[4]].map(Number);
+      const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+      if (mo < 1 || mo > 12 || d < 1 || d > [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1]) return null;
+      return { date: m[1], title: m[5], dateKey: `${y || 'x'}-${two(mo)}-${two(d)}` };
+    }
+    m = inner.match(/^((\d{1,6})년)(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+    if (m) return { date: m[1], title: m[3], dateKey: `year-${Number(m[2])}-${fnv36(str(m[3]) || head)}` };
+    m = inner.match(/^(날짜[ \t]*(?:미상|미정|불명|없음))(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+    if (m) return { date: '', title: m[2], dateKey: `unknown-${idx}-${fnv36(head)}` };
+    m = inner.match(ERA_HEAD);
+    if (m) return { date: str(m[1]), title: m[6], dateKey: `era-${str(m[1]).toLowerCase().replace(/\s+/g, '')}` };
+    const pipe = inner.match(/^시점:[ \t]*(.+?)[ \t]+\|[ \t]+(.+)$/) || inner.match(/^(.+?)[ \t]*[|｜][ \t]*(.+)$/);
+    const dash = pipe ? null : inner.match(/^(.+?)[ \t]*[-–—][ \t]*(.+)$/);
+    m = pipe || (dash && CUE.test(dash[1].normalize('NFKC').trim()) ? dash : null);
+    return m ? { date: str(m[1]), title: m[2], dateKey: `custom-${str(m[1]).normalize('NFKC').toLowerCase().replace(/\s+/g, '')}` } : null;
+  }
+  function readLog(text) {
+    const src = String(text ?? '').replace(/\r\n?/g, '\n');
+    const heads = [];
+    for (let at = 0; at < src.length; ) {
+      const nl = src.indexOf('\n', at);
+      const end = nl < 0 ? src.length : nl;
+      const t = src.slice(at, end).trim();
+      const inner = t.length >= 3 && t[0] === '[' && t.endsWith(']') ? t.slice(1, -1).trim() : '';
+      const h = inner && !inner.includes(']') ? logHead(inner, heads.length, t) : null;
+      if (h) heads.push({ ...h, heading: t, start: at, lineEnd: end });
+      at = end + 1;
+    }
+    return heads.map((h, i) => {
+      const end = heads[i + 1]?.start ?? src.length;
+      return { date: h.date, title: str(h.title) || '사건', heading: h.heading, key: `${h.dateKey}-${fnv36(h.heading)}`, start: h.start, end, body: src.slice(h.lineEnd, end).trim() };
+    });
+  }
+
   // ---------- 인지: 사실마다 누가 어디까지 아는지 ----------
   const KNOW = [
     ['knows', '알고 있음'],
@@ -493,7 +542,6 @@
       // 사건을 없던 일로 하는 것은 사용자가 직접 바로잡은 글이 있을 때만 받는다
       if (i >= 0 && !locked(cards[i]) && proof.length >= 2 && refs.userText?.includes(proof)) gone.add(cards[i]);
     }
-    const logLines = [];
     for (const row of arr(m.events?.additions)) {
       const summary = str(row?.summary);
       if (!summary || !str(row?.title)) continue;
@@ -508,10 +556,8 @@
         continue;
       }
       cards.push({ id: newId('ltm'), title, summary, enabled: true, pinned: false, userEdited: false, sourceTurnStart: Math.max(1, from + 1), sourceTurnEnd: turn, updatedAt: Date.now() });
-      logLines.push(`• [${dateText(row.date) || UNKNOWN}] ${flat(row.title)}`);
     }
     out.summaryCards = cards.filter((c) => !gone.has(c));
-    if (!lockedText.eventLog && logLines.length) out.eventLog = [str(prev.eventLog), ...logLines].filter(Boolean).join('\n');
 
     // 현재 상황
     if (!lockedText.currentSituation && m.state && typeof m.state === 'object') {
@@ -780,6 +826,8 @@
     readSections,
     writeSections,
     readEventBlocks,
+    readLog,
+    cardDate,
     heading,
     closeWord,
     factKnow,
