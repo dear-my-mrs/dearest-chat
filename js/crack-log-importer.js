@@ -566,8 +566,8 @@
           rpMem.summaryCards = rpMem.summaryCards || [];
           rpMem.summaryCards.push({
             id: String((typeof m === 'object' && (m._id || m.id)) || `ltm_crack_${mi + 1}`),
-            title: title.slice(0, 32),
-            summary: summary.slice(0, 420),
+            title: title.slice(0, 120),
+            summary,
             enabled: true,
             pinned: Boolean(typeof m === 'object' && m.pinned),
             userEdited: false,

@@ -1002,7 +1002,16 @@
     const activeRoomLore = findTriggeredKeywords(
       scanText,
       (room?.lorebook || []).filter((c) => !c?.anchor)
-    ).slice(0, 4);
+    )
+      // 원본처럼 지금 장면에 더 많이, 더 최근에 나온 자료부터 4개를 고른다
+      .map((c) => {
+        const low = scanText.toLowerCase();
+        const at = c.keywords.map((k) => (k ? low.lastIndexOf(String(k).toLowerCase()) : -1)).filter((i) => i >= 0);
+        return { c, n: at.length, last: Math.max(...at) };
+      })
+      .sort((a, b) => b.n - a.n || b.last - a.last)
+      .slice(0, 4)
+      .map((x) => x.c);
     const activeDynamicCharSlots =
       room?.rpFlags?.useCharacterSlots === false
         ? []

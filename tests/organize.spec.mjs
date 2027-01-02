@@ -96,7 +96,7 @@ test('자동 인물 정리가 잘리면 받은 인물을 저장하고, 매 턴�
   expect(mem.relations.map((r) => r.from)).toEqual(['클로이']);
   expect(mem.lastObserveSummarizedTurn).toBe(8);
   expect(mem.lastSummaryMeta.errorMessage).toContain('받은 데까지만');
-  expect((await organized()).map((x) => [isObserve(x), x.body.max_tokens])).toEqual([[true, 8192]]);
+  expect((await organized()).map((x) => [isObserve(x), x.body.max_tokens])).toEqual([[true, 16384]]);
 
   await api.set({ summaryReply: full });
   await send(page, '인사를 했다.');

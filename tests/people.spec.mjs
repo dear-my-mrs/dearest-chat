@@ -75,14 +75,14 @@ test('자동 정리 요청은 인물 신상을 적게 하고 고칠 카드의 �
     const room = { id: 'x', turns: [t(1), t(2), t(3)], rpMemory: { summaryCards: [{ id: 'c', title: '이웃', summary: `${'가'.repeat(150)} 끝에 적힌 이름은 클로이다.`, enabled: true }], actors: [{ name: '클로이', role: '앞집 아이' }] } };
     return Object.fromEntries(['all', 'observe', 'memory'].map((scope) => [scope, window.DearestRpHelper.buildSummaryPromptForRoom({ story: {}, room, persona: {}, scope }).prompt]));
   });
-  for (const s of ['all', 'observe']) { expect(p[s]).toContain('인물 신상:'); expect(p[s]).toContain('"role":"앞집 아이"'); expect(p[s]).toContain('"actors": ['); }
+  for (const s of ['all', 'observe']) { expect(p[s]).toContain('[나이·생일]'); expect(p[s]).toContain('"identity":"앞집 아이"'); expect(p[s]).toContain('"people_upsert":['); }
   for (const s of ['all', 'memory']) expect(p[s]).toContain('끝에 적힌 이름은 클로이다.');
-  expect(p.memory).not.toContain('인물 신상:');
+  expect(p.memory).not.toContain('people_upsert');
 });
 
 test('나이가 적힌 기억은 영어로 줄이지 않고, 만 나이를 바꾸지 말라고 알린다', async ({ page }) => {
   const m = { summaryCards: [{ id: 'c1', title: '쌍둥이', summary: '하린의 쌍둥이 아이들은 만 3세이고 어린이집에 다닌다.', enabled: true }, { id: 'c2', title: '창고', summary: '가브리엘은 창고 열쇠를 하린에게 맡겼다.', enabled: true }], relations: [], facts: [{ id: 'f1', statement: '쌍둥이는 올해 세 살이고 생일이 같다.', enabled: true }] };
-  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: m }, prefs: { ...full(50000), rpEnPackEnabled: true, _v534EnPackDefaultOn: true } });
+  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: m }, prefs: { ...full(50000), rpEnPackEnabled: true, _v5511EnPackOff: true } });
   await page.evaluate(() => {
     const RP = window.DearestRpHelper;
     const room = window.__dearestPainterBridge.state.rooms.find((r) => r.id === 'room1');
@@ -110,7 +110,7 @@ test('잘못 저장된 나이는 자동 정리가 바로잡고, 직접 고친 �
     const turn = (i) => ({ id: `t${i}`, user: { content: '말' }, activeIdx: 0, replies: [{ content: '답' }] });
     const prompts = ['observe', 'all'].map((scope) => RP.buildSummaryPromptForRoom({ story: {}, room: { id: 'x', turns: [turn(1), turn(2)], rpMemory: prev }, persona: {}, scope }).prompt);
     const out = RP.parseSummaryReplyToMemory(JSON.stringify({ actors: [{ name: '클로이', role: '앞집 아이, 다섯 살' }], facts: [{ statement: '쌍둥이는 만 3세다.', knows: ['하린'], replaces: '쌍둥이는 다섯 살이다.' }, { statement: '클로이는 만 3세다.', replaces: '클로이는 여섯 살이다.' }, { statement: '비가 온다.', replaces: '없는 문장' }] }), prev, 40, 36, { scope: 'observe' });
-    return { seen: prompts.map((p) => p.includes('쌍둥이는 다섯 살이다.') && p.includes('"replaces"') && p.includes('한국식 나이로 바꾸지')), role: out.actors[0].role, facts: out.facts.map((f) => f.statement), ids: new Set(out.facts.map((f) => f.id)).size };
+    return { seen: prompts.map((p) => p.includes('쌍둥이는 다섯 살이다.') && p.includes('같은 ref로 바로잡은') && p.includes('한국식 나이로 바꾸지')), role: out.actors[0].role, facts: out.facts.map((f) => f.statement), ids: new Set(out.facts.map((f) => f.id)).size };
   });
   expect(r.seen).toEqual([true, true]);
   expect(r.role).toBe('앞집 아이, 만 3세');

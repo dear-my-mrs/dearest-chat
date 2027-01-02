@@ -367,7 +367,7 @@
     rpSummarizerModel: 'auto_cheap',
     rpCoachEngine: 'auto_cheap',
     rpCopyMemoryOnBranch: true,
-    rpEnPackEnabled: true,
+    rpEnPackEnabled: false, // 원본 기본값
     rpFallbackApiModel: 'openrouter:google/gemini-3.5-flash-lite',
     colabBridgeUrl: '',
     oocChips: RP.DEFAULT_OOC_CHIPS,
@@ -918,9 +918,10 @@
       state.prefs._v53HlAndRphMigrated = true;
       prefsMigrated = true;
     }
-    if (!state.prefs._v534EnPackDefaultOn) {
-      state.prefs.rpEnPackEnabled = true;
-      state.prefs._v534EnPackDefaultOn = true;
+    // 예전 버전이 모두에게 켜 두었던 영문 압축을 원본 기본값(꺼짐)으로 한 번 되돌린다
+    if (!state.prefs._v5511EnPackOff) {
+      state.prefs.rpEnPackEnabled = false;
+      state.prefs._v5511EnPackOff = true;
       prefsMigrated = true;
     }
     if (!state.prefs._v538UserNoteDefaultOn) {
@@ -5244,6 +5245,7 @@
           if (!merged) return;
           await RT.saveCheckpoint(room, prevMemBackup, merged, 'auto');
           room.rpMemory = merged;
+          RP.settleLore(room);
           room._rpNeedsRefresh = false;
           room._rpRetryPending = false;
           room._rpRetryCount = 0;
@@ -6249,7 +6251,7 @@
   function openManualZeroSummaryModal({ story, room, persona, scope = 'all', onApplied = null }) {
     const normScope = scope === 'memory' ? 'memory' : scope === 'observe' ? 'observe' : 'all';
     const scopeTitle = normScope === 'memory' ? '기억만' : normScope === 'observe' ? '인물만' : '기억·인물 전체';
-    const { prompt: summaryPrompt, births, prevMem, totalTurns, fromTurn, summarizedRangeCount } = RP.buildSummaryPromptForRoom({
+    const { prompt: summaryPrompt, refs, userName, births, prevMem, totalTurns, fromTurn, summarizedRangeCount } = RP.buildSummaryPromptForRoom({
       story,
       room,
       persona,
@@ -6317,9 +6319,10 @@
         return;
       }
       try {
-        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births });
+        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births, refs, userName, lorebook: room.lorebook });
         await RT.saveCheckpoint(room, prevMem, nextMem, 'paste');
         room.rpMemory = nextMem;
+        RP.settleLore(room);
         room.rpMemoryEnabled = true;
         await S.saveRoom(room);
         closeModal();
@@ -7668,7 +7671,8 @@
     let curTab = legacyTabAlias[initialTab] || initialTab || 'check';
     let memSub = 'state'; // 기억 탭은 항상 '현재 상황'(state)으로 기본 진입!
     let cogSub = 'people'; // people | speech | relationships | chars
-    let cogViewMode = 'list'; // list | dossier | graph
+    let factEditId = ''; // 누가 아는지 고치고 있는 사실
+let cogViewMode = 'list'; // list | dossier | graph
     let bridgeSub = 'tuning'; // tuning | notes | rewrite | prev
     let setSub = initialTab === 'settings_adv' ? 'adv' : 'link'; // link | auto | send | memo | adv
     let runScopeMenuOpen = false;
@@ -7759,13 +7763,11 @@
           return;
         }
         try {
-          const baseEmpty = RP.createEmptyMemory();
           const oldMem = RP.ensureRichMemory(room.rpMemory);
-          baseEmpty.summaryCards = (oldMem.summaryCards || []).filter((c) => c && (c.pinned || c.userEdited));
-          baseEmpty.userLockedFields = { ...(oldMem.userLockedFields || {}) };
-          const nextMem = RP.parseSummaryReplyToMemory(raw, baseEmpty, kit.realTurnCount, 0);
+          const nextMem = RP.parseSummaryReplyToMemory(raw, kit.baseMem, kit.realTurnCount, 0, kit.parseOpts);
           await RT.saveCheckpoint(room, oldMem, nextMem, 'rebuild');
           room.rpMemory = nextMem;
+          RP.settleLore(room);
           room.rpMemoryEnabled = true;
           await S.saveRoom(room);
           renderActiveChatRoom();
@@ -7828,6 +7830,7 @@
         if (!merged) throw new Error('정리하는 동안 대화가 바뀌었어요. 다시 정리해 주세요.');
         await RT.saveCheckpoint(room, memBefore, merged, fullRebuild ? 'rebuild' : 'manual');
         room.rpMemory = merged;
+        RP.settleLore(room);
         room.rpMemoryEnabled = true;
         await S.saveRoom(room);
         renderActiveChatRoom();
@@ -8619,15 +8622,15 @@
                           <div class="sw-row sw-stack" data-ltm-card-row="${idx}">
                             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                               <input type="checkbox" class="sw-sw" data-ltm-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
-                              <input class="sw-inp" data-ltm-title="${idx}" maxlength="32" value="${esc(
+                              <input class="sw-inp" data-ltm-title="${idx}" maxlength="120" value="${esc(
                                 c.title || ''
-                              )}" placeholder="제목 (24자 이내)" style="font-weight:700;flex:1;min-width:130px">
+                              )}" placeholder="날짜｜제목" style="font-weight:700;flex:1;min-width:130px">
                               <button type="button" class="ltm-pin-btn ${c.pinned ? 'is-pinned' : ''}" data-ltm-pin="${idx}" title="중요 기억 고정 (자동 정리나 분량 초과 시에도 항상 최우선 유지)">${
                                 c.pinned ? '★ 고정됨' : '☆ 고정'
                               }</button>
                               <button type="button" class="sw-btn danger" data-ltm-del="${idx}">삭제</button>
                             </div>
-                            <textarea class="sw-inp" data-ltm-sum="${idx}" rows="2" maxlength="420" placeholder="기억할 핵심 사건 / 약속 / 관계 변화">${esc(
+                            <textarea class="sw-inp" data-ltm-sum="${idx}" rows="2" maxlength="4000" placeholder="기억할 핵심 사건 / 약속 / 관계 변화">${esc(
                               c.summary || ''
                             )}</textarea>
                           </div>`
@@ -8752,7 +8755,47 @@
               if (!d.speeches.includes(line)) d.speeches.push(line);
             }
           });
+          const FACT_KNOW = { knows: '', doesNotKnow: '' };
+          (mem.facts || []).forEach((f) => {
+            if (!f?.statement || f.enabled === false) return;
+            for (const [k, label] of window.DearestOrganizer.KNOW) {
+              for (const row of f[k] || []) {
+                const d = ensure(row?.who || row);
+                if (d) (k === 'doesNotKnow' ? d.secrets : d.knows).push(`${f.title || f.statement}${k in FACT_KNOW ? '' : ` (${label})`}`);
+              }
+            }
+          });
           return [...byName.values()];
+        };
+        // 아는 것 · 모르는 것: 사실마다 누가 어디까지 아는지 보여 주고 고친다
+        const renderFactRow = (f, idx) => {
+          const KNOW = window.DearestOrganizer.KNOW;
+          const NOTED = ['misbelieves', 'knowsPart']; // 무엇을 잘못 아는지, 어디까지 아는지 적는 상태
+          const names = [...new Set([persona.name, ...actors.map((a) => a?.name), ...KNOW.flatMap(([k]) => (f[k] || []).map((x) => x?.who || x))].map((n) => String(n || '').trim()).filter(Boolean))];
+          const open = factEditId && factEditId === f.id;
+          const at = (nm) => KNOW.find(([k]) => (f[k] || []).some((x) => (x?.who || x) === nm))?.[0] || '';
+          const noteOf = (nm) => { const row = [...(f.misbelieves || []), ...(f.knowsPart || [])].find((x) => x?.who === nm); return row?.believes || row?.part || ''; };
+          const opts = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
+          const know = window.DearestOrganizer.factKnow(f).trim().slice(1, -1);
+          return `
+            <div class="sw-row sw-stack">
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                <input type="checkbox" class="sw-sw" data-rfact-on="${idx}" ${f.enabled !== false ? 'checked' : ''}>
+                <input class="sw-inp" data-rfact-title="${idx}" value="${esc(f.title || '')}" placeholder="정보 이름" style="flex:1;min-width:130px;font-weight:700">
+                <button type="button" class="sw-btn" data-rfact-edit="${idx}">${open ? '닫기' : '아는 사람 편집'}</button>
+                <button type="button" class="sw-btn danger" data-rfact-del="${idx}">삭제</button>
+              </div>
+              <textarea class="sw-inp sw-fit" data-rfact-body="${idx}" rows="1" placeholder="실제 사실">${esc(f.statement || '')}</textarea>
+              ${open
+                ? `${names.map((n) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                    <span class="sw-sub" style="min-width:90px">${esc(n)}</span>
+                    <select class="sw-inp" data-rfk="${esc(n)}" style="flex:1;min-width:110px;max-width:170px"><option value="">확인 안 됨</option>${KNOW.map(([k, label]) => `<option value="${k}" ${at(n) === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
+                    <input class="sw-inp" data-rfn="${esc(n)}" ${NOTED.includes(at(n)) ? '' : 'hidden'} value="${esc(noteOf(n))}" placeholder="오해한 내용 / 아는 부분" style="flex:1;min-width:120px">
+                  </div>`).join('')}
+                  ${(f.concealments || []).map((c, ci) => `<div style="display:flex;gap:6px;align-items:center"><span class="sw-sub" style="flex:1">${esc(c?.hider || '?')} → ${esc(c?.target || '상대')}에게 숨김${c?.scope ? ` · ${esc(c.scope)}` : ''}</span><button type="button" class="sw-btn" data-rfc-del="${ci}">숨김 해제</button></div>`).join('')}
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><select class="sw-inp" id="rphFactHider" style="flex:1;min-width:90px;max-width:170px">${opts}</select><span class="sw-sub">→</span><select class="sw-inp" id="rphFactTarget" style="flex:1;min-width:90px;max-width:170px">${opts}</select><button type="button" class="sw-btn" id="rphBtnFactHide">숨김 추가</button></div>`
+                : know ? `<div class="sw-sub">${esc(know)}</div>` : ''}
+            </div>`;
         };
 
         bodyHtml = `
@@ -8919,7 +8962,12 @@
                                       )
                                       .join('')
                               }
-                            </div>`
+                            </div>
+                            <div class="sw-sec-h">
+                              <span>아는 것 · 모르는 것 (${(mem.facts || []).length}개)</span>
+                              <button type="button" class="sw-btn" id="rphBtnAddFact">+ 정보 추가</button>
+                            </div>
+                            <div class="sw-grp">${(mem.facts || []).map(renderFactRow).join('') || '<div class="sw-row"><div class="sw-sub">아직 적힌 정보가 없습니다.</div></div>'}</div>`
                           : ''
                       }`
                 }
@@ -10543,7 +10591,27 @@
               if (pEl) a.profile = pEl.value.trim();
               if (JSON.stringify([a.name || '', a.role || '', a.profile || '']) !== before) a.userEdited = true;
             });
-          }
+            (mem.facts || []).forEach((f, idx) => {
+              const onEl = document.querySelector(`[data-rfact-on="${idx}"]`);
+              const tEl = document.querySelector(`[data-rfact-title="${idx}"]`);
+              const bEl = document.querySelector(`[data-rfact-body="${idx}"]`);
+              if (!bEl) return;
+              f.enabled = onEl.checked;
+              const before = `${f.title || ''}|${f.statement || ''}`;
+              if (tEl.value.trim() !== (f.title || '')) f.title = tEl.value.trim();
+              if (bEl.value.trim() !== (f.statement || '').trim()) f.statement = bEl.value.trim();
+              if (`${f.title || ''}|${f.statement || ''}` !== before) f.userEdited = true;
+              if (!factEditId || f.id !== factEditId) return;
+              const next = {};
+              document.querySelectorAll('[data-rfk]').forEach((el) => {
+                if (!el.value) return;
+                const who = el.dataset.rfk;
+                const note = [...document.querySelectorAll('[data-rfn]')].find((x) => x.dataset.rfn === who)?.value.trim() || '';
+                (next[el.value] ||= []).push(el.value === 'misbelieves' ? { who, believes: note } : el.value === 'knowsPart' ? { who, part: note } : who);
+              });
+              if (document.querySelector('[data-rfk]')) for (const [k] of window.DearestOrganizer.KNOW) f[k] = next[k] || [];
+            });
+}
         } else if (curTab === 'threads') {
           syncThreadsDraftFromDom();
         } else if (curTab === 'bridge') {
@@ -11279,6 +11347,39 @@
           });
           await S.saveRoom(room);
           paintRph();
+        });
+        $('rphBtnAddFact')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          factEditId = S.uid('fact');
+          mem.facts.push({ id: factEditId, title: '', statement: '', knows: [], doesNotKnow: [], concealments: [], enabled: true, userEdited: true });
+          await S.saveRoom(room);
+          paintRph();
+        });
+        const factAction = (sel, run) =>
+          document.querySelectorAll(sel).forEach((b) => {
+            b.onclick = async () => {
+              await collectRphDraft();
+              run(b);
+              await S.saveRoom(room);
+              paintRph();
+            };
+          });
+        const factOpen = () => mem.facts.find((f) => f.id === factEditId);
+        document.querySelectorAll('[data-rfk]').forEach((el) => {
+            el.onchange = () => { el.nextElementSibling.hidden = !['misbelieves', 'knowsPart'].includes(el.value); };
+          });
+          factAction('[data-rfact-edit]', (b) => {
+          const f = mem.facts[Number(b.dataset.rfactEdit)];
+          if (!f.id) f.id = S.uid('fact');
+          factEditId = factEditId === f.id ? '' : f.id;
+        });
+        factAction('[data-rfact-del]', (b) => mem.facts.splice(Number(b.dataset.rfactDel), 1));
+        factAction('[data-rfc-del]', (b) => factOpen()?.concealments.splice(Number(b.dataset.rfcDel), 1));
+        factAction('#rphBtnFactHide', () => {
+          const f = factOpen();
+          const hider = $('rphFactHider').value;
+          const target = $('rphFactTarget').value;
+          if (f && hider && target && hider !== target) f.concealments = [...(f.concealments || []), { hider, target, strategy: '숨김', scope: '', active: true }];
         });
         $('rphBtnAddActor')?.addEventListener('click', async () => {
           await collectRphDraft();
@@ -17925,7 +18026,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.10')
+        .register('./sw.js?v=5.5.11')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

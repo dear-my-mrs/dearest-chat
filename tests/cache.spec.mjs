@@ -45,8 +45,9 @@ test('가져온 방은 1턴부터 다시 정리하지 않고 새 턴만 정리�
   const list = await sums(api);
   expect(list).toHaveLength(1);
   const p = list[0].messages.at(-1).content;
-  expect(p).toContain('### 201턴');
-  expect(p).not.toContain('### 150턴');
+  expect(p).toContain('안녕.');
+  expect(p).not.toContain('사용자 메시지 190');
+  expect(p).not.toContain('사용자 메시지 150');
 });
 
 test('자동 정리가 많이 밀린 방도 한 번에 한 구간만 요청하고 이어서 정리한다', async ({ page }) => {

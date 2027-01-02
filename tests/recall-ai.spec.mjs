@@ -7,7 +7,7 @@ const full = { rpMemorySelectionMode: 'all', rpSendAllMemory: true, rpMainBudget
 const memory = () => {
   const m = bigRoom(40);
   m.summaryCards[3] = { id: 'c3', title: '등대의 열쇠', summary: `선장이 놋쇠 열쇠를 하린에게 맡겼다. ${'등대 계단은 길고 어두웠다. '.repeat(24)}`, enabled: true };
-  m.relations[2] = { id: 'r2', from: '선장', to: '하린', relation: `빚을 진 사이라 부탁을 거절하지 못한다. ${'서로 말을 아낀다. '.repeat(40)}` };
+  m.relations[2] = { id: 'r2', from: '선장', to: '하린', relation: `빚을 진 사이라 부탁을 거절하지 못한다. ${'서로 말을 아낀다. '.repeat(50)}` };
   return m;
 };
 const isSelect = (r) => /우선순위 평가기/.test(textOf(r.body));

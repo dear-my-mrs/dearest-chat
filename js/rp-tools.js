@@ -79,6 +79,7 @@
   const lines = (pairs) => pairs.filter(([, v]) => str(v)).map(([k, v]) => `${k}: ${str(v)}`).join('\n');
   const SECTIONS = {
     state: (m) =>
+      window.DearestOrganizer.readSections(m.currentSituation).length ? window.DearestOrganizer.readSections(m.currentSituation).map((s) => ({ key: s.title, title: s.title, body: s.body })) :
       String(m.currentSituation || '')
         .split(/\n(?=\s*(?:\[|#{1,4}\s|■|●))|\n{2,}/)
         .map((b) => b.trim())
@@ -93,13 +94,13 @@
       (m.threadsList || []).map((t, i) => ({
         key: t.id || t.title || `t${i}`,
         title: t.title || '복선',
-        body: lines([['내용', t.detail], ['누가', [].concat(t.who || []).join(', ')], ['기한', t.due], ['상태', t.status === 'closed' ? '닫힘' : '열림']]),
+        body: lines([['내용', t.detail], ['누가', [].concat(t.who || []).join(', ')], ['기한', t.due], ['상태', t.status === 'closed' ? '닫힘' : '열림'], ['결말', t.closed?.how]]),
       })),
     timeline: (m) => (m.timelineList || []).map((t, i) => ({ key: t.id || `${t.when}|${t.title}` || `l${i}`, title: [t.when, t.title].filter(Boolean).join(' · ') || '연표', body: str(t.line) || str(t.title) })),
     relationships: (m) =>
       (m.relations || []).map((r) => ({ key: `${r.from}>${r.to}`, title: `${r.from || '?'} → ${r.to || '?'}`, body: lines([['현재 관계', r.relation], ['핵심 전환', r.trajectory], ['남은 쟁점', r.unresolved]]) })),
     cognition: (m) => [
-      ...(m.facts || []).map((f, i) => ({ key: `f:${f.id || i}`, title: str(f.statement).slice(0, 40), body: str(f.statement) })),
+      ...(m.facts || []).map((f, i) => ({ key: `f:${f.id || i}`, title: str(f.title || f.statement).slice(0, 40), body: str(f.statement) + window.DearestOrganizer.factKnow(f) })),
       ...(m.relations || []).filter((r) => r.knows || r.secrets).map((r) => ({ key: `k:${r.from}>${r.to}`, title: r.from || '?', body: lines([['아는 것', r.knows], ['모르는 것', r.secrets]]) })),
       ...(m.actors || []).map((a) => ({ key: `a:${a.name}`, title: `${a.name} 프로필`, body: lines([['역할', a.role], ['신상', a.profile]]) })),
     ],
