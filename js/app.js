@@ -10509,10 +10509,13 @@
               const rEl = document.querySelector(`[data-ract-role="${aIdx}"]`);
               const alEl = document.querySelector(`[data-ract-alias="${aIdx}"]`);
               const pEl = document.querySelector(`[data-ract-prof="${aIdx}"]`);
+              // 직접 고친 프로필은 표시해 두어 자동 정리가 덮어쓰지 않게 한다
+              const before = JSON.stringify([a.name || '', a.role || '', a.profile || '']);
               if (nEl) a.name = nEl.value.trim();
               if (rEl) a.role = rEl.value.trim();
               if (alEl) a.aliases = alEl.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
               if (pEl) a.profile = pEl.value.trim();
+              if (JSON.stringify([a.name || '', a.role || '', a.profile || '']) !== before) a.userEdited = true;
             });
           }
         } else if (curTab === 'threads') {
@@ -17832,7 +17835,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.6')
+        .register('./sw.js?v=5.5.7')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

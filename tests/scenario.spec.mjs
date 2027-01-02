@@ -39,7 +39,9 @@ test('통합 시나리오 29단계', async ({ page, context }, info) => {
   await shot('06');
   // 7~8. 모델과 즐겨찾기
   await page.locator('#btnModelQuick').click();
+  const favsBefore = await page.evaluate(() => window.__dearestPainterBridge.state.prefs.favoriteModels.length);
   await tapEval('#popoverRoot .cr-mrow-star.is-fav');
+  await expect.poll(async () => (await storedPrefs(page)).favoriteModels?.length).toBe(favsBefore - 1); // 저장이 끝난 뒤의 값을 기준으로 삼는다
   const favs = (await storedPrefs(page)).favoriteModels;
   await shot('08');
   await page.keyboard.press('Escape');

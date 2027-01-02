@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { openApp, enterRoom, send, idle, makeTurns, bigRoom } from './helpers.mjs';
+import { openApp, enterRoom, send, idle, makeTurns, bigRoom, storedRoom } from './helpers.mjs';
 
 // 이웃 아이의 이름이나 아이들 나이처럼 잠깐 나온 사실을 잊지 않는지 본다. 모의 API라서 모델이 답변에 쓰는지는 확인하지 않는다.
 const TOTAL = 199;
@@ -78,4 +78,63 @@ test('자동 정리 요청은 인물 신상을 적게 하고 고칠 카드의 �
   for (const s of ['all', 'observe']) { expect(p[s]).toContain('인물 신상:'); expect(p[s]).toContain('"role":"앞집 아이"'); expect(p[s]).toContain('"actors": ['); }
   for (const s of ['all', 'memory']) expect(p[s]).toContain('끝에 적힌 이름은 클로이다.');
   expect(p.memory).not.toContain('인물 신상:');
+});
+
+test('나이가 적힌 기억은 영어로 줄이지 않고, 만 나이를 바꾸지 말라고 알린다', async ({ page }) => {
+  const m = { summaryCards: [{ id: 'c1', title: '쌍둥이', summary: '하린의 쌍둥이 아이들은 만 3세이고 어린이집에 다닌다.', enabled: true }, { id: 'c2', title: '창고', summary: '가브리엘은 창고 열쇠를 하린에게 맡겼다.', enabled: true }], relations: [], facts: [{ id: 'f1', statement: '쌍둥이는 올해 세 살이고 생일이 같다.', enabled: true }] };
+  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: m }, prefs: { ...full(50000), rpEnPackEnabled: true, _v534EnPackDefaultOn: true } });
+  await page.evaluate(() => {
+    const RP = window.DearestRpHelper;
+    const room = window.__dearestPainterBridge.state.rooms.find((r) => r.id === 'room1');
+    // 예전 버전이 이미 저장해 둔 영어 사본
+    const say = (statement, enStatement) => ({ statement, enStatement });
+    const out = RP.parseSummaryReplyToMemory(JSON.stringify({ newOrUpdatedCards: [{ title: 'x', summary: room.rpMemory.summaryCards[0].summary, enSummary: 'Harin twins age 3, daycare' }, { title: 'y', summary: room.rpMemory.summaryCards[1].summary, enSummary: 'Gabriel gave warehouse key to Harin' }], facts: [say(room.rpMemory.facts[0].statement, 'twins 3yo, same birthday')] }), room.rpMemory, 40, 36);
+    room.rpMemory.enPackMap = out.enPackMap;
+  });
+  await enterRoom(page);
+  const sent = await requestFor(page, api, '아이들을 데리러 갔다.');
+  expect(sent).toContain('만 3세이고 어린이집');
+  expect(sent).toContain('쌍둥이는 올해 세 살이고');
+  expect(sent).not.toContain('age 3');
+  expect(sent).not.toContain('3yo');
+  expect(sent).toContain('Gabriel gave warehouse key'); // 나이가 없는 기억은 그대로 줄여 보낸다
+  expect(sent).toContain('만 나이를 한국식 나이로 바꾸거나 더하지 않는다');
+});
+
+test('잘못 저장된 나이는 자동 정리가 바로잡고, 직접 고친 것은 건드리지 않는다', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(() => {
+    const RP = window.DearestRpHelper;
+    const facts = [{ id: 'old', statement: '쌍둥이는 다섯 살이다.', enabled: true }, ...Array.from({ length: 20 }, (_, i) => ({ id: `n${i}`, statement: `창고 ${i}번 문은 잠겨 있다.`, enabled: true })), { id: 'mine', statement: '클로이는 여섯 살이다.', enabled: true, userEdited: true }];
+    const prev = { facts, actors: [{ id: 'a', name: '클로이', role: '앞집 아이, 만 3세', userEdited: true }] };
+    const turn = (i) => ({ id: `t${i}`, user: { content: '말' }, activeIdx: 0, replies: [{ content: '답' }] });
+    const prompts = ['observe', 'all'].map((scope) => RP.buildSummaryPromptForRoom({ story: {}, room: { id: 'x', turns: [turn(1), turn(2)], rpMemory: prev }, persona: {}, scope }).prompt);
+    const out = RP.parseSummaryReplyToMemory(JSON.stringify({ actors: [{ name: '클로이', role: '앞집 아이, 다섯 살' }], facts: [{ statement: '쌍둥이는 만 3세다.', knows: ['하린'], replaces: '쌍둥이는 다섯 살이다.' }, { statement: '클로이는 만 3세다.', replaces: '클로이는 여섯 살이다.' }, { statement: '비가 온다.', replaces: '없는 문장' }] }), prev, 40, 36, { scope: 'observe' });
+    return { seen: prompts.map((p) => p.includes('쌍둥이는 다섯 살이다.') && p.includes('"replaces"') && p.includes('한국식 나이로 바꾸지')), role: out.actors[0].role, facts: out.facts.map((f) => f.statement), ids: new Set(out.facts.map((f) => f.id)).size };
+  });
+  expect(r.seen).toEqual([true, true]);
+  expect(r.role).toBe('앞집 아이, 만 3세');
+  expect(r.facts).not.toContain('쌍둥이는 다섯 살이다.');
+  expect(r.facts).toEqual(expect.arrayContaining(['쌍둥이는 만 3세다.', '클로이는 여섯 살이다.', '비가 온다.']));
+  expect(r.facts).toHaveLength(24);
+  expect(r.ids).toBe(24);
+});
+
+test('인물 칸에서 나이를 고치면 다음 요청에 바로 들어가고 직접 고친 것으로 남는다', async ({ page }) => {
+  const m = { summaryCards: [], relations: [], actors: [{ id: 'a', name: '클로이', role: '앞집 아이, 다섯 살', profile: '낯을 가린다.' }, { id: 'b', name: '마틴', role: '목수' }] };
+  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: m }, prefs: full(50000) });
+  await enterRoom(page);
+  expect(await requestFor(page, api, '클로이를 불렀다.')).toContain('앞집 아이, 다섯 살');
+  await page.evaluate(() => { const b = document.getElementById('btnRpHelperMonitor'); b.click(); });
+  await page.locator('#qBtnOpenFullRph').click();
+  await page.evaluate(() => document.querySelector('[data-rphtab="cognition"]').click());
+  const role = page.locator('[data-ract-role="0"]');
+  await expect(role).toBeVisible();
+  await role.fill('앞집 아이, 만 3세');
+  await role.press('Tab');
+  await page.evaluate(() => document.querySelector('.rph-sw-ticon[data-close-modal]').click());
+  await expect.poll(async () => (await storedRoom(page)).rpMemory.actors.map((a) => [a.role, Boolean(a.userEdited)])).toEqual([['앞집 아이, 만 3세', true], ['목수', false]]);
+  const sent = await requestFor(page, api, '클로이와 놀았다.');
+  expect(sent).toContain('앞집 아이, 만 3세');
+  expect(sent).not.toContain('앞집 아이, 다섯 살');
 });

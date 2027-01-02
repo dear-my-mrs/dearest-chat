@@ -353,6 +353,9 @@
     },
   };
 
+  // 만 3세 아이를 다섯 살이라고 부르는 일을 막는다
+  const AGE_RULE = `- Ages: 나이는 설정, 기억, {{user}}의 글에 적힌 그대로 쓴다. 만 나이를 한국식 나이로 바꾸거나 더하지 않는다(만 N세는 N살). 최근 답변이 다르게 썼어도 적힌 나이를 따른다.`;
+
   function buildStaticCommonRulesText({ story, room, prefs, ctx, useCrackSafety }) {
     const cr = { ...DEFAULT_COMMON_RULES_CFG, ...(prefs?.commonRules || {}) };
     const commonOn = cr.enabled !== false;
@@ -379,6 +382,7 @@
       if (String(cr.commonExtra || '').trim()) {
         lines.push(R.applyMacros(String(cr.commonExtra).trim(), ctx));
       }
+      lines.push(R.applyMacros(AGE_RULE, ctx));
       return lines.join('\n');
     }
 
@@ -436,6 +440,7 @@
     if (String(cr.commonExtra || '').trim()) {
       parts.push(R.applyMacros(String(cr.commonExtra).trim(), ctx));
     }
+    parts.push(R.applyMacros(AGE_RULE, ctx));
     return parts.join(useCompact ? '\n' : '\n\n');
   }
 

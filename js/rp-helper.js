@@ -1091,9 +1091,12 @@
     return bridgeLines.length ? R.applyMacros(bridgeLines.join('\n'), ctx) : '';
   }
 
+  // 나이는 영어로 줄이면 '만'이 빠져 한국식 나이로 다시 세는 일이 생긴다. 나이가 적힌 글은 원문 그대로 보낸다
+  const RE_AGE = /만\s*\d+|\d+\s*(?:세(?![대기])|살|개월)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른|마흔|쉰|예순)[가-힣]{0,2}\s*살|나이|동갑/;
+
   function resolveEnPackedText(mem, rawText, useEnPack) {
     const clean = String(rawText || '').trim();
-    if (!clean || !useEnPack || clean.length < 10) return { text: clean, packed: false };
+    if (!clean || !useEnPack || clean.length < 10 || RE_AGE.test(clean)) return { text: clean, packed: false };
     const h = tinyHash(clean);
     const hit = mem?.enPackMap?.[h];
     if (hit && typeof hit === 'string') return { text: hit, packed: true };
@@ -1419,7 +1422,7 @@
     const byKey = new Map(entries.map((e) => [e.key, e]));
     const list = [...byKey.values()];
     const sizeOf = (arr) => arr.reduce((s, e) => s + e.line.length + 1, 0);
-    const sig = tinyHash(JSON.stringify(['people-first', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
+    const sig = tinyHash(JSON.stringify(['people-first-2', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
     const limit = Math.max(2000, cap);
     const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
 
@@ -4112,9 +4115,9 @@
     const actorRule =
       normScope === 'memory'
         ? ''
-        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요. relations와 facts도 새로 생겼거나 달라진 것만 출력하세요. 출력하지 않은 것은 기존 기록에 그대로 남습니다.';
+        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 나이는 "만"까지 포함해 적힌 그대로 옮기고 한국식 나이로 바꾸지 마세요. 나이가 서로 다르게 적혀 있으면 사용자가 쓴 글이 맞고, 거기에 없으면 기존 role이 맞습니다. 기존 facts 중 틀린 것이 있으면 facts에 바른 문장을 쓰고 replaces에 틀린 기존 문장을 그대로 적으세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요. relations와 facts도 새로 생겼거나 달라진 것만 출력하세요. 출력하지 않은 것은 기존 기록에 그대로 남습니다.';
     const cardRule =
-      normScope === 'observe' ? '' : '\n- 기존 카드를 갱신할 때는 그 카드에 적힌 이름·나이·약속 같은 사실을 빠뜨리지 마세요. 본문이 함께 오지 않은 카드는 갱신하지 말고 새 카드로 쓰세요.';
+      normScope === 'observe' ? '' : '\n- 기존 카드를 갱신할 때는 그 카드에 적힌 이름·나이·약속 같은 사실을 빠뜨리지 마세요. 나이는 "만"까지 포함해 적힌 그대로 옮기고 한국식 나이로 바꾸지 마세요. 본문이 함께 오지 않은 카드는 갱신하지 말고 새 카드로 쓰세요.';
     const deltaHint = deltaEconomy
       ? '\n5. [비용 절감 델타 모드] currentSituation은 기존 문장 중 실제로 달라진 사항만 최소 수정하고 변화가 없으면 빈 문자열("")로 두세요.'
       : '';
@@ -4124,9 +4127,11 @@
 
     // 요약에 쓰이지 않는 내부 값(id, 시각, 빈칸)은 보내지 않는다
     const slim = (rows) => (rows || []).map((x) => Object.fromEntries(Object.entries(x || {}).filter(([k, v]) => !['id', 'userEdited', 'updatedTurn', 'updatedAt', 'createdAt', 'enabled'].includes(k) && v !== '' && v !== false && v != null && !(Array.isArray(v) && !v.length)).concat(x?.userEdited ? [['pinned', true]] : [])));
+    // 최근 사실과, 오래됐어도 나이가 적힌 사실을 함께 보낸다. 보내지 않은 사실은 틀려도 바로잡을 수 없다
+    const knownFacts = slim((prevMem.facts || []).filter((f, i, all) => i >= all.length - 14 || RE_AGE.test(String(f?.statement || ''))).slice(-40));
     const contextObj =
       normScope === 'observe'
-        ? { actors: slim(prevMem.actors), relations: slim(prevMem.relations), facts: slim((prevMem.facts || []).slice(-14)) }
+        ? { actors: slim(prevMem.actors), relations: slim(prevMem.relations), facts: knownFacts }
         : normScope === 'memory'
         ? {
             existingCardTitles: allCardTitles,
@@ -4145,6 +4150,7 @@
             timeline: String(prevMem.timeline || '').split('\n').slice(-8).join('\n'),
             actors: slim(prevMem.actors),
             relations: slim(prevMem.relations),
+            facts: knownFacts,
           };
 
     const enRelFields = includeEnPack
@@ -4186,7 +4192,7 @@
     }
   ],
   "facts": [
-    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"]${enFactField} }
+    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"], "replaces": "이 문장으로 바로잡을 틀린 기존 사실 (없으면 생략)"${enFactField} }
   ]
 }`
         : normScope === 'memory'
@@ -4229,7 +4235,7 @@
     }
   ],
   "facts": [
-    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"]${enFactField} }
+    { "statement": "새로 확정된 인지/은폐 사실 1문장", "knows": ["아는 인물"], "doesNotKnow": ["모르는 인물"], "replaces": "이 문장으로 바로잡을 틀린 기존 사실 (없으면 생략)"${enFactField} }
   ]
 }`;
 
@@ -4539,10 +4545,14 @@ ${schemaJson}
         const st = String(inf?.statement || '').trim();
         if (!st) continue;
         if (inf?.enStatement) tryStoreEnPair(st, inf.enStatement);
+        // 틀린 사실은 지우고 새로 넣는다. 사용자가 고정하거나 고친 사실은 건드리지 않는다
+        const wrong = String(inf?.replaces || '').trim();
+        const wrongIdx = wrong && wrong !== st ? mergedFacts.findIndex((f) => !f?.pinned && !f?.userEdited && String(f?.statement || '').trim() === wrong) : -1;
+        if (wrongIdx >= 0) mergedFacts.splice(wrongIdx, 1);
         const dup = mergedFacts.some((f) => String(f?.statement || '').trim() === st);
         if (!dup) {
           mergedFacts.push({
-            id: `fact_${Date.now().toString(36)}_${mergedFacts.length + 1}`,
+            id: `fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
             statement: st,
             knows: Array.isArray(inf.knows) ? inf.knows : [],
             doesNotKnow: Array.isArray(inf.doesNotKnow) ? inf.doesNotKnow : [],
@@ -5200,7 +5210,7 @@ ${schemaJson}
     const seenH = new Set();
     for (const src of rawTargets) {
       const h = tinyHash(src);
-      if (seenH.has(h) || mem.enPackMap[h]) continue;
+      if (seenH.has(h) || mem.enPackMap[h] || RE_AGE.test(src)) continue;
       seenH.add(h);
       pending.push({ h, src, ...protectKoreanTokens(src, names) });
     }
