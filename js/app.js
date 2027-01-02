@@ -861,6 +861,8 @@
 
   // ==================== 데이터 로드 & 사이드바 렌더링 ====================
   window.DearestRphGuides.use(() => state.prefs);
+  window.DearestRphMemory.use({ state, S, openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), esc, uid: S.uid });
+  window.DearestRphLore.use({ state, S, savePrefs: () => savePrefs(), openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), download: (...a) => downloadBlobFile(...a), backup: () => saveRphBackup(), openGuides: (id) => window.DearestRphSheets.openGuides('api', id) });
   window.DearestRphSheets.use({ state, savePrefs: () => savePrefs(), openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), esc, uid: S.uid });
   async function reloadAllData() {
     const uidNow = S.currentUserId();
@@ -4113,6 +4115,21 @@
     bar.innerHTML = buildLiveGenStatusInnerHtml(st);
   }
 
+  // 자료 팩을 구분하지 못하던 때 가져온 방은 처음 열 때 한 번, 보관해 둔 원본에서 팩과 켜짐 상태를 찾아 넣는다
+  const lorePacksDone = new Map();
+  function upgradeLorePacks(room, snap = null) {
+    if (!room?.sourceChatId) return null;
+    if (!lorePacksDone.has(room.id)) {
+      lorePacksDone.set(room.id, (async () => {
+        const relink = await window.DearestRphBackup.upgradeLore(room);
+        if (!relink) return;
+        await S.saveRoom(room);
+        await relink();
+      })().catch((e) => { lorePacksDone.delete(room.id); console.warn('[RP 도우미] 자료 팩 나누기', e); }));
+    }
+    return lorePacksDone.get(room.id).then(() => { if (snap && room.lorePacks) Object.assign(snap, { lorebook: room.lorebook, lorePacks: room.lorePacks }); });
+  }
+
   function renderActiveChatRoom({ scrollToBottom = false } = {}) {
     const ctxObj = getCurrentChatContext();
     if (!ctxObj) {
@@ -4120,6 +4137,7 @@
       return;
     }
     const { room, story, persona, startSet } = ctxObj;
+    upgradeLorePacks(room);
     const macroCtx = { userName: persona.name || '유저', charName: story.title || '캐릭터' };
     const inCrack = isCrackShell();
 
@@ -5098,6 +5116,7 @@
     let streamErr = null;
     let cleanedReply = '';
     try {
+      await upgradeLorePacks(room, payloadRoomSnap);
       await RA.prepare({ room: payloadRoomSnap, input: userText, prefs: state.prefs, secrets: state.secrets });
       const payload = L.assemblePromptPayload({
         story,
@@ -6337,7 +6356,7 @@
         return;
       }
       try {
-        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births, refs, userName, lorebook: room.lorebook });
+        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births, refs, userName, lorebook: window.DearestLorePacks.writable(room) });
         await RT.saveCheckpoint(room, prevMem, nextMem, 'paste');
         room.rpMemory = nextMem;
         RP.settleLore(room);
@@ -6461,77 +6480,6 @@
   }
 
   // ---- 글에서 자료 만들기 ----
-  function openLoreConvertModal({ room, story, onReturn }) {
-    const api = canRunAuxiliarySummary();
-    let via = api ? 'api' : 'manual';
-    let src = '';
-    let answer = '';
-    let busy = false;
-    const keep = () => {
-      src = $('rpLoreSrc')?.value ?? src;
-      answer = $('rpLoreAnswer')?.value ?? answer;
-    };
-    const paint = () => {
-      openModal(
-        `<div class="modal-sheet wide">
-          <div class="modal-header"><h2>글에서 자료 만들기</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
-          <div class="modal-content" style="display:grid;gap:12px">
-            <label class="fld"><span>변환할 AI</span><select class="inp" id="rpLoreVia">${api ? `<option value="api" ${via === 'api' ? 'selected' : ''}>요약 맡길 AI</option>` : ''}<option value="manual" ${via === 'manual' ? 'selected' : ''}>직접 복사 · 붙여넣기</option></select></label>
-            <label class="fld"><span>변환할 원문</span><textarea class="inp" id="rpLoreSrc" rows="9" placeholder="세계관·인물·장소·규칙 원문을 여기에 붙여 넣기 (20자 이상)">${esc(src)}</textarea></label>
-            ${
-              via === 'manual'
-                ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" id="rpLoreCopy">변환 요청문 복사</button><button type="button" class="btn sm" id="rpLoreTxt">TXT로 받기</button></div>
-                   <label class="fld"><span>외부 AI의 답 JSON</span><textarea class="inp" id="rpLoreAnswer" rows="6">${esc(answer)}</textarea></label>`
-                : ''
-            }
-          </div>
-          <div class="modal-footer"><button type="button" class="btn" data-close-modal>취소</button><button type="button" class="btn primary" id="rpLoreRun" ${busy ? 'disabled' : ''}>${busy ? '변환 중…' : via === 'manual' ? '답 확인 · 자료 만들기' : 'AI로 변환'}</button></div>
-        </div>`,
-        { key: 'rp_lore_convert', onReturn }
-      );
-      $('rpLoreVia').onchange = (e) => { keep(); via = e.target.value; paint(); };
-      const request = () => { keep(); return RT.loreRequest(src).manualText; };
-      if ($('rpLoreCopy')) $('rpLoreCopy').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(request());
-          toast('변환 요청문을 복사했어요.');
-        } catch (e) {
-          toast(e.message || '복사하지 못했어요. [TXT로 받기]를 눌러 주세요.', 'warn');
-        }
-      };
-      if ($('rpLoreTxt')) $('rpLoreTxt').onclick = () => {
-        try {
-          downloadBlobFile(request(), '자료변환요청.txt', 'text/plain;charset=utf-8');
-        } catch (e) {
-          toast(e.message, 'warn');
-        }
-      };
-      $('rpLoreRun').onclick = async () => {
-        keep();
-        try {
-          let result;
-          if (via === 'manual') result = RT.parseLoreAnswer(answer);
-          else {
-            RT.loreRequest(src);
-            busy = true;
-            paint();
-            result = await RT.convertLore({ source: src, room, story, prefs: state.prefs, secrets: state.secrets });
-          }
-          const { added, updated } = RT.applyLore(room, result);
-          await S.saveRoom(room);
-          busy = false;
-          if ($('rpLoreRun')) await closeModal({ force: true });
-          toast(`자료 ${added}개를 만들었어요.${updated ? ` 같은 이름 ${updated}개는 내용을 바꿨어요.` : ''}`);
-        } catch (e) {
-          busy = false;
-          if ($('rpLoreRun')) paint();
-          toast(e.message || '자료로 바꾸지 못했어요.', 'err', 5000);
-        }
-      };
-    };
-    paint();
-  }
-
   // ---- 인물 신상 채우기 ----
   function openProfileFillModal({ room, story, onReturn }) {
     const rows = RT.profileCandidates(room);
@@ -7479,7 +7427,7 @@
         ['useTimeline', '연표', stats.timelineChars, flags.useTimeline],
         ['useSummaryCards', `장기기억 카드 (${stats.cardsActive}장)`, stats.cardsChars + stats.logChars, flags.useSummaryCards],
         ['useRelations', `인물 · 관계 · 인지 (${stats.relCount}건)`, stats.relChars + stats.charSlotChars, flags.useRelations],
-        ['useLorebook', `자료집 (${room.lorebook?.length || 0}개)`, stats.loreChars, flags.useLorebook],
+        ['useLorebook', `자료집 (${window.DearestLorePacks.activeCards(room, state.prefs).length}개)`, stats.loreChars, flags.useLorebook],
         ['useUserNote', '유저 노트', (stats.noteText || '').length, flags.useUserNote],
       ];
 
@@ -7693,7 +7641,6 @@ let cogViewMode = 'list'; // list | dossier | graph
     let rphWinPos = null; // PC 전용 창 드래그/리사이즈 좌표 (모바일에서는 미적용)
     let threadFilter = 'open'; // open | closed | all
     let threadTextMode = false;
-    let timelineTextMode = false;
     let loreSearchQ = '';
     let oocFilterCat = '전체';
     let oocSearchQ = '';
@@ -8061,6 +8008,77 @@ let cogViewMode = 'list'; // list | dossier | graph
         try { next.setSelectionRange(...cursor); } catch (_) { /* 숫자 칸 등은 커서 위치를 정할 수 없다 */ }
       });
     };
+    // 현재 상황, 사건 일지, 연표 화면이 쓰는 것
+    let lastCheck = null;
+    const lorePane = (stats) => ({
+      room,
+      story,
+      persona,
+      title: getCleanRoomTitleInfo(room, story).title,
+      flags: RP.normalizeRpFlags(room),
+      masterOn: stats.masterOn,
+      semantic: state.prefs.rpDeepRecall === true,
+      manual: !hasAnyLlmKey() || Boolean(RP.resolveSummarizerPlan(state.prefs, state.secrets, room.id).isManualMode),
+      save: async () => {
+        await S.saveRoom(room);
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+      },
+      wire: () => {
+        $('rphLoreMasterToggle').onchange = async (e) => {
+          RP.setRpFlag(room, 'useLorebook', e.target.checked);
+          await S.saveRoom(room);
+          paintRph();
+        };
+      },
+    });
+    const memoryPane = (stats, cap) => ({
+      room,
+      sub: memSub,
+      flags: RP.normalizeRpFlags(room),
+      masterOn: stats.masterOn,
+      cap,
+      measure: () => measureSentMemory({ room, story, persona }),
+      save: async () => {
+        room.rpMemory.updatedAt = Date.now();
+        await S.saveRoom(room);
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+      },
+      history: () => openMemoryHistoryModal(room, () => paintRph()),
+      jump: async (tab, sub) => {
+        curTab = tab;
+        if (tab === 'memory') memSub = sub;
+        if (tab === 'cognition') { cogViewMode = 'list'; cogSub = sub; }
+        paintRph();
+      },
+      latestDiff: async () => {
+        const at = [room.rpMemory.lastSummarizedTurn, room.rpMemory.lastMemorySummarizedTurn].join();
+        if (lastCheck?.at !== at) lastCheck = { at, row: (await RT.listCheckpoints(room.id))[0] };
+        const r = lastCheck.row;
+        if (!r) return null;
+        const res = RT.compareMemory(r.memory, room.rpMemory);
+        const count = (...keys) => keys.flatMap((k) => res[k].rows).reduce((n, x) => ({ ...n, [x.kind]: n[x.kind] + 1 }), { add: 0, chg: 0, del: 0 });
+        return { id: String(r.id || r.at), at: r.at, reason: RT.REASON[r.reason] || '기억 변경', state: count('state'), log: count('cards', 'log') };
+      },
+      wire: () => {
+        for (const [id, flag] of [['rphMemSitToggle', 'useSituation'], ['rphMemLogToggle', 'useSummaryCards'], ['rphMemTlToggle', 'useTimeline']]) {
+          const el = $(id);
+          if (el) el.onchange = async () => {
+            RP.setRpFlag(room, flag, el.checked);
+            await S.saveRoom(room);
+            paintRph();
+          };
+        }
+        for (const [id, key] of [['rphToggleLockSit', 'currentSituation'], ['rphToggleLockLog', 'eventLog']]) {
+          const el = $(id);
+          if (el) el.onclick = async () => {
+            const m = room.rpMemory;
+            m.userLockedFields = { ...m.userLockedFields, [key]: !m.userLockedFields?.[key] };
+            await S.saveRoom(room);
+            paintRph();
+          };
+        }
+      },
+    });
     const paintRph = () => {
       // 저장이 끝나기 전에 창을 닫았거나 위에 다른 창이 떠 있으면 다시 그리지 않는다
       if (rphShown && modalStack[modalStack.length - 1]?.key !== 'rp-helper') return;
@@ -8213,7 +8231,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             );
           }
           if (k === 'lore') {
-            const activeRoomCards = (room.lorebook || []).filter((c) => c && c.enabled !== false && c.body);
+            const activeRoomCards = window.DearestLorePacks.activeCards(room, state.prefs);
             const kwCnt = (story.keywordBook || []).length;
             return (
               (activeRoomCards.length
@@ -8581,8 +8599,6 @@ let cogViewMode = 'list'; // list | dossier | graph
       // 2) 기억 (원본 vMemory 1:1 — 현재 상황 | 사건 일지 | 복선 / 약속 | 연표 | 기타 / OOC | 장기기억 카드)
       else if (curTab === 'memory') {
         const cards = mem.summaryCards || [];
-        const sitLocked = Boolean(mem.userLockedFields?.currentSituation);
-        const logLocked = Boolean(mem.userLockedFields?.eventLog);
         bodyHtml = `
           <div class="sw-sec-h">
             <span>기억 (${stats.lastSummarizedTurn ? `마지막 정리 ${stats.lastSummarizedTurn}턴 / 전체 ${realTurnsCnt}턴` : '아직 정리 전'})</span>
@@ -8605,83 +8621,10 @@ let cogViewMode = 'list'; // list | dossier | graph
             'rph-memsub'
           )}
           ${
-            memSub === 'state'
-              ? `<div class="sw-grp">
-                  <div class="sw-row">
-                    <div class="sw-rm">
-                      <div class="sw-t">현재 상황 전달</div>
-                      <div class="sw-sub">현재 날짜·장소·인물 상태와 직전 장면 맥락을 AI에게 전달합니다</div>
-                    </div>
-                    <div style="display:flex;align-items:center;gap:8px">
-                      <button type="button" class="ltm-pin-btn ${sitLocked ? 'is-pinned' : ''}" id="rphToggleLockSit" title="잠금 보호를 켜면 자동 요약이 현재 상황을 덮어쓰지 않습니다">${
-                  sitLocked ? '🔒 잠금 보호 중' : '🔓 자동 갱신 허용'
-                }</button>
-                      <input type="checkbox" class="sw-sw" id="rphMemSitToggle" ${flags.useSituation ? 'checked' : ''}>
-                    </div>
-                  </div>
-                  <div class="sw-row sw-stack">
-                    <textarea class="sw-inp" id="rphInpCurSit" rows="9" placeholder="예: 2026년 11월 14일 밤 / 자취방 거실. 비를 맞고 들어온 상대에게 수건을 건넨 직후이며 아직 어색한 침묵이 흐르고 있다.">${esc(
-                      mem.currentSituation || ''
-                    )}</textarea>
-                  </div>
-                </div>`
-              : memSub === 'log'
-              ? `<div class="sw-grp">
-                  <div class="sw-row">
-                    <div class="sw-rm">
-                      <div class="sw-t">사건 일지 (${(mem.summaryCards || []).length}건)</div>
-                      <div class="sw-sub">지나간 주요 사건들이 시간순으로 누적됩니다. 직접 수정할 수 있습니다.</div>
-                    </div>
-                    <button type="button" class="ltm-pin-btn ${logLocked ? 'is-pinned' : ''}" id="rphToggleLockLog">${
-                  logLocked ? '🔒 잠금 보호 중' : '🔓 자동 누적 허용'
-                }</button>
-                  </div>
-                  <div class="sw-row sw-stack">
-                    <textarea class="sw-inp" id="rphInpEvLog" rows="11" placeholder="[2026년 3월 1일｜사건 제목]&#10;있었던 일">${esc(
-                      RP.logTextOf(mem)
-                    )}</textarea>
-                  </div>
-                </div>`
+            ['state', 'log', 'timeline'].includes(memSub)
+              ? window.DearestRphMemory.html(memoryPane(stats, mainCap))
               : memSub === 'threads'
               ? renderThreadsManagerHtml(mem)
-              : memSub === 'timeline'
-              ? `<div class="sw-sec-h">
-                  <span>연표 (${(mem.timelineList || []).length}건)</span>
-                  <div style="display:flex;gap:6px">
-                    <button type="button" class="sw-btn" id="rphToggleTimelineMode">${timelineTextMode ? '카드 보기로' : '텍스트 일괄 편집'}</button>
-                    ${!timelineTextMode ? `<button type="button" class="sw-btn pri" id="rphBtnAddTimelineRow">+ 연표 추가</button>` : ''}
-                  </div>
-                </div>
-                ${
-                  timelineTextMode
-                    ? `<div class="sw-grp">
-                        <div class="sw-row sw-stack">
-                          <textarea class="sw-inp" id="rphInpTimeline" rows="9" placeholder="• [11월 2일] 첫 재회 : 비 오는 역 앞에서 우연히 마주침">${esc(
-                            mem.timeline || ''
-                          )}</textarea>
-                        </div>
-                      </div>`
-                    : `<div class="sw-grp">
-                        ${
-                          !(mem.timelineList || []).length
-                            ? `<div class="sw-row"><div class="sw-sub">아직 기록된 연표가 없습니다. 날짜나 회차 전환점이 생기면 자동으로 추가되거나 [+ 연표 추가]로 직접 적을 수 있습니다.</div></div>`
-                            : mem.timelineList
-                                .map(
-                                  (tl, idx) => `
-                                <div class="sw-row sw-stack">
-                                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                    <input type="checkbox" class="sw-sw" data-tl-on="${idx}" ${tl.enabled !== false ? 'checked' : ''}>
-                                    <input class="sw-inp" data-tl-when="${idx}" value="${esc(tl.when || '')}" placeholder="시점 (예: 11월 2일)" style="width:130px;font-weight:700">
-                                    <textarea class="sw-inp sw-fit" data-tl-title="${idx}" rows="1" placeholder="전환점 제목" style="flex:1;min-width:140px;font-weight:700">${esc(tl.title || '')}</textarea>
-                                    <button type="button" class="sw-btn danger" data-tl-del="${idx}">삭제</button>
-                                  </div>
-                                  <textarea class="sw-inp sw-fit" data-tl-line="${idx}" rows="1" placeholder="한 줄 요약 설명">${esc(tl.line || '')}</textarea>
-                                </div>`
-                                )
-                                .join('')
-                        }
-                      </div>`
-                }`
               : memSub === 'extra'
               ? `<div class="sw-sec-h">
                   <span>방 고정 진행 규칙 카드 (${(room.extraRules || []).filter((e) => e.enabled !== false).length}/${(room.extraRules || []).length}개 활성)</span>
@@ -8777,69 +8720,7 @@ let cogViewMode = 'list'; // list | dossier | graph
 
       // 3) 자료집 (원본 vLore 1:1 — 검색 + 분류/고정 참고(anchor) + 자료 팩 가져오기/내보내기)
       else if (curTab === 'lore') {
-        const lore = room.lorebook;
-        const activeLoreCnt = lore.filter((c) => c && c.enabled !== false).length;
-        const qLore = loreSearchQ.trim().toLowerCase();
-        const filteredLore = lore
-          .map((c, idx) => ({ c, idx }))
-          .filter(
-            ({ c }) =>
-              !qLore ||
-              (c.title || '').toLowerCase().includes(qLore) ||
-              (c.body || '').toLowerCase().includes(qLore) ||
-              (c.keywords || []).some((k) => String(k).toLowerCase().includes(qLore))
-          );
-        bodyHtml = `
-          <div class="sw-sec-h" style="flex-wrap:wrap;gap:8px">
-            <span>자료집 ${activeLoreCnt} / ${lore.length}개 활성 (작품 키워드북 ${(story.keywordBook || []).length}개 별도)</span>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <input type="search" class="sw-inp" id="rphInpLoreSearch" value="${esc(loreSearchQ)}" placeholder="자료 검색…" style="width:140px;height:27px;padding:2px 8px">
-              <button type="button" class="sw-btn" id="rphBtnImportLorePack">팩 가져오기</button>
-              <button type="button" class="sw-btn" id="rphBtnExportLorePack">팩 내보내기</button>
-              <input type="file" id="rphInpLorePackFile" accept=".json,application/json" hidden>
-              <button type="button" class="sw-btn" id="rphBtnLoreConvert">글에서 자료 만들기</button>
-              <button type="button" class="sw-btn pri" id="rphBtnAddLore">+ 자료 추가</button>
-              <input type="checkbox" class="sw-sw" id="rphLoreMasterToggle" ${flags.useLorebook ? 'checked' : ''} title="자료집 전달 켜기/끄기">
-            </div>
-          </div>
-          <div class="sw-grp">
-            <div class="sw-row">
-              <div class="sw-sub"><b>[키워드 호출]</b>은 대화에 해당 단어가 나왔을 때만 전달되어 토큰을 아끼고, <b>[항상 참고]</b>는 상단 고정 캐시에 항상 포함됩니다.</div>
-            </div>
-            ${
-              !lore.length
-                ? `<div class="sw-row"><div class="sw-sub">이 방에 추가된 자료 카드가 없습니다. <b>[+ 자료 추가]</b> 또는 <b>[팩 가져오기]</b>를 눌러 등록해 보세요.</div></div>`
-                : !filteredLore.length
-                ? `<div class="sw-row"><div class="sw-sub">「${esc(loreSearchQ)}」 검색 결과가 없습니다.</div></div>`
-                : filteredLore
-                    .map(
-                      ({ c, idx }) => `
-                    <div class="sw-row sw-stack">
-                      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                        <input type="checkbox" class="sw-sw" data-rlore-on="${idx}" ${c.enabled !== false ? 'checked' : ''}>
-                        <select class="sw-inp" data-rlore-type="${idx}" style="width:90px;height:28px;padding:2px 6px">
-                          ${Object.entries(RP.LORE_TYPE_LABEL || { lore: '세계관', character: '인물', place: '장소', item: '사물/단서', rule: '진행 규칙' })
-                            .map(([tk, tlbl]) => `<option value="${tk}" ${(c.type || 'lore') === tk ? 'selected' : ''}>${tlbl}</option>`)
-                            .join('')}
-                        </select>
-                        <input class="sw-inp" data-rlore-title="${idx}" value="${esc(c.title || '')}" placeholder="자료 이름" style="max-width:165px;font-weight:700">
-                        <select class="sw-inp" data-rlore-anchor="${idx}" style="width:108px;height:28px;padding:2px 6px">
-                          <option value="0" ${!c.anchor ? 'selected' : ''}>키워드 호출</option>
-                          <option value="1" ${c.anchor ? 'selected' : ''}>항상 참고(고정)</option>
-                        </select>
-                        <input class="sw-inp" data-rlore-kw="${idx}" value="${esc((c.keywords || []).join(', '))}" placeholder="${
-                        c.anchor ? '항상 참고 중 (키워드 선택)' : '호출 키워드 (쉼표 구분)'
-                      }" style="flex:1;min-width:130px">
-                        <button type="button" class="sw-btn danger" data-rlore-del="${idx}">삭제</button>
-                      </div>
-                      <textarea class="sw-inp" data-rlore-body="${idx}" rows="2" placeholder="AI가 참고할 설정·단서·기억 설명">${esc(
-                        c.body || ''
-                      )}</textarea>
-                    </div>`
-                    )
-                    .join('')
-            }
-          </div>`;
+        bodyHtml = window.DearestRphLore.html(lorePane(stats));
       }
 
       // 4) 인물 / 관계 (원본 vCog 1:1 — 인물/아는 사실 | 호칭/말투 | 관계/감정선 | 캐릭터 + 인물별 모아보기 & 관계도)
@@ -10761,33 +10642,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             prefsDirty = true;
           }
         } else if (curTab === 'memory') {
-          if ($('rphMemSitToggle')) room.rpFlags.useSituation = $('rphMemSitToggle').checked;
-          if ($('rphInpCurSit')) mem.currentSituation = $('rphInpCurSit').value;
-          const logEl = $('rphInpEvLog');
-          if (logEl && logEl.value !== logEl.defaultValue) {
-            S.markDeleted(room, { cards: RP.writeLogText(mem, logEl.value) });
-            logEl.defaultValue = logEl.value;
-          }
           if (memSub === 'threads') syncThreadsDraftFromDom();
-          if (memSub === 'timeline') {
-            if ($('rphInpTimeline')) {
-              mem.timeline = $('rphInpTimeline').value;
-              mem.timelineList = RP.parseTimelineTextToList(mem.timeline);
-            } else if (document.querySelector('[data-tl-title]')) {
-              mem.timelineList.forEach((tl, idx) => {
-                const onEl = document.querySelector(`[data-tl-on="${idx}"]`);
-                const wEl = document.querySelector(`[data-tl-when="${idx}"]`);
-                const tEl = document.querySelector(`[data-tl-title="${idx}"]`);
-                const lEl = document.querySelector(`[data-tl-line="${idx}"]`);
-                if (onEl) tl.enabled = onEl.checked;
-                if (wEl) tl.when = wEl.value.trim();
-                if (tEl) tl.title = tEl.value.trim();
-                if (lEl) tl.line = lEl.value.trim();
-                tl.userEdited = true;
-              });
-              mem.timeline = RP.formatTimelineToText(mem.timelineList);
-            }
-          }
           if (memSub === 'extra') {
             if ($('rphInpRoomBottomInMem')) room.bottomForce = $('rphInpRoomBottomInMem').value;
             (room.extraRules || []).forEach((er, idx) => {
@@ -10804,7 +10659,11 @@ let cogViewMode = 'list'; // list | dossier | graph
               const onEl = document.querySelector(`[data-ltm-on="${idx}"]`);
               const tEl = document.querySelector(`[data-ltm-title="${idx}"]`);
               const sEl = document.querySelector(`[data-ltm-sum="${idx}"]`);
-              if (onEl) c.enabled = onEl.checked;
+              if (onEl && onEl.checked !== (c.enabled !== false)) {
+                c.enabled = onEl.checked;
+                c.excluded = !onEl.checked;
+                if (!onEl.checked) c.manual = false;
+              }
               if (tEl) {
                 const nextT = tEl.value.trim();
                 if (nextT !== (c.title || '')) {
@@ -10825,20 +10684,6 @@ let cogViewMode = 'list'; // list | dossier | graph
           }
         } else if (curTab === 'lore') {
           if ($('rphLoreMasterToggle')) room.rpFlags.useLorebook = $('rphLoreMasterToggle').checked;
-          room.lorebook.forEach((c, idx) => {
-            const onEl = document.querySelector(`[data-rlore-on="${idx}"]`);
-            const tyEl = document.querySelector(`[data-rlore-type="${idx}"]`);
-            const anEl = document.querySelector(`[data-rlore-anchor="${idx}"]`);
-            const tEl = document.querySelector(`[data-rlore-title="${idx}"]`);
-            const kwEl = document.querySelector(`[data-rlore-kw="${idx}"]`);
-            const bEl = document.querySelector(`[data-rlore-body="${idx}"]`);
-            if (onEl) c.enabled = onEl.checked;
-            if (tyEl) c.type = tyEl.value;
-            if (anEl) c.anchor = anEl.value === '1';
-            if (tEl) c.title = tEl.value.trim();
-            if (kwEl) c.keywords = kwEl.value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
-            if (bEl) c.body = bEl.value;
-          });
         } else if (curTab === 'cognition') {
           const cogAll = $('rphCogMasterToggle');
           if (cogAll && cogAll.checked !== cogAll.defaultChecked) {
@@ -11443,24 +11288,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       }
 
       if (curTab === 'memory') {
-        $('rphMemSitToggle')?.addEventListener('change', async () => {
-          await collectRphDraft({ updateRoomUi: true });
-          paintRph();
-        });
-        $('rphToggleLockSit')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          mem.userLockedFields = mem.userLockedFields || {};
-          mem.userLockedFields.currentSituation = !mem.userLockedFields.currentSituation;
-          await S.saveRoom(room);
-          paintRph();
-        });
-        $('rphToggleLockLog')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          mem.userLockedFields = mem.userLockedFields || {};
-          mem.userLockedFields.eventLog = !mem.userLockedFields.eventLog;
-          await S.saveRoom(room);
-          paintRph();
-        });
+        window.DearestRphMemory.bind();
         $('rphMemHistory')?.addEventListener('click', async () => {
           await collectRphDraft();
           openMemoryHistoryModal(room, () => paintRph());
@@ -11476,41 +11304,6 @@ let cogViewMode = 'list'; // list | dossier | graph
           await runSummaryNow('rphBtnRunMemNow', 'memory', { scope: 'memory' });
         });
         if (memSub === 'threads') bindThreadsEvents();
-        if (memSub === 'timeline') {
-          $('rphToggleTimelineMode')?.addEventListener('click', async () => {
-            await collectRphDraft();
-            timelineTextMode = !timelineTextMode;
-            paintRph();
-          });
-          $('rphBtnAddTimelineRow')?.addEventListener('click', async () => {
-            await collectRphDraft();
-            mem.timelineList.push({
-              id: S.uid('tl'),
-              round: '',
-              when: '',
-              title: '',
-              line: '',
-              enabled: true,
-              userEdited: true,
-            });
-            await S.saveRoom(room);
-            paintRph();
-          });
-          document.querySelectorAll('[data-tl-on]').forEach((chk) => {
-            chk.onchange = async () => {
-              await collectRphDraft({ updateRoomUi: true });
-            };
-          });
-          document.querySelectorAll('[data-tl-del]').forEach((b) => {
-            b.onclick = async () => {
-              await collectRphDraft();
-              mem.timelineList.splice(Number(b.dataset.tlDel), 1);
-              mem.timeline = RP.formatTimelineToText(mem.timelineList);
-              await S.saveRoom(room);
-              paintRph();
-            };
-          });
-        }
         if (memSub === 'extra') {
           $('rphBtnAddExtraRule')?.addEventListener('click', async () => {
             await collectRphDraft();
@@ -11594,60 +11387,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       }
 
       if (curTab === 'lore') {
-        $('rphLoreMasterToggle')?.addEventListener('change', async () => {
-          await collectRphDraft({ updateRoomUi: true });
-          paintRph();
-        });
-        $('rphInpLoreSearch')?.addEventListener('input', (ev) => {
-          loreSearchQ = ev.target.value || '';
-          const pos = ev.target.selectionStart;
-          paintRph();
-          const el = $('rphInpLoreSearch');
-          if (el) {
-            el.focus();
-            try { el.setSelectionRange(pos, pos); } catch (_) {}
-          }
-        });
-        $('rphBtnImportLorePack')?.addEventListener('click', () => $('rphInpLorePackFile')?.click());
-        $('rphInpLorePackFile')?.addEventListener('change', async (e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (!f) return;
-          await collectRphDraft();
-          await handleRpHelperFileImport(f, room, () => paintRph());
-        });
-        $('rphBtnExportLorePack')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          const packObj = RP.buildLorePackJson({ room, story, cards: room.lorebook });
-          const safeTitle = String(cleanRoomName || '대화방').replace(/[\\/:*?"<>|]/g, '_');
-          downloadBlobFile(JSON.stringify(packObj, null, 2), `자료집팩_${safeTitle}.json`, 'application/json;charset=utf-8');
-          toast('자료집 팩(.json)을 내보냈습니다.');
-        });
-        $('rphBtnLoreConvert')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          openLoreConvertModal({ room, story, onReturn: () => paintRph() });
-        });
-        $('rphBtnAddLore')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          loreSearchQ = '';
-          room.lorebook.unshift({ id: S.uid('lore'), title: '', type: 'lore', anchor: false, keywords: [], body: '', enabled: true });
-          await S.saveRoom(room);
-          paintRph();
-        });
-        document.querySelectorAll('[data-rlore-on], [data-rlore-type], [data-rlore-anchor]').forEach((el) => {
-          el.onchange = async () => {
-            await collectRphDraft({ updateRoomUi: true });
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-rlore-del]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            room.lorebook.splice(Number(b.dataset.rloreDel), 1);
-            await S.saveRoom(room);
-            paintRph();
-          };
-        });
+        window.DearestRphLore.bind();
       }
 
       if (curTab === 'cognition') {
@@ -12494,7 +12234,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             mem.facts = srcMem.facts;
           }
           if (copySecFlags.lore) {
-            const incomingLore = JSON.parse(JSON.stringify(srcRoom.lorebook || []));
+            const incomingLore = (srcRoom.lorebook || []).map((c) => { const { packId, auto, autoSig, autoKey, ...rest } = JSON.parse(JSON.stringify(c || {})); return rest; });
             const existingTitles = new Set((room.lorebook || []).map((c) => c.title));
             room.lorebook = [
               ...(room.lorebook || []),
@@ -12529,6 +12269,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           await RT.saveCheckpoint(room, room.rpMemory, null, 'reset');
           room.rpMemory = RP.createEmptyMemory();
           room.lorebook = [];
+          room.lorePacks = [];
           room.characterSlots = [];
           room.extraRules = [];
           await S.saveRoom(room);
@@ -14334,11 +14075,20 @@ let cogViewMode = 'list'; // list | dossier | graph
       return { item, target, next };
     });
     if (pickedLibs.length) {
-      const cards = pickedLibs.flatMap((l) => RP.parseRpHelperFile({ _rpHelperBackup: true, rooms: [], characterLibraries: [l.lib] }).allLoreCards);
+      const read = pickedLibs.map((l) => RP.parseRpHelperFile({ _rpHelperBackup: true, rooms: [], characterLibraries: [l.lib] }));
+      const cards = read.flatMap((r) => r.allLoreCards);
       let job = jobs.find((j) => j.target === targetRoom);
       if (!job) jobs.push((job = { target: targetRoom, next: copy(targetRoom) }));
       const ids = new Set(cards.map((c) => String(c.id)));
-      job.next.lorebook = [...(job.next.lorebook || []).filter((c) => !ids.has(String(c?.id))), ...cards];
+      const LP = window.DearestLorePacks;
+      LP.ensure(job.next);
+      for (const p of read.flatMap((r) => r.allLorePacks)) {
+        // 고른 자료집은 지금 방에 백업의 내용으로 바꿔 넣고 켠다
+        job.next.lorebook = job.next.lorebook.filter((c) => c?.packId !== p.id);
+        const i = job.next.lorePacks.findIndex((x) => x.id === p.id);
+        if (i < 0) job.next.lorePacks.push(p); else job.next.lorePacks[i] = p;
+      }
+      job.next.lorebook = [...job.next.lorebook.filter((c) => !ids.has(String(c?.id))), ...cards];
     }
     const undo = [];
     let fileId = '';
@@ -15135,6 +14885,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             characterSlots: item.characterSlots || [],
             extraRules: item.extraRules || [],
             lorebook: item.loreCards || [],
+            lorePacks: item.lorePacks || [],
             coachCharacterMemo: item.coachCharacterMemo || '',
             rpCoachMsgs: item.rpCoachMsgs || [],
             rpMemoryEnabled: true,
@@ -17164,6 +16915,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         if (state.prefs.rpCopyMemoryOnBranch === false) {
           cloned.rpMemory = RP.createEmptyMemory();
           cloned.lorebook = [];
+          cloned.lorePacks = [];
           cloned.characterSlots = [];
           cloned.extraRules = [];
         } else {
@@ -18564,7 +18316,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.13')
+        .register('./sw.js?v=5.5.14')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

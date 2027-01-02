@@ -47,7 +47,7 @@ test('폰의 RP 도우미 수정 칸은 글이 잘리지 않고, 고친 값이 �
   expect(await cut(page)).toEqual([]);
   await press(page, '[data-rphtab="memory"]');
   await press(page, '[data-rph-memsub="timeline"]');
-  await expect(page.locator('[data-tl-line="0"]')).toBeVisible();
+  await expect(page.locator('#rphMemPane .rm-card').first()).toBeVisible();
   expect(await cut(page)).toEqual([]);
 
   // 고정을 눌러 다시 그려도 보던 자리가 그대로다

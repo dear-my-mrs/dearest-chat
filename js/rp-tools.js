@@ -313,7 +313,6 @@
   }
 
   // ==================== 글에서 자료 만들기 ====================
-  const LORE_TYPES = { character: 'character', person: 'character', place: 'place', location: 'place', item: 'item', outfit: 'item', rule: 'rule', world: 'lore', organization: 'lore', other: 'lore', identity: 'character', faction: 'lore', object: 'item', relationship: 'lore', scene: 'lore', lore: 'lore', ability: 'lore', event: 'lore', relation: 'lore', promise: 'lore' };
   const LEVELS = '{"full":"","compact":"","micro":""}';
   const sysLore = () => `${window.DearestRphGuides.text('apiLoreConversion')}\n[응답 스키마]\n{"entries":[{"name":"자료 이름","type":"character|identity|relationship|speech|location|faction|object|ability|rule|promise|event|scene|other","triggers":["검색어"],"summary":${LEVELS},"inject":${LEVELS},"anchor":false,"speechRule":null}]}\nspeechRule은 null이거나 {"speaker":"","target":"","address":"","register":"honorific|banmal|mixed|other","effectiveTurnSeq":0,"note":""}다. 카드는 80개까지다.`;
 
@@ -330,22 +329,9 @@
     const data = parseJson(raw, 'entries');
     if (!data) throw new Error('AI 변환 결과가 올바른 JSON이 아닙니다. JSON 전체를 확인해 주세요.');
     if (!Array.isArray(data.entries) || !data.entries.length) throw new Error('AI 답에 자료 목록이 없거나 비어 있습니다.');
-    const REG = { honorific: '존댓말', banmal: '반말', mixed: '상황별 혼용', other: '기타' };
-    const cards = [];
-    const speech = [];
-    for (const e of data.entries) {
-      const sp = e?.speechRule;
-      if (e?.type === 'speech' && str(sp?.speaker)) {
-        speech.push({ from: str(sp.speaker), to: str(sp.target), address: str(sp.address), reg: REG[sp.register] || str(sp.register), note: str(sp.note) });
-        continue;
-      }
-      const title = str(e?.name || e?.title);
-      const body = str(e?.summary?.full || e?.inject?.full || e?.body || e?.full);
-      if (!title || !body) continue;
-      cards.push({ type: LORE_TYPES[e.type] || 'lore', title, body, keywords: (Array.isArray(e.triggers) ? e.triggers : []).map(str).filter(Boolean), anchor: e.anchor === true, enabled: true });
-    }
-    if (!cards.length && !speech.length) throw new Error('AI 답에서 쓸 수 있는 자료를 찾지 못했습니다.');
-    return { cards, speech };
+    const cards = RP.extractLoreCardsFromLibrary({ entries: data.entries.map((e) => ({ ...e, id: undefined })) });
+    if (!cards.length) throw new Error('AI 답에서 쓸 수 있는 자료를 찾지 못했습니다.');
+    return cards;
   }
 
   async function convertLore({ source, room, story, prefs, secrets }) {
@@ -354,38 +340,22 @@
     return parseLoreAnswer(res?.text ?? res);
   }
 
-  const newId = (p) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-
-  // 같은 종류·이름의 자료는 내용만 바꾸고, 사용자가 정한 켜짐과 고정 상태는 그대로 둔다
-  function applyLore(room, { cards, speech }) {
-    room.lorebook = Array.isArray(room.lorebook) ? room.lorebook : [];
-    const key = (c) => `${c.type || 'lore'}|${str(c.title).toLowerCase()}`;
-    const by = new Map(room.lorebook.map((c) => [key(c), c]));
-    let added = 0;
-    let updated = 0;
-    for (const c of cards) {
-      const old = by.get(key(c));
-      if (old) {
-        old.body = c.body;
-        old.keywords = [...new Set([...(old.keywords || []), ...c.keywords])];
-        updated++;
-      } else {
-        const card = { id: newId('lore'), ...c };
-        room.lorebook.push(card);
-        by.set(key(card), card);
-        added++;
-      }
+  // 고른 팩에 넣는다. 같은 이름의 자료(호칭은 같은 화자와 상대)는 내용만 바꾸고, 켜짐과 항상 참고는 그대로 둔다
+  function applyLore(room, cards, { packId = '', name = '' } = {}) {
+    const LP = window.DearestLorePacks;
+    LP.ensure(room);
+    let pack = room.lorePacks.find((p) => p.id === packId);
+    if (packId && !pack) throw new Error('저장할 자료집을 찾지 못했습니다.');
+    if (pack?.owner) throw new Error('다른 방 소유 자료집에는 넣을 수 없습니다.');
+    if (!pack) room.lorePacks.push((pack = { id: LP.newPackId(), name: str(name).slice(0, 160) || '가져온 자료집', desc: '', on: true, auto: false, origin: null }));
+    const key = (c) => (c.speech ? `speech:${LP.fold(c.speech.speaker)}>${LP.fold(c.speech.target)}` : `name:${LP.fold(c.title)}`);
+    for (const { auto, autoSig, ...c } of cards) {
+      const i = room.lorebook.findIndex((x) => x?.packId === pack.id && key(x) === key(c));
+      const old = room.lorebook[i];
+      const card = { ...c, id: old?.id || LP.newCardId(), packId: pack.id, auto: false, prot: Boolean(pack.auto || old?.prot), updatedAt: Date.now(), ...(old ? { anchor: old.anchor === true, enabled: old.enabled !== false } : {}) };
+      if (old) room.lorebook[i] = card; else room.lorebook.push(card);
     }
-    const rows = room.rpMemory?.speechRows;
-    if (Array.isArray(rows)) {
-      for (const s of speech) {
-        const old = rows.find((r) => r.from === s.from && str(r.to) === s.to);
-        if (old && (old.pinned || old.userEdited)) continue;
-        if (old) Object.assign(old, s), updated++;
-        else rows.push({ id: newId('sp'), ...s }), added++;
-      }
-    }
-    return { added, updated };
+    return pack;
   }
 
   // ==================== 인물 신상 채우기 ====================
@@ -473,6 +443,7 @@
     parseLoreAnswer,
     convertLore,
     applyLore,
+    parseJson,
     profileCandidates,
     profileRequest,
     parseProfiles,

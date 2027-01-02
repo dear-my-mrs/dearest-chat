@@ -792,3 +792,160 @@ o.isOoc = isOocLikeSnippet;
 o.append = appendWithCommentGap;
 o.normalize = normalizeHiddenOocInText;
 })(window.DearestRphOriginals.ooc);
+// 연표의 회차와 시기를 읽는 원본 함수
+(function (o) {
+const TITLE_CHARS = 40;
+const LINE_CHARS = 120;
+const NAME_MAX = 12;
+const ROUND_BASE = 1;
+const ROUND_RE = /^(\d+)회차$/;
+const UNKNOWN = "날짜 미상";
+const Y_RE = /(\d{1,6})\s*년(?!\s*(?:뒤|후|전|째|만에|동안|간))(?=$|[\s·,.~\-/()]|\d{1,2}\s*월|봄|여름|가을|겨울|초|중|말)/;
+const flat = v=>String(v??'').replace(/\s+/g,' ').trim();
+const cut = (v,n)=>{if(v.length<=n)return v;let s=v.slice(0,n-1);if(/[\ud800-\udbff]$/.test(s))s=s.slice(0,-1);return s.trimEnd()+'…';};
+const roundNo = v=>{const m=ROUND_RE.exec(flat(v));return m?Number(m[1]):0;};
+const isBoundary = (rows,i)=>i>0&&!!rows[i]?.round&&rows[i].round!==(rows[i-1].round||'');
+const currentRound = rows=>rows.length?rows[rows.length-1].round||'':'';
+const relabel = (rows,L)=>rows.map((c,j)=>{const v={...c};if(L[j])v.round=L[j];else delete v.round;return v;});
+const periodOf = w=>dateKey(w).label;
+function orderOf(w){const d=dateKey(w);if(d.k!==0)return null;const t=String(w),m=t.match(/(\d{1,2})\s*월/),x=m?null:t.match(/봄|여름|가을|겨울/);return {era:d.era,y:d.y,sub:m?Number(m[1]):x?SEASONS[x[0]]:null};}
+function earlier(rows,i){
+      const c=rows?.[i],o=i>0&&c?orderOf(c.when):null;if(!o)return '';
+      for(let j=i-1;j>=0;j--){const p=rows[j];if((p.round||'')!==(c.round||''))return '';const q=orderOf(p.when);if(!q)continue;if(q.era!==o.era)return '';return o.y<q.y||o.y===q.y&&o.sub!=null&&q.sub!=null&&o.sub<q.sub?p.when:'';}
+      return '';
+    }
+const SEASONS = {"봄":4,"여름":7,"가을":10,"겨울":12};
+function fillRounds(rows){const first=rows.find(c=>c.round);if(!first)return rows;let cur=first.round;for(const c of rows){if(c.round)cur=c.round;else c.round=cur;}return rows;}
+function roundLabels(rows,set,i){
+      const L=rows.map(c=>c.round||''),N=L.length;if(i<=0||i>=N)return L;
+      if(set){if(!L[i]){for(let j=0;j<N;j++)L[j]=(j<i?ROUND_BASE:ROUND_BASE+1)+'회차';}else for(let j=i;j<N;j++)L[j]=(roundNo(L[j])+1)+'회차';return L;}
+      if(!L[i]||L[i]===L[i-1])return L;
+      
+      const d=L[i-1]?roundNo(L[i])-roundNo(L[i-1]):1;
+      for(let j=i;j<N;j++)L[j]=(roundNo(L[j])-d)+'회차';
+      return L.every(x=>x===L[0])?L.map(()=>''):L;
+    }
+function compact(rows){
+      if(!rows.some(c=>c.round))return rows;
+      let n=ROUND_BASE;const L=rows.map((c,j)=>{if(j&&(c.round||'')!==(rows[j-1].round||''))n++;return n+'회차';});
+      return n===ROUND_BASE?relabel(rows,rows.map(()=>'')):relabel(rows,L);
+    }
+function dateKey(w){
+      w=String(w||'').trim();if(!w||/^날짜\s*(미상|불명)$/.test(w))return {k:3,label:UNKNOWN};
+      let era='',bc=false;const em=w.match(/^(기원전|[가-힣]{1,4}력)\s*/);if(em){if(em[1]==='기원전')bc=true;else era=em[1];}
+      const ym=w.match(Y_RE);if(ym){const y=Number(ym[1]);return {k:0,era:bc?'':era,bc,y:bc?-y:y,label:(bc?'기원전 ':era?era+' ':'')+ym[1]+'년'};}
+      const mm=w.match(/(\d{1,2})\s*월/);if(mm)return {k:1,mo:Number(mm[1]),label:mm[1]+'월'};
+      const s=w.slice(0,10); 
+      return {k:2,label:/[\ud800-\udfff]/.test(s)?Array.from(w).slice(0,10).join(''):s};
+    }
+function roundsLayout(rows){
+      const keys=rows.map(c=>dateKey(c.when)),has=[false,false,false],eras=new Set();
+      for(const d of keys){if(d.k<3)has[d.k]=true;if(d.k===0&&d.era)eras.add(d.era);}
+      const AK=has[0]?0:has[1]?1:2,oneEra=eras.size<=1,anchored=d=>d.k===AK,skey=d=>d.k===0?(oneEra?'':d.era)+'|'+d.y:d.k===1?'m|'+d.mo:'c|'+d.label;
+      const eraOrd=new Map(),uniq=new Set(),list=[];
+      keys.forEach((d,i)=>{if(!anchored(d))return;const e=oneEra?'':d.era;if(d.k===0&&!eraOrd.has(e))eraOrd.set(e,eraOrd.size);const k=skey(d);if(!uniq.has(k)){uniq.add(k);list.push({d,k,first:i});}});
+      list.sort((p,q)=>{const a=p.d,b=q.d;if(a.k===0)return (eraOrd.get(oneEra?'':a.era)-eraOrd.get(oneEra?'':b.era))||(a.y-b.y);if(a.k===1)return a.mo-b.mo;return p.first-q.first;});
+      const slotIdx=new Map(list.map((x,s)=>[x.k,s])),slots=list.map(x=>({label:x.d.label})),slotOf=keys.map(d=>anchored(d)?slotIdx.get(skey(d)):-1);
+      const rounds=[];let cur=null;rows.forEach((c,i)=>{const r=c.round||'';if(!cur||cur.label!==r){cur={label:r,a:i,b:i};rounds.push(cur);}cur.b=i;});
+      for(const R of rounds){let s0=Infinity,s1=-1;for(let i=R.a;i<=R.b;i++){const s=slotOf[i];if(s<0)continue;if(s<s0)s0=s;if(s>s1)s1=s;}R.n=R.b-R.a+1;R.bar=s1>=0?{a:s0,b:s1}:null;}
+      return {slots,rounds,slotOf,ns:slots.length};
+    }
+o.timeline = { TITLE_CHARS, LINE_CHARS, NAME_MAX, ROUND_RE, UNKNOWN, flat, cut, fillRounds, isBoundary, currentRound, roundLabels, relabel, compact, periodOf, earlier, roundsLayout };
+})(window.DearestRphOriginals);
+// 사건 일지 머리줄을 읽는 원본 함수
+(function (o) {
+const TEMPORAL_CUE_RE = /(?:\d\s*(?:년|월|일|시|분|초|주|개월|세기|기|력|째)|오늘|어제|그제|내일|모레|당일|그날|다음\s*날|전날|직전|직후|이후|이전|사흘|나흘|며칠|아침|오전|오후|저녁|밤|새벽|정오|무렵|시점|계절|봄|여름|가을|겨울|축제|즉위|재위|창세|개국|제국력|왕국력|성력|마력|황력)/iu;
+const ERA_HEADER_RE = /^((B\.?[ \t]*C\.?(?:[ \t]*E\.?)?|A\.?[ \t]*D\.?|C\.?[ \t]*E\.?|기원전|서기)[ \t]*(\d{1,6})(?:년)?(?:[ \t]*(\d{1,2})월[ \t]*(\d{1,2})일)?(?:[ \t]*[~～](?:[ \t]*(?:B\.?[ \t]*C\.?(?:[ \t]*E\.?)?|A\.?[ \t]*D\.?|C\.?[ \t]*E\.?|기원전|서기[ \t]*)?\d{1,6}(?:년)?(?:[ \t]*\d{1,2}월[ \t]*\d{1,2}일)?)?)?)(?:[ \t]*[-–—|｜][ \t]*(.+))?$/i;
+const hasTemporalCue = raw => {
+      const t = String(raw || '').normalize('NFKC').trim();
+      return Boolean(t) && TEMPORAL_CUE_RE.test(t);
+    };
+const validCalendarDay = (yr, mo, dy) => {
+      if (mo < 1 || mo > 12 || dy < 1) return false;
+      const leap = yr % 4 === 0 && (yr % 100 !== 0 || yr % 400 === 0);
+      const maxDay = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+      return dy <= maxDay;
+    };
+const parseBracketedInner = inner => {
+      let m = inner.match(/^((?:(\d{1,6})년[ \t]*)?(\d{1,2})월[ \t]*(\d{1,2})일)(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+      if (m) {
+        const yr = m[2] ? Number(m[2]) : null;
+        return {
+          dateKind: yr ? 'exact' : 'month_day',
+          fullDate: m[1], year: yr, sortYear: yr, month: Number(m[3]), day: Number(m[4]),
+          events: String(m[5] || '').trim(), unknownLabel: '',
+          isUnknown: false, isYearOnly: false, isSpecialDate: false, isCustomDate: false, customKeyDate: '',
+        };
+      }
+      m = inner.match(/^((\d{4,6})[-/.](\d{1,2})[-/.](\d{1,2}))(?:[ \t]*(?:[|｜–—]|-)[ \t]*(.+))?$/);
+      if (m) {
+        const yr = Number(m[2]), mo = Number(m[3]), dy = Number(m[4]);
+        if (!validCalendarDay(yr, mo, dy)) return null;
+        return {
+          dateKind: 'exact',
+          fullDate: m[1], year: yr, sortYear: yr, month: mo, day: dy,
+          events: String(m[5] || '').trim(), unknownLabel: '',
+          isUnknown: false, isYearOnly: false, isSpecialDate: false, isCustomDate: false, customKeyDate: '',
+        };
+      }
+      m = inner.match(/^((\d{1,6})년)(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+      if (m) {
+        const yr = Number(m[2]);
+        return {
+          dateKind: 'year',
+          fullDate: m[1], year: yr, sortYear: yr, month: null, day: null,
+          events: String(m[3] || '').trim(), unknownLabel: '',
+          isUnknown: false, isYearOnly: true, isSpecialDate: false, isCustomDate: false, customKeyDate: '',
+        };
+      }
+      m = inner.match(/^(날짜[ \t]*(미상|미정|불명|없음))(?:[ \t]*[-–—|｜][ \t]*(.+))?$/);
+      if (m) {
+        const label = `날짜 ${m[2]}`;
+        return {
+          dateKind: 'unknown',
+          fullDate: label, year: null, sortYear: null, month: null, day: null,
+          events: String(m[3] || '').trim(), unknownLabel: label,
+          isUnknown: true, isYearOnly: false, isSpecialDate: false, isCustomDate: false, customKeyDate: '',
+        };
+      }
+      m = inner.match(ERA_HEADER_RE);
+      if (m) {
+        const tag = String(m[2] || '').replace(/[.\s]/g, '').toUpperCase();
+        const neg = tag === 'BC' || tag === 'BCE' || tag === '기원전';
+        const yrVal = Number(m[3]);
+        return {
+          dateKind: 'era',
+          fullDate: String(m[1] || '').trim(), year: null, sortYear: neg ? -yrVal : yrVal,
+          month: m[4] ? Number(m[4]) : null, day: m[5] ? Number(m[5]) : null,
+          events: String(m[6] || '').trim(), unknownLabel: '',
+          isUnknown: false, isYearOnly: false, isSpecialDate: true, isCustomDate: false, customKeyDate: '',
+        };
+      }
+      const legacyPipe = inner.match(/^시점:[ \t]*(.+?)[ \t]+\|[ \t]+(.+)$/);
+      const pipeSplit = legacyPipe ? null : inner.match(/^(.+?)[ \t]*[|｜][ \t]*(.+)$/);
+      const dashSplit = (legacyPipe || pipeSplit) ? null : inner.match(/^(.+?)[ \t]*[-–—][ \t]*(.+)$/);
+      const chosen = legacyPipe || pipeSplit || (dashSplit && hasTemporalCue(dashSplit[1]) ? dashSplit : null);
+      if (!chosen) return null;
+      const dText = String(chosen[1] || '').trim();
+      return {
+        dateKind: 'custom',
+        fullDate: dText, year: null, sortYear: null, month: null, day: null,
+        events: String(chosen[2] || '').trim(), unknownLabel: '',
+        isUnknown: false, isYearOnly: false, isSpecialDate: true, isCustomDate: true, customKeyDate: dText,
+      };
+    };
+const buildHeaderLine = (datePart, titlePart) => {
+      const d = String(datePart || '날짜 미상').replace(/[\[\]\r\n]+/g, ' ').trim() || '날짜 미상';
+      const t = String(titlePart || '사건').replace(/[\[\]\r\n]+/g, ' ').trim() || '사건';
+      return `[${d}｜${t}]`;
+    };
+const formatStandardHeader = (blk, yr = null, mo = null, dy = null) => {
+      const tail = blk.events ? `-${blk.events}` : '';
+      if (yr && mo && dy) return `[${Number(yr)}년 ${Number(mo)}월 ${Number(dy)}일${tail}]`;
+      if (yr && !mo && !dy) return `[${Number(yr)}년${tail}]`;
+      if (!blk.isUnknown && mo && dy) return `[${Number(mo)}월 ${Number(dy)}일${tail}]`;
+      return `[${blk.unknownLabel || '날짜 미상'}${tail}]`;
+    };
+const dateBadgeOf = blk => (blk.isUnknown ? '날짜 미상' : (blk.fullDate || `${blk.month}월 ${blk.day}일`));
+o.chronicle = { parse: parseBracketedInner, header: buildHeaderLine, standard: formatStandardHeader, badge: dateBadgeOf };
+})(window.DearestRphOriginals);

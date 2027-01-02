@@ -47,20 +47,8 @@
     other: '기타',
   };
 
-  const LORE_TYPE_LABEL = {
-    lore: '세계관',
-    character: '인물',
-    place: '장소',
-    item: '사물/단서',
-    outfit: '복장',
-    key_quote: '핵심 대사',
-    ability: '능력',
-    organization: '조직',
-    faction: '세력',
-    event: '사건',
-    rule: '진행 규칙',
-    other: '기타',
-  };
+  const LP = global.DearestLorePacks;
+  const LORE_TYPE_LABEL = LP.TYPE_LABEL;
   const O = global.DearestOrganizer;
   const GD = () => global.DearestRphGuides;
 
@@ -1047,10 +1035,17 @@
     return f;
   }
 
+  // 자동 제외한 일지도 직접 고르면 들어간다. 넣는 순서는 원본처럼 항상 호출, 직접 선택, 나머지다
+  const isSendableCard = (c) => Boolean(c && ((c.enabled !== false && !c.excluded) || c.manual) && (c.title || c.summary));
+  const cardRank = (c) => (c.pinned ? 2 : c.manual ? 1 : 0);
+
   // 보낼 때 쓰는 기억. 꺼 둔 관계와 꺼 둔 항목은 저장만 하고 보내지 않는다
   function sentMemory(room) {
-    const mem = ensureRichMemory(room?.rpMemory);
+    let mem = ensureRichMemory(room?.rpMemory);
     const f = normalizeRpFlags(room);
+    // 켜진 자료집 팩의 호칭·말투 카드도 호칭 규칙으로 쓴다
+    const fromLore = f.useSpeech && f.useLorebook ? LP.speechRows(room, mem.speechRows || []) : [];
+    if (fromLore.length) mem = { ...mem, speechRows: [...(mem.speechRows || []), ...fromLore] };
     const offRel = (r) => r && (r.enabled === false || !f.useFeelings);
     if (!mem.relations.some(offRel) && f.useSituation && f.useSummaryCards && f.useThreads && f.useTimeline && f.useSpeech && f.useFacts) return mem;
     const v = { ...mem };
@@ -1602,7 +1597,7 @@
 
   // 전체 전달에서 앞쪽에 고정해 둘 기억 묶음을 만든다. 한 번 만든 묶음은 room._rpFullBase에 두고 같은 글을 계속 쓴다.
   // 사용자가 지운 기억이 남지 않도록, 묶음에 든 항목이 하나라도 사라지면 다시 만든다.
-  function buildFullMemoryBase(room, mem, { flags, useEnPack, userName, cards, memoryLines, milestone, bucket, cap, header, footer }) {
+  function buildFullMemoryBase(room, mem, { flags, useEnPack, userName, cards, memoryLines, lore, milestone, bucket, cap, header, footer }) {
     let packed = false;
     const entries = [];
     const add = (sec, key, line, extra = {}) => entries.push({ sec, key: `${sec}:${key}`, line, hash: tinyHash(line), ...extra });
@@ -1637,9 +1632,11 @@
       const t = resolveEnPackedText(mem, c.summary || '', useEnPack);
       if (t.packed) packed = true;
       const cardId = c.id || `idx_${(mem.summaryCards || []).indexOf(c)}`;
-      add('card', cardId, `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${t.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}`, { cardId, pin: c.pinned || c.userEdited, live: isLive(c.sourceTurnEnd) });
+      add('card', cardId, `• ${c.pinned ? '[중요] ' : ''}[${c.title || '기억'}] ${t.text}${c.stale ? ' (이후 대화가 수정되어 다를 수 있음)' : ''}`, { cardId, manual: Boolean(c.manual), pin: c.pinned || c.userEdited, live: isLive(c.sourceTurnEnd) });
     });
     for (const l of memoryLines) add(l.kind, l.key || tinyHash(l.text), l.text);
+    // 자료집: 원본처럼 켜진 팩의 카드를 모두 담고, 상한을 넘으면 항상 참고하는 카드와 지금 장면에 걸리는 카드부터 담는다
+    for (const c of lore.cards) add('lore', c.id, lore.line(c), { loreId: String(c.id), card: c, pin: c.anchor === true });
 
     // 연표나 사건 일지에 같은 줄이 두 번 들어 있으면 한 번만 보낸다
     const byKey = new Map(entries.map((e) => [e.key, e]));
@@ -1650,17 +1647,20 @@
     const limit = Math.max(2000, cap, stateChars ? Math.round(stateChars * 1.5) + 1500 : 0);
     const tlRows = flags.useSituation ? timelineRows(mem) : [];
     const foldTl = tlRows.length > 0 && sizeOf(list) > limit; // 원본처럼 전부 들어가지 않을 때만 연표를 목차로 바꿔 먼저 담는다
-    const sig = tinyHash(JSON.stringify([foldTl ? 'state-first-2' : 'state-first-1', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash), list.map((e) => (e.line.match(/\(지금 (?:만|생후) \d+[^)]*\)/g) || []).join()).filter(Boolean)]));
+    const sig = tinyHash(JSON.stringify([foldTl ? 'state-first-4' : 'state-first-3', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash), list.map((e) => (e.line.match(/\(지금 (?:만|생후) \d+[^)]*\)/g) || []).join()).filter(Boolean)]));
     const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
 
     let snap = room?._rpFullBase;
     let changed = [];
     // 정리하면서 끝난 것으로 뺀 상황 항목은 묶음을 다시 만들지 않고, 끝났다고만 알린다
     const closedState = new Set((mem.stateClosed || []).map((t) => `state:${t}`));
-    const usable = snap && snap.sig === sig && Object.keys(snap.sent).every((k) => byKey.has(k) || (flags.useSituation && closedState.has(k))) && (snap.toc || []).every((k) => byKey.has(k));
+    // 직접 고른 일지가 묶음에서 빠져 있으면 한 번만 묶음을 다시 만들어 먼저 담는다
+    const picked = list.filter((e) => e.manual).map((e) => e.key);
+    const waiting = snap && picked.some((k) => snap.left_out[k] && !(snap.picked || []).includes(k));
+    const usable = snap && !waiting && snap.sig === sig && Object.keys(snap.sent).every((k) => byKey.has(k) || (flags.useSituation && closedState.has(k))) && (snap.toc || []).every((k) => byKey.has(k));
     if (usable) changed = changedFor(snap);
     if (!usable || snap.text.length + sizeOf(changed) > limit) {
-      const SECTIONS = [['state', '현재 상황'], ['card', '장기기억 카드'], ['rel', '인물 관계 및 인지 (독심 금지)'], ['fact', `확정 인지 사실: ${O.KNOW_RULE}`], ['actor', '등장인물 프로필 (이름·가족·나이·외모를 바꾸거나 지어내지 않는다)'], ['speech', '호칭 / 말투 규칙'], ['timeline', '연표'], ['log', '사건 일지'], ['closed', '마무리된 복선 / 약속']];
+      const SECTIONS = [['state', '현재 상황'], ['card', '장기기억 카드'], ['rel', '인물 관계 및 인지 (독심 금지)'], ['fact', `확정 인지 사실: ${O.KNOW_RULE}`], ['actor', '등장인물 프로필 (이름·가족·나이·외모를 바꾸거나 지어내지 않는다)'], ['speech', '호칭 / 말투 규칙'], ['lore', '자료집'], ['timeline', '연표'], ['log', '사건 일지'], ['closed', '마무리된 복선 / 약속']];
       const pool = list.filter((e) => !e.live);
       const of = (...secs) => pool.filter((e) => secs.includes(e.sec));
       let left = limit - header.length - footer.length - 300;
@@ -1681,7 +1681,7 @@
       // 중요 표시한 것부터, 그다음 최신 순으로 담는다
       const take = (arr, max) => {
         let room2 = Math.min(max, left);
-        for (const e of arr.map((e2, i) => [e2, i]).sort((a, b) => Number(Boolean(b[0].pin)) - Number(Boolean(a[0].pin)) || b[1] - a[1]).map((x) => x[0])) {
+        for (const e of arr.map((e2, i) => [e2, i]).sort((a, b) => Number(Boolean(b[0].pin)) - Number(Boolean(a[0].pin)) || Number(Boolean(b[0].manual)) - Number(Boolean(a[0].manual)) || b[1] - a[1]).map((x) => x[0])) {
           const n = e.line.length + 1;
           if (taken.has(e.key) || n > room2) continue;
           taken.add(e.key);
@@ -1690,6 +1690,22 @@
         }
       };
       for (const e of of('state')) { taken.add(e.key); left -= e.line.length + 1; }
+      const loreLeft = [];
+      if (sizeOf(pool.filter((e) => e.sec !== 'state')) > left) {
+        let share = Math.max(4800, Math.floor(left * 0.25));
+        const byId = new Map(of('lore').map((e) => [e.loreId, e]));
+        for (const r of lore.rank()) {
+          const e = byId.get(String(r.c.id));
+          if (!e) continue;
+          if (!r.anchor && !r.matched) { loreLeft.push(e); continue; }
+          const text = (r.anchor ? ['full', 'compact', 'micro'] : ['full']).map((l) => lore.line(r.c, l)).find((t) => t.length + 1 <= Math.min(share, left));
+          if (!text) { loreLeft.push(e); continue; }
+          e.out = text;
+          taken.add(e.key);
+          share -= text.length + 1;
+          left -= text.length + 1;
+        }
+      } else loreLeft.push(...of('lore'));
       // 원본 RP 도우미처럼 이름·가족·나이 같은 신상과 확정 사실은 상한이 차도 먼저 담는다.
       // 상한이 작을 때 사건 기억이 통째로 밀려나지 않도록 절반까지만 먼저 쓴다.
       left = Math.max(0, left);
@@ -1706,13 +1722,14 @@
       for (const s of ['rel', 'speech', 'actor', 'fact']) take(of(s), left);
       take(cardPool, left);
       for (const s of foldTl ? ['log', 'closed'] : ['timeline', 'log', 'closed']) take(of(s), left);
+      for (const e of loreLeft) if (e.line.length + 1 <= left) { taken.add(e.key); left -= e.line.length + 1; }
       const body = SECTIONS.map(([sec, title]) => {
         if (sec === 'timeline' && tlText) return `[연표 · 지난 흐름 목차]\n${tlText}`;
         const ls = of(sec).filter((e) => taken.has(e.key));
-        return ls.length ? `[${title}${sec === 'card' ? ` (${ls.length}장)` : ''}]\n${ls.map((e) => e.line).join('\n')}` : '';
+        return ls.length ? `[${title}${sec === 'card' ? ` (${ls.length}장)` : ''}]\n${ls.map((e) => e.out || e.line).join('\n')}` : '';
       }).filter(Boolean);
       const pick = (want) => Object.fromEntries(pool.filter((e) => taken.has(e.key) === want).map((e) => [e.key, e.hash]));
-      snap = { sig, text: body.length ? [header, ...body, footer].join('\n') : '', sent: pick(true), left_out: pick(false), ...(toc.length ? { toc } : {}) };
+      snap = { sig, text: body.length ? [header, ...body, footer].join('\n') : '', sent: pick(true), left_out: pick(false), ...(toc.length ? { toc } : {}), ...(picked.length ? { picked } : {}) };
       changed = [];
       if (room && typeof room === 'object') room._rpFullBase = snap;
     }
@@ -1730,6 +1747,7 @@
       cardIds: list.filter((e) => e.cardId && snap.sent[e.key]).map((e) => e.cardId),
       changedCardIds: changed.filter((e) => e.cardId).map((e) => e.cardId),
       relKeys: list.filter((e) => e.relKey && !e.live).map((e) => e.relKey),
+      loreIds: list.filter((e) => e.loreId && (snap.sent[e.key] || changed.includes(e))).map((e) => e.loreId),
       left: Math.max(0, limit - snap.text.length - sizeOf(changed)),
       items: list.map((e) => ({ sec: e.sec, text: e.line.replace(/^[-•]\s*/, ''), sent: e.live || Boolean(snap.sent[e.key]) || changed.includes(e) })),
     };
@@ -1795,7 +1813,7 @@
       recallCues: [],
     };
     if (room?.rpMemoryEnabled === false) {
-      return { mainBlock: '', subBlock: '', stableBlock: '', deltaBlock: '', metrics: emptyMetrics };
+      return { mainBlock: '', subBlock: '', stableBlock: '', deltaBlock: '', metrics: emptyMetrics, loreIds: [], loreScores: new Map() };
     }
 
     const mem = room?.rpMemory ? sentMemory(room) : null;
@@ -1835,7 +1853,7 @@
     const activeActors = detectActiveSceneActorSet(mem, ctx, sceneCorpus);
 
     // ---------- 지금 장면과 이어지는 지난 기억 찾기 ----------
-    const summaryCardList = mem && flags.useSummaryCards ? (mem.summaryCards || []).filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary)) : [];
+    const summaryCardList = mem && flags.useSummaryCards ? (mem.summaryCards || []).filter(isSendableCard) : [];
     const memoryLines = [];
     if (mem && flags.useSituation) {
       const pushLines = (kind, text) => String(text || '').split('\n').map((l) => l.trim()).filter(Boolean).forEach((text2, i) => memoryLines.push({ id: `${kind}_${i}`, kind, text: text2 }));
@@ -1880,6 +1898,9 @@
     const RA = mem ? global.DearestRecallAi : null;
     const picks = RA?.picksFor(room, prefs);
     const aiPool = [];
+    const loreCards = flags.useLorebook ? LP.activeCards(room, prefs) : [];
+    const loreScores = new Map(); // 기억 고르기 AI가 고른 자료
+    const loreLine = (c, level = 'full') => R.applyMacros(LP.line(c, LP.textAt(c, level)), ctx);
     if (picks && (RA.wants(prefs) || picks.cards.size)) {
       const bareLine = (t) => String(t || '').replace(/^[-•]\s*/, '');
       const relLines = flags.useRelations ? (mem.relations || []).filter((r) => r && (r.from || r.relation || r.knows)).map((r, i) => ({ id: `rel_${i}`, text: relationLine(r, resolveRelationTextsForApi(mem, r, useEnPack), ctx?.userName, speechPairs(mem)) })) : [];
@@ -1887,6 +1908,7 @@
       for (const l of relLines) aiPool.push({ kind: 'relationship', id: l.id, into: peopleScores, text: bareLine(l.text) });
       for (const l of peopleLines) aiPool.push({ kind: 'people', id: l.id, into: peopleScores, text: bareLine(l.text) });
       for (const l of memoryLines) aiPool.push({ kind: l.kind, id: l.id, into: recall.docScores, text: bareLine(l.text) });
+      for (const c of loreCards) aiPool.push({ kind: 'lore', id: String(c.id), into: loreScores, text: loreLine(c) });
       peopleLines.push(...relLines);
       for (const x of aiPool) {
         const rel = picks.ai.get(RA.itemKey(x.kind, x.text)) || 0;
@@ -2006,12 +2028,17 @@
       }
       if (flags.useSummaryCards && Array.isArray(mem.summaryCards)) {
         for (const c of mem.summaryCards) {
-          if (c && c.enabled !== false && !c.excluded && (c.title || c.summary)) {
+          if (isSendableCard(c)) {
             const ln = `• [${c.title || '기억'}] ${resolveEnPackedText(mem, c.summary || '', useEnPack).text}`;
             storedChars += ln.length;
             storedTokens += estimateMemoryTokens(ln);
           }
         }
+      }
+      for (const c of loreCards) {
+        const ln = loreLine(c);
+        storedChars += ln.length;
+        storedTokens += estimateMemoryTokens(ln);
       }
     }
 
@@ -2077,6 +2104,7 @@
             userName: ctx.userName,
             cards: summaryCardList,
             memoryLines,
+            lore: { cards: loreCards, line: loreLine, rank: () => LP.rank(loreCards, [recallHintText, ...(querySegments || []).map((q) => q?.text || '')].join('\n') || sceneCorpus, { near: RA?.nearLore?.(room), all: true }) },
             milestone: stableMilestoneTurn,
             bucket: Math.floor(stableMilestoneTurn / FULL_BASE_STEP),
             cap: mainCharCap - (flags.useSituation ? (stateSections.length ? 0 : String(mem.currentSituation || '').length) + openThreadText.length : 0) - 2200,
@@ -2460,7 +2488,7 @@
       let deltaRelCardCnt = 0;
       let deltaRecCardCnt = 0;
       const allActiveCards = flags.useSummaryCards
-        ? (mem.summaryCards || []).filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary))
+        ? (mem.summaryCards || []).filter(isSendableCard)
         : [];
       const deltaCardPool = [];
       allActiveCards.forEach((c, idx) => {
@@ -2476,11 +2504,12 @@
         const tok = estimateMemoryTokens(line);
         const relScore = cardRecallScore(c);
         const isPostMilestone = Number(c.sourceTurnEnd) > stableMilestoneTurn;
-        deltaCardPool.push({ c, idx, line, tok, relScore, isPostMilestone, isImp: Boolean(c.pinned || c.userEdited) });
+        deltaCardPool.push({ c, idx, line, tok, relScore, isPostMilestone, isImp: Boolean(c.pinned || c.userEdited || c.manual), rank: cardRank(c) });
       });
 
       deltaCardPool.sort(
         (a, b) =>
+          b.rank - a.rank ||
           Number(b.isImp) - Number(a.isImp) ||
           Number(b.isPostMilestone) - Number(a.isPostMilestone) ||
           b.relScore - a.relScore ||
@@ -2560,6 +2589,7 @@
         condensedRelationCount,
         recalledEpisodeCount: recallBlock.episodes,
         recallCues: recall.cues,
+        sentCardIds: [...new Set([...stableCardSet, ...(full?.changedCardIds || []), ...pickedDeltaCards.map((x) => x.c.id || `idx_${x.idx}`)])],
         items: (full?.items || []).map((x) => (x.sent || !innerDelta.includes(x.text) ? x : { ...x, sent: true })),
       };
 
@@ -2570,6 +2600,8 @@
         stableBlock: stableText,
         deltaBlock: innerDelta,
         metrics: splitMetrics,
+        loreIds: full?.loreIds || [],
+        loreScores,
       };
     }
 
@@ -2586,6 +2618,7 @@
 
     const acceptedCoreBlocks = [];
     const overflowPoolEntries = [];
+    const loreSent = [];
 
     const tryPushCoreBlock = (heading, rawBodyText, softQuotaRatio = 0.35, preferLatest = true) => {
       const cleanBody = String(rawBodyText || '').trim();
@@ -2778,13 +2811,16 @@
             tryPushCoreBlock('- 방 고정 진행 지침:', body, 0.10, false);
           }
         }
-        if (flags.useLorebook && Array.isArray(room?.lorebook) && room.lorebook.length) {
-          const anchoredLore = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
-          if (anchoredLore.length) {
-            const body = anchoredLore.map((c) => `[${c.title || '자료'}]\n${c.body.trim()}`).join('\n\n');
-            storedChars += body.length;
-            storedTokens += estimateMemoryTokens(body);
-            tryPushCoreBlock('- 상시 참고 자료집:', body, 0.15, false);
+        if (loreCards.length) {
+          // 전체 전달에서는 켜진 팩의 카드를 모두 담고, 자리가 모자라면 항상 참고하는 카드만 먼저 담는다
+          const cardNeed = summaryCardList.reduce((n, c) => n + String(c.title || '').length + String(c.summary || '').length + 6, 0) + memoryLines.reduce((n, l) => n + l.text.length + 1, 0);
+          const all = loreCards.map((c) => loreLine(c)).join('\n\n');
+          const sendEvery = isSendAll && all.length + 20 <= remainingChars - cardNeed;
+          const now = sendEvery ? loreCards : loreCards.filter((c) => c.anchor === true);
+          if (now.length) {
+            const was = acceptedCoreBlocks.length;
+            tryPushCoreBlock(sendEvery ? '- 자료집:' : '- 상시 참고 자료집:', sendEvery ? all : now.map((c) => loreLine(c)).join('\n\n'), 0.15, false);
+            if (acceptedCoreBlocks.length > was) loreSent.push(...now.map((c) => String(c.id)));
           }
         }
       }
@@ -2821,7 +2857,7 @@
     const unselectedRankedCards = [];
 
     if (mem && flags.useSummaryCards && Array.isArray(mem.summaryCards)) {
-      const rawActive = mem.summaryCards.filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary));
+      const rawActive = mem.summaryCards.filter(isSendableCard);
       totalActiveCards = rawActive.length;
 
       const uniqueCandidates = [];
@@ -2833,7 +2869,7 @@
         const rawCombined = `${c.title || ''} ${c.summary || ''}`.trim();
         const tok = estimateMemoryTokens(line);
 
-        const isImportant = Boolean(c.pinned || c.userEdited);
+        const isImportant = Boolean(c.pinned || c.userEdited || c.manual);
         if (!isImportant && !isSendAll && isNearDuplicateMemoryText(rawCombined, acceptedTokenSets, acceptedRawStrings)) {
           dedupedCount++;
           return;
@@ -2864,7 +2900,7 @@
         // 3-A) 중요(pinned / userEdited) 기억 우선 확보 (단, 전체 예산을 독식하지 않도록 관련도+최신순으로 정렬 후 수납)
         const impSorted = uniqueCandidates
           .filter((x) => x.isImportant)
-          .sort((a, b) => b.relScore - a.relScore || b.idx - a.idx);
+          .sort((a, b) => cardRank(b.c) - cardRank(a.c) || b.relScore - a.relScore || b.idx - a.idx);
         const impCapTok = Math.max(120, Math.floor(cardPoolTok * 0.65));
         let impUsedTok = 0;
         for (const item of impSorted) {
@@ -3119,10 +3155,11 @@
       condensedRelationCount,
       recalledEpisodeCount: recallBlock.episodes,
       recallCues: recall.cues,
+      sentCardIds: [...selectedCards, ...unselectedRankedCards.filter((x) => subBlock.includes(x.line))].map((x) => x.c.id || `idx_${x.idx}`),
     };
 
     notePool(`${mainBlock}\n${subBlock}`, new Set(selectedCards.map((x) => x.c.id || `idx_${x.idx}`)), new Set());
-    return { mainBlock, subBlock, stableBlock: '', deltaBlock: '', metrics };
+    return { mainBlock, subBlock, stableBlock: '', deltaBlock: '', metrics, loreIds: loreSent, loreScores };
   }
 
   function buildMemoryPromptBlock(
@@ -3163,7 +3200,7 @@
     const mem = ensureRichMemory(room?.rpMemory);
     const useEnPack = Boolean(prefs?.rpEnPackEnabled);
     const cards = Array.isArray(mem.summaryCards) ? mem.summaryCards : [];
-    const activeCards = cards.filter((c) => c && c.enabled !== false && !c.excluded && (c.title || c.summary));
+    const activeCards = cards.filter(isSendableCard);
 
     const cardsRawChars = activeCards.reduce(
       (acc, c) => acc + String(c.title || '').length + String(c.summary || '').length + 6,
@@ -3227,7 +3264,7 @@
     const enPackSavedChars = useEnPack ? Math.max(0, cardsRawChars + sitRawChars + relRawChars - (cardsChars + sitChars + relPackedChars)) : 0;
     const enPackCount = Object.keys(mem.enPackMap || {}).length;
 
-    const loreList = [...(prefs?.globalLorebook || []), ...(room?.lorebook || [])].filter((c) => c && c.enabled !== false && c.body);
+    const loreList = LP.activeCards(room, prefs);
     const loreChars = loreList.reduce((acc, c) => acc + String(c.title || '').length + String(c.body || '').length, 0);
     const noteText = String(room?.userNote || (effStory?.id && prefs?.storyDefaultNotes?.[effStory.id]) || '').trim();
     const noteChars = noteText.length;
@@ -4394,7 +4431,7 @@
       rows: targetTurns.map(rowOf),
       before: done.slice(Math.max(0, sliceFromIdx - 2), sliceFromIdx).map(rowOf),
       fixed: fixedSettings(room, persona, ctx, lean ? 6000 : 12000),
-      lorebook: room?.lorebook,
+      lorebook: LP.writable(room),
       userName,
       births,
       delta: deltaEconomy,
@@ -5019,7 +5056,7 @@
         });
 
         let cut = null;
-        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, births, refs, userName, lorebook: room?.lorebook, onCut: (c) => (cut = c) });
+        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, births, refs, userName, lorebook: LP.writable(room), onCut: (c) => (cut = c) });
         const lastTurn = turns[turns.length - 1];
         const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
         if (lastRep?.messageId || lastTurn?.messageId) {
@@ -5256,7 +5293,7 @@
             if (res.usage.costUnknown) anyUnknown = true;
             else sumUsd += Number(res.usage.costUsd || 0);
           }
-          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { scope, births, refs, userName, lorebook: room?.lorebook });
+          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { scope, births, refs, userName, lorebook: LP.writable(room) });
         }
       } catch (err) {
         if (room) {
@@ -5361,14 +5398,14 @@
         인지: baseMem.facts.map((f) => ({ title: f.title || '', content: f.statement })),
         관계: baseMem.relations.map((r) => ({ speaker: r.from, target: r.to, current: r.relation })),
         호칭: baseMem.speechRows.map((s) => ({ speaker: s.from, target: s.to, address: s.address, register: s.reg })),
-        자료: (room?.lorebook || []).filter((c) => c?.title).map((c) => ({ type: c.type, title: c.title })),
+        자료: LP.writable(room).filter((c) => c?.title).map((c) => ({ type: c.type, title: c.title })),
       },
     });
 
     return {
       instructionPrompt,
       baseMem,
-      parseOpts: { userName, lorebook: room?.lorebook, scope: scope === 'relations' ? 'observe' : scope },
+      parseOpts: { userName, lorebook: LP.writable(room), scope: scope === 'relations' ? 'observe' : scope },
       transcriptTxt: R.applyMacros(transcriptTxt, ctx),
       realTurnCount: turns.filter((t) => !t?.prologue).length,
     };
@@ -5813,7 +5850,7 @@
     const speechHere = speech.filter((s) => isHere(s.from) || isHere(s.to));
     add('호칭 · 말투', packLines((speechHere.length ? speechHere : speech).map((s) => `- ${s.from} → ${s.to || userName}: ${[s.address, s.reg, s.note].filter(Boolean).join(' · ')}`), cap(1800, 0.04)));
 
-    const lore = [...(room?.lorebook || []), ...(prefs?.globalLorebook || []), ...(effStory?.keywordBook || [])].filter((e) => e && e.enabled !== false && e.body?.trim());
+    const lore = [...LP.activeCards(room, prefs), ...(effStory?.keywordBook || [])].filter((e) => e && e.enabled !== false && e.body?.trim());
     const loreRank = (e) => { const keys = [e.title, ...(Array.isArray(e.keywords) ? e.keywords : [])].filter(Boolean); return (e.anchor ? 100 : 0) + scoreText(`${keys.join(' ')}\n${e.body}`, keys); };
     add('자료집', packLines(ranked(lore, loreRank).map((e) => `[${e.title || '자료'}]\n${clip(e.body, 520)}`), cap(4400, 0.1), '\n\n'));
 
@@ -6079,11 +6116,12 @@
   }
 
   // 원본 CrChronicle 사건 일지 텍스트에서 장기기억 요약 카드를 무손실 복원 (고정 키·제외 키 100% 반영)
-  function extractSummaryCardsFromEventLog(logText, pinnedKeys = [], excludedKeys = []) {
+  function extractSummaryCardsFromEventLog(logText, pinnedKeys = [], excludedKeys = [], manualKeys = []) {
     const src = String(logText || '').trim();
     if (!src) return [];
     const pinSet = new Set((pinnedKeys || []).map((k) => String(k).trim()));
     const exSet = new Set((excludedKeys || []).map((k) => String(k).trim()));
+    const manualSet = new Set((manualKeys || []).map((k) => String(k).trim()));
     const cards = [];
 
     // 0) 원본 사건 일지: 대괄호로 묶은 날짜와 제목 한 줄, 그 아래 본문 여러 줄
@@ -6104,6 +6142,7 @@
           enabled: !ex,
           excluded: ex,
           pinned: pinSet.has(b.key) || keys.some((k) => pins.has(k)),
+          ...(manualSet.has(b.key) ? { manual: true } : {}),
           userEdited: false,
           updatedAt: Date.now(),
         });
@@ -6197,16 +6236,9 @@
         if (seenIds.has(id)) return;
         seenIds.add(id);
         const title = String(item.name || item.title || `자료 ${cards.length + 1}`).trim();
-        const body = String(
-          item.summary?.full ||
-            item.inject?.full ||
-            item.full ||
-            item.content ||
-            item.text ||
-            item.body ||
-            (item.speechRule ? JSON.stringify(item.speechRule) : '') ||
-            ''
-        ).trim();
+        const tiers = (k) => (k === 'full' ? [item.inject?.full, item.summary?.full, item.full, item.content, item.text, item.body] : [item.inject?.[k], item.summary?.[k], item[k]]).map((v) => (typeof v === 'string' ? v.trim() : '')).find(Boolean) || '';
+        const speech = LP.speechOf(item.speechRule);
+        const body = tiers('full') || (speech ? LP.speechText(speech) : '');
         if (!body) return;
         const kws = new Set();
         [item.keywords, item.triggers, item.recallTerms, item.aliases, item.tags].forEach((arr) => {
@@ -6216,19 +6248,31 @@
           }
         });
         const isAnchor = Boolean(item.anchor || item.alwaysOn || item.constant || item.pinned || item.mode === 'always');
-        if (!isAnchor && title.length >= 2) kws.add(title);
-        const rawType = String(item.type || item.category || defaultType).toLowerCase();
-        const normType = LORE_TYPE_LABEL[rawType] ? rawType : /char|인물/.test(rawType) ? 'character' : /place|장소/.test(rawType) ? 'place' : /rule|규칙/.test(rawType) ? 'rule' : 'lore';
+        const normType = speech ? 'speech' : LP.typeIn(item.type || item.category || defaultType);
         cards.push({
           id,
           title,
           type: normType,
           anchor: isAnchor,
           prot: Boolean(item.prot || item.locked || item.userEdited || item.userProtected),
-          keywords: [...kws].slice(0, 60),
+          keywords: [...kws].slice(0, 80),
           body,
           enabled: item.enabled !== false,
+          packId: String(libObj.scopeId || ''),
+          updatedAt: Number(item.updatedAt) || Date.parse(item.updatedAt) || 0,
         });
+        const extra = cards[cards.length - 1];
+        // 요약과 한 줄은 전체 내용과 다를 때만 따로 둔다
+        if (item.inject || item.summary || item.compact || item.micro) for (const k of ['compact', 'micro']) if (tiers(k) !== body) extra[k] = tiers(k);
+        if (Number(item.priority)) extra.priority = Number(item.priority);
+        const quote = String(item.exactQuote || (typeof item.evidence === 'string' ? item.evidence : item.evidence?.quote) || '').trim();
+        if (quote) extra.quote = quote;
+        const names = (Array.isArray(item.entities) ? item.entities : []).map((x) => String(x || '').trim()).filter(Boolean);
+        if (names.length) extra.aliases = names;
+        if (item.autoLoreKey) extra.autoKey = String(item.autoLoreKey);
+        if (item.copyOrigin && typeof item.copyOrigin === 'object') extra.origin = item.copyOrigin;
+        if (speech) Object.assign(extra, { speech, anchor: false });
+        if (!extra.packId) delete extra.packId;
         // 원본 자동 정리가 만든 카드는 여기서도 자동 정리가 이어서 고친다
         const made = cards[cards.length - 1];
         if (item.autoManaged && !item.userProtected && !made.prot) Object.assign(made, { auto: true, autoSig: O.loreSig(made) });
@@ -6554,6 +6598,7 @@
             characterSlots: Array.isArray(snap.characterSlots) ? snap.characterSlots : [],
             extraRules: Array.isArray(snap.extraRules) ? snap.extraRules : [],
             loreCards: Array.isArray(snap.lorebook) ? snap.lorebook : [],
+            lorePacks: Array.isArray(snap.lorePacks) ? snap.lorePacks : [],
             coachCharacterMemo: String(snap.coachCharacterMemo || ''),
             rpCoachMsgs: Array.isArray(snap.rpCoachMsgs) ? snap.rpCoachMsgs : [],
           },
@@ -6622,6 +6667,7 @@
             activePackSet.has(String(lb?.scopeId || ''))
         );
         const loreCards = roomLibs.flatMap((lb) => extractLoreCardsFromLibrary(lb));
+        const lorePacks = roomLibs.filter((lb) => lb?.scopeId).map((lb) => LP.packRow(lb, { on: activePackSet.has(String(lb.scopeId)), chatId: String(r.chatId) }));
         const { actors, facts, speechRows, relations, nameById } = extractCognitionAndRelationsFromRph(r, cog);
         for (const [id, name] of everyName) if (!nameById.has(id)) nameById.set(id, name);
 
@@ -6636,7 +6682,7 @@
           ? r.ltmCards
           : [];
         if (!summaryCards.length && eventLog) {
-          summaryCards = extractSummaryCardsFromEventLog(eventLog, pinnedKeys, excludedKeys);
+          summaryCards = extractSummaryCardsFromEventLog(eventLog, pinnedKeys, excludedKeys, r.manualLogSelectedKeys);
         }
 
         const threadsList = normalizeRphThreads(r.threads, nameById);
@@ -6695,6 +6741,7 @@
           characterSlots,
           extraRules,
           loreCards,
+          lorePacks,
           coachCharacterMemo: String(r.meMemo || r.talkMeMemo || r.coachCharacterMemo || ''),
           rpCoachMsgs: Array.isArray(r.talkHistory)
             ? r.talkHistory.map((m) => ({
@@ -6713,6 +6760,7 @@
         version: String(data.version || '3.1.12'),
         rooms: parsedRooms,
         allLoreCards,
+        allLorePacks: libs.filter((lb) => lb?.scopeId).map((lb) => LP.packRow(lb, { on: true })),
       };
     }
 
@@ -6826,6 +6874,7 @@
       return [...(next || []).map((x) => JSON.parse(JSON.stringify(x))), ...(now || []).filter((x) => x && !x.auto && !ids.has(String(x.id)) && !texts.has(`${x.title}|${String(x[text] || '').trim()}`))];
     };
     room.lorebook = join(room.lorebook, item.loreCards, previous?.loreCards, 'body');
+    LP.joinPacks(room, item.lorePacks, previous?.lorePacks);
     room.characterSlots = join(room.characterSlots, item.characterSlots, previous?.characterSlots, 'content');
     room.extraRules = join(room.extraRules, item.extraRules, previous?.extraRules, 'content');
     room.rpFlags = { ...(room.rpFlags || {}), ...(item.rpFlags ? { useRelations: true, ...item.rpFlags } : {}) };
@@ -7032,6 +7081,7 @@
           existingTitles.add(sig);
         }
       }
+      LP.joinPacks(targetRoom, rphRoom.lorePacks, null, true);
     }
     if (Array.isArray(rphRoom.characterSlots) && rphRoom.characterSlots.length) {
       const seenCs = new Set((targetRoom.characterSlots || []).map((x) => x.title));
@@ -7273,34 +7323,14 @@
         characterSlots: room?.characterSlots || [],
         extraRules: room?.extraRules || [],
         lorebook: loreList,
+        lorePacks: room?.lorePacks || [],
         coachCharacterMemo: room?.coachCharacterMemo || '',
         rpCoachMsgs: room?.rpCoachMsgs || [],
       },
     };
   }
 
-  function buildLorePackJson({ room, story, cards }) {
-    const list = Array.isArray(cards) ? cards : room?.lorebook || [];
-    const title = String(room?.title || story?.title || '디어리스트').trim();
-    return {
-      format: 'rph-lore-pack',
-      version: '3.1.12',
-      exportedAt: new Date().toISOString(),
-      name: `${title} 자료 팩`,
-      entries: list
-        .filter((c) => c && String(c.body || '').trim())
-        .map((c, idx) => ({
-          id: String(c.id || `lore_${idx + 1}`),
-          name: String(c.title || `자료 ${idx + 1}`),
-          type: c.type || 'lore',
-          anchor: Boolean(c.anchor),
-          prot: Boolean(c.prot),
-          keywords: Array.isArray(c.keywords) ? c.keywords : [],
-          content: String(c.body || '').trim(),
-          enabled: c.enabled !== false,
-        })),
-    };
-  }
+
 
   function buildRpHelperReadableTxt({ room, story, persona }) {
     const mem = ensureRichMemory(room?.rpMemory);
@@ -7428,7 +7458,7 @@
     writeLogText,
     setRpFlag,
     buildRpHelperBackupJson,
-    buildLorePackJson,
+    extractLoreCardsFromLibrary,
     buildRpHelperReadableTxt,
   };
 })(window);

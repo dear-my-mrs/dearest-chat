@@ -23,22 +23,22 @@
   // 실제로 요청에 쓰이는 지침만 보여 준다
   const USED = new Set([
     'apiCommon', 'apiMemory', 'apiThreads', 'apiTimeline', 'apiObserve', 'apiSpeech', 'apiRelationships', 'apiDate', 'apiDelta',
-    'apiRecall', 'apiBundleMemory', 'apiBundlePeople', 'apiLoreConversion',
+    'apiRecall', 'apiBundleMemory', 'apiBundlePeople', 'apiLoreBundle', 'apiLoreConversion',
     'externalAll', 'externalMemory', 'externalPeople', 'externalRelationships', 'manualRelay',
   ]);
   const slotsOf = (group) => GD.CATALOG.filter(([id, , g]) => g === group && USED.has(id));
 
-  function openGuides(group = 'api') {
+  function openGuides(group = 'api', first = '') {
     const { esc } = app;
     const ext = group === 'external';
     const rows = slotsOf(group);
     const edits = {};
-    let cur = rows[0][0];
+    let cur = rows.some(([id]) => id === first) ? first : rows[0][0];
     const now = () => edits[cur] ?? GD.text(cur);
     sheet(
       'rphGuideSheet',
       ext ? '수동 전체 정리 지침' : 'API 추출 지침',
-      `<select class="inp" id="rphGuidePick" aria-label="지침 선택">${rows.map(([id, name]) => `<option value="${id}">${esc(name)}</option>`).join('')}</select>
+      `<select class="inp" id="rphGuidePick" aria-label="지침 선택">${rows.map(([id, name]) => `<option value="${id}" ${id === cur ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select>
        <div class="sub small">모든 방 공통입니다. 저장한 뒤 시작하는 요청${ext ? '과 내보내기' : ''}부터 적용합니다.</div>
        <div class="sub small" id="rphGuideStale" hidden>이전 버전에서 직접 저장한 글이라 새 기본 지침의 바뀐 문장이 들어 있지 않습니다. 새 문장을 쓰려면 [기본값]을 누른 뒤 저장하세요.</div>
        <textarea class="inp rph-guide-text" id="rphGuideText" aria-label="지침 내용" spellcheck="false"></textarea>`,

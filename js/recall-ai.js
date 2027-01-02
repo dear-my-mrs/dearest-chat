@@ -115,6 +115,7 @@
   const indexes = new Map();
   const prepared = new Map();
   const near = new Map();
+  const nearL = new Map();
   let building = false;
   let holdUntil = 0;
 
@@ -217,11 +218,13 @@
     global.DearestStorage?.recordUsageEntry?.({ ts: Date.now(), storyTitle: room.storySnapshot?.title || '', roomTitle: room.title || '', taskKind: 'embed', modelKey: `openrouter:${MODEL}`, modelLabel: 'Gemini Embedding (OpenRouter)', inputTokens: spent.tokens, uncachedInputTokens: spent.tokens, cachedTokens: 0, cacheWriteTokens: 0, outputTokens: 0, visibleChars: 0, costUsd: spent.usd })?.catch?.(() => {});
   }
 
+  const loreOf = (room) => (global.DearestRpHelper.normalizeRpFlags(room).useLorebook ? global.DearestLorePacks.activeCards(room) : []);
   function entriesOf(room) {
     const turns = done(room).map((t) => ({ id: `t:${t.id}`, text: `${t.user?.content || ''}\n${replyText(t)}`.trim().slice(0, 4000) })).filter((x) => x.text.length >= 40);
-    const cards = (room.rpMemory?.summaryCards || []).filter((c) => c?.id && c.enabled !== false && !c.excluded && c.summary).map((c) => ({ id: `c:${c.id}`, text: `${c.title || ''}\n${c.summary}`.slice(0, 4000) }));
+    const cards = (room.rpMemory?.summaryCards || []).filter((c) => c?.id && ((c.enabled !== false && !c.excluded) || c.manual) && c.summary).map((c) => ({ id: `c:${c.id}`, text: `${c.title || ''}\n${c.summary}`.slice(0, 4000) }));
+    const lore = loreOf(room).map((c) => ({ id: `l:${c.id}`, text: `${c.title || ''}\n${c.body}`.slice(0, 4000) }));
     // 방금 받은 답변과 기억 카드를 먼저, 그다음 최근 턴부터 읽는다
-    return [...turns.slice(-1), ...cards, ...turns.slice(0, -1).reverse()].map((x) => ({ ...x, hash: hash(x.text) }));
+    return [...turns.slice(-1), ...cards, ...lore, ...turns.slice(0, -1).reverse()].map((x) => ({ ...x, hash: hash(x.text) }));
   }
 
   // 아직 읽지 않은 턴과 기억만 숫자로 바꾼다. 화면을 떠나면 멈추고 다음 답변 뒤에 이어서 한다
@@ -268,6 +271,8 @@
   function noteNear(room, ix) {
     const t = done(room).at(-1);
     const q = t && ix.get(`t:${t.id}`)?.vec;
+    nearL.clear();
+    if (q) nearL.set(sceneKey(room), new Map([...ix].filter(([id]) => id.startsWith('l:')).map(([id, x]) => [id.slice(2), dot(q, x.vec)]))); // 자료집은 원본처럼 가까운 정도를 그대로 점수에 더한다
     const rows = [...ix].filter(([id]) => id.startsWith('c:')).map(([id, x]) => ({ id: id.slice(2), v: q ? dot(q, x.vec) : 0 }));
     if (!q || rows.length < 20) return;
     near.clear();
@@ -307,6 +312,7 @@
       cards: new Set(prefs?.rpDeepRecall === true ? near.get(key) || [] : []),
     };
   }
+  const nearLore = (room) => nearL.get(sceneKey(room)) || null;
   function deepScene(room) {
     const p = prepared.get(room?.id);
     const turns = p && Date.now() - p.at < 30000 ? done(room) : [];
@@ -325,5 +331,5 @@
   }
   const forget = (roomId) => { indexes.delete(roomId); pools.delete(roomId); return idb('readwrite', (s) => s.delete(roomId)).catch(() => {}); };
 
-  global.DearestRecallAi = { wants, notePool, rank, tend, prepare, picksFor, deepScene, itemKey, estimateBuild, forget, CUE };
+  global.DearestRecallAi = { wants, notePool, rank, tend, prepare, picksFor, nearLore, deepScene, itemKey, estimateBuild, forget, CUE };
 })(typeof window !== 'undefined' ? window : globalThis);

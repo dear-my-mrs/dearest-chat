@@ -18,6 +18,11 @@ put('function defaultNotes() {', 'window.__bridge={blocks:COMMON_TUNING_BLOCKS,p
 
 put("const uiState = { snipCat: 'all' };", 'window.__ooc={defaults:DEFAULT_SNIPPETS,fns:()=>[`const safeCommentPayload = ${safeCommentPayload};`,...[unwrapOocCore,toHiddenOocComment,toVisibleOocText,isOocLikeSnippet,appendWithCommentGap,normalizeHiddenOocInText].map(String)]};');
 
+// 연표의 회차와 시기, 사건 일지 머리줄을 읽는 원본 함수
+const decl = (names) => `[${names.map((n) => `'const ${n} = '+(typeof ${n}==='string'?JSON.stringify(${n}):String(${n}))+';'`).join(',')}]`;
+put('return {TITLE_CHARS,LINE_CHARS,NAME_MAX,', `window.__tl=()=>[...${decl(['TITLE_CHARS', 'LINE_CHARS', 'NAME_MAX', 'ROUND_BASE', 'ROUND_RE', 'UNKNOWN', 'Y_RE', 'flat', 'cut', 'roundNo', 'isBoundary', 'currentRound', 'relabel', 'periodOf', 'orderOf', 'earlier'])},'const SEASONS = '+JSON.stringify(SEASONS)+';',...[fillRounds,roundLabels,compact,dateKey,roundsLayout].map(String)].map(x=>x.replace(/^const (orderOf|earlier) = (function[\\s\\S]*);$/,'$2'));`);
+put('const pickLatestBlocks = (blocks, limitCount)', `window.__log=()=>${decl(['TEMPORAL_CUE_RE', 'ERA_HEADER_RE', 'hasTemporalCue', 'validCalendarDay', 'parseBracketedInner', 'buildHeaderLine', 'formatStandardHeader', 'dateBadgeOf'])};`);
+
 const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
 const page = await browser.newPage();
 await page.route('**/*', (r) => (r.request().url() === 'https://crack.wrtn.ai/' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body></body></html>' }) : r.abort()));
@@ -27,10 +32,10 @@ await page.addInitScript(() => {
 });
 await page.goto('https://crack.wrtn.ai/');
 await page.addScriptTag({ content: code });
-const out = await page.evaluate(() => ({ ...window.__guides, ooc: { snippets: window.__ooc.defaults, fns: window.__ooc.fns() }, tuning: { ...window.__bridge, fns: window.__bridge.fns() } }));
+const out = await page.evaluate(() => ({ ...window.__guides, ooc: { snippets: window.__ooc.defaults, fns: window.__ooc.fns() }, tuning: { ...window.__bridge, fns: window.__bridge.fns() }, tl: window.__tl(), log: window.__log() }));
 await browser.close();
-const { all, catalog, base, tuning, ooc } = out;
+const { all, catalog, base, tuning, ooc, tl, log } = out;
 const data = { version, guideBase: base, catalog: catalog.map(([id, name, group]) => [id, name, group]), guides: all, tuning: { blocks: tuning.blocks, profiles: tuning.profiles, defaults: tuning.defaults.tuning }, rewrite: { levels: tuning.levels, hints: tuning.hints, params: tuning.defaults.params }, lead: tuning.lead, ooc: { snippets: ooc.snippets } };
 for (const [id, t] of Object.entries(all)) if (typeof t !== 'string' || t.length < 50) throw new Error(`지침이 비었습니다: ${id}`);
-fs.writeFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'js', 'rph-originals.js'), `// tools/build-rph-originals.mjs가 크랙 RP 도우미 ${version} 원본에서 만든 파일이다. 직접 고치지 않는다.\nwindow.DearestRphOriginals = ${JSON.stringify(data, null, 2)};\n// 다시 쓰기 요청문을 만드는 원본 함수\n(function (o) {\n${tuning.fns.join('\n\n')}\no.instruction = buildRewriteInstruction;\no.bottom = buildRewriteBottom;\no.restore = restoreFirstPassAssets;\n})(window.DearestRphOriginals.rewrite);\n// 상용구와 숨김 (OOC: …) 줄을 다루는 원본 함수\n(function (o) {\n${ooc.fns.join('\n\n')}\no.hide = toHiddenOocComment;\no.show = toVisibleOocText;\no.isOoc = isOocLikeSnippet;\no.append = appendWithCommentGap;\no.normalize = normalizeHiddenOocInText;\n})(window.DearestRphOriginals.ooc);\n`);
+fs.writeFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'js', 'rph-originals.js'), `// tools/build-rph-originals.mjs가 크랙 RP 도우미 ${version} 원본에서 만든 파일이다. 직접 고치지 않는다.\nwindow.DearestRphOriginals = ${JSON.stringify(data, null, 2)};\n// 다시 쓰기 요청문을 만드는 원본 함수\n(function (o) {\n${tuning.fns.join('\n\n')}\no.instruction = buildRewriteInstruction;\no.bottom = buildRewriteBottom;\no.restore = restoreFirstPassAssets;\n})(window.DearestRphOriginals.rewrite);\n// 상용구와 숨김 (OOC: …) 줄을 다루는 원본 함수\n(function (o) {\n${ooc.fns.join('\n\n')}\no.hide = toHiddenOocComment;\no.show = toVisibleOocText;\no.isOoc = isOocLikeSnippet;\no.append = appendWithCommentGap;\no.normalize = normalizeHiddenOocInText;\n})(window.DearestRphOriginals.ooc);\n// 연표의 회차와 시기를 읽는 원본 함수\n(function (o) {\n${tl.join('\n')}\no.timeline = { TITLE_CHARS, LINE_CHARS, NAME_MAX, ROUND_RE, UNKNOWN, flat, cut, fillRounds, isBoundary, currentRound, roundLabels, relabel, compact, periodOf, earlier, roundsLayout };\n})(window.DearestRphOriginals);\n// 사건 일지 머리줄을 읽는 원본 함수\n(function (o) {\n${log.join('\n')}\no.chronicle = { parse: parseBracketedInner, header: buildHeaderLine, standard: formatStandardHeader, badge: dateBadgeOf };\n})(window.DearestRphOriginals);\n`);
 console.log(version, base, Object.entries(all).map(([k, v]) => `${k} ${v.length}`).join(', '));

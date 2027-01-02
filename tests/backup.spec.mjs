@@ -110,9 +110,12 @@ test('하나를 고치면 그 자리와 저장 시각만 달라진다', async ({
   await restore(page, text, ['항구 이야기']);
   await press(page, '[data-rphtab="memory"]');
   await press(page, '[data-rph-memsub="log"]');
-  await expect(page.locator('#rphInpEvLog')).toHaveValue(/머리말 한 줄[\s\S]*\[2026년 3월 4일｜등대의 밤\]\n- 마틴이 편지를 숨겼다/);
-  const log = await page.locator('#rphInpEvLog').inputValue();
-  await page.locator('#rphInpEvLog').fill(log.replace('마틴이 편지를 숨겼다.', '마틴이 편지를 태웠다.'));
+  await press(page, '[data-mem="rawLog"]');
+  await expect(page.locator('#rmText')).toHaveValue(/머리말 한 줄[\s\S]*\[2026년 3월 4일｜등대의 밤\]\n- 마틴이 편지를 숨겼다/);
+  const log = await page.locator('#rmText').inputValue();
+  await page.locator('#rmText').fill(log.replace('마틴이 편지를 숨겼다.', '마틴이 편지를 태웠다.'));
+  await press(page, '#rmSave');
+  await expect(page.locator('#rmText')).toHaveCount(0);
   const out = JSON.parse(await exported(page));
   const src = JSON.parse(text);
   expect(diff(src, out).sort()).toEqual(['exportedAt', 'rooms.0.slots.1.content', 'rooms.0.updatedAt'].sort());
@@ -139,6 +142,46 @@ test('하나를 고치면 그 자리와 저장 시각만 달라진다', async ({
   expect(await exported(page)).toBe(again);
 });
 
+test('꺼 둔 팩은 꺼진 채로 오고, 팩과 자료를 고치면 그 자리만 달라진다', async ({ page }) => {
+  await openApp(page, { turns: makeTurns(6) });
+  await enterRoom(page);
+  await openTools(page);
+  const d = data();
+  d.rooms[0].activeLorePackIds = ['lore:auto:c1'];
+  d.characterLibraries.push(lib('lore:mine', 'c1', card('lore-entry:m', '꺼 둔 자료', '꺼 둔 글.', false)));
+  const text = fileText(0, d);
+  await restore(page, text, ['항구 이야기']);
+  const r = await storedRoom(page);
+  expect(r.lorePacks.map((p) => [p.id, p.on])).toEqual(expect.arrayContaining([['lore:auto:c1', true], ['lore:mine', false]]));
+  expect(await page.evaluate(() => window.DearestLorePacks.activeCards(window.__dearestPainterBridge.state.rooms.find((x) => x.id === 'room1')).map((c) => c.title))).toEqual(['놋쇠 열쇠']);
+  expect(await exported(page)).toBe(text);
+
+  await press(page, '[data-rphtab="lore"]');
+  await press(page, '[data-pack-on="lore:mine"]');
+  await expect.poll(async () => (await storedRoom(page)).lorePacks.find((p) => p.id === 'lore:mine').on).toBe(true);
+  const one = JSON.parse(await exported(page));
+  expect(diff(JSON.parse(text), one).filter((k) => !/exportedAt|updatedAt/.test(k))).toEqual(['rooms.0.activeLorePackIds.1']);
+  expect(one.rooms[0].activeLorePackIds).toEqual(['lore:auto:c1', 'lore:mine']);
+
+  await press(page, '[data-rphtab="lore"]');
+  await press(page, '[data-mem="fold"][data-arg="lp-lore:mine"]');
+  await press(page, '[data-mem="fold"][data-arg="le-lore:mine|lore-entry:m"]');
+  await press(page, '[data-mem="enEdit"][data-arg="lore:mine|lore-entry:m"]');
+  await page.locator('#rmTitle').fill('새 이름');
+  await page.locator('#rmSave').click();
+  await expect.poll(async () => (await storedRoom(page)).lorebook.find((c) => c.id === 'lore-entry:m').title).toBe('새 이름');
+  const two = JSON.parse(await exported(page));
+  expect(diff(one, two).filter((k) => !/exportedAt|updatedAt|revision/.test(k))).toEqual(['characterLibraries.3.entries.0.name']);
+
+  page.on('dialog', (x) => x.accept());
+  await press(page, '[data-rphtab="lore"]');
+  await press(page, '[data-mem="packEdit"][data-arg="lore:mine"]');
+  await page.locator('#rmDel').click();
+  await expect.poll(async () => (await storedRoom(page)).lorePacks.some((p) => p.id === 'lore:mine')).toBe(false);
+  const three = JSON.parse(await exported(page));
+  expect(three.characterLibraries.map((l) => l.scopeId)).toEqual(['lore:auto:c1', 'lore:shared', 'lore:auto:c2']);
+  expect(three.rooms[0].activeLorePackIds).toEqual(['lore:auto:c1']);
+});
 test('여러 방을 골라 복원하고, 꺼 둔 기억은 보내지 않는다', async ({ page }) => {
   const api = await openApp(page, { ...room1, prefs: { rpMemorySelectionMode: 'all', rpSendAllMemory: true } });
   await enterRoom(page);

@@ -194,7 +194,7 @@
   const TYPE_OUT = { lore: 'world', item: 'item', outfit: 'outfit', key_quote: 'key_quote', place: 'place', organization: 'organization', other: 'other' };
   const loreSig = (c) => sig(`${c?.type}|${c?.title}|${c?.body}`).slice(0, 4000);
   // 정리가 만든 뒤 사용자가 고치지 않은 카드만 정리가 다시 고칠 수 있다
-  const loreEditable = (c) => Boolean(c?.auto && c.autoSig === loreSig(c));
+  const loreEditable = (c) => Boolean(c?.auto && !c.prot && c.autoSig === loreSig(c));
   const loreWith = (lorebook, pending) => {
     const by = new Map(arr(lorebook).filter(Boolean).map((c, i) => [c.id || `#${i}`, c]));
     for (const c of arr(pending)) by.set(c.id, c);
@@ -208,8 +208,8 @@
     room.lorebook = arr(room.lorebook);
     for (const c of rows) {
       const i = room.lorebook.findIndex((x) => x?.id === c.id);
-      if (i < 0) room.lorebook.push(c);
-      else if (loreEditable(room.lorebook[i])) room.lorebook[i] = { ...room.lorebook[i], ...c, enabled: room.lorebook[i].enabled, anchor: room.lorebook[i].anchor };
+      if (i < 0) room.lorebook.push({ ...c, packId: global.DearestLorePacks.autoPack(room).id });
+      else if (loreEditable(room.lorebook[i])) { const { enabled, anchor, packId } = room.lorebook[i]; room.lorebook[i] = { ...c, enabled, anchor, ...(packId ? { packId } : {}) }; }
     }
     return rows.length > 0;
   }
@@ -688,6 +688,9 @@
       if (same && !loreEditable(same)) continue;
       const names = uniq([title, ...arr(row.aliases), ...arr(row.keywords)]).filter((k) => k.length >= 2);
       const card = { anchor: false, enabled: true, ...(same || { id: newId('lore') }), title, type, aliases: uniq(row.aliases, 30), keywords: names, body, auto: true };
+      // 내용이 바뀌면 예전 내용으로 만든 요약과 한 줄은 맞지 않는다
+      if (same && same.body !== body) { delete card.compact; delete card.micro; delete card.quote; }
+      card.updatedAt = Date.now();
       card.autoSig = loreSig(card);
       pending.set(card.id, card);
     }
@@ -859,6 +862,7 @@
     registerLabel,
     settleLore,
     loreSig,
+    loreEditable,
     rebuildGuide,
   };
 })(window);

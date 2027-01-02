@@ -806,23 +806,6 @@
     // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드(고정 anchor 제외) & 조건부 캐릭터 슬롯 활성화
     const scanText = sliced.slice(-4).map((m) => m.content).join('\n');
     const activeStoryKeywords = findTriggeredKeywords(scanText, story?.keywordBook || []).slice(0, 3);
-    const activeGlobalLore = findTriggeredKeywords(
-      scanText,
-      (prefs?.globalLorebook || []).filter((c) => !c?.anchor)
-    ).slice(0, 4);
-    const activeRoomLore = findTriggeredKeywords(
-      scanText,
-      (room?.lorebook || []).filter((c) => !c?.anchor)
-    )
-      // 원본처럼 지금 장면에 더 많이, 더 최근에 나온 자료부터 4개를 고른다
-      .map((c) => {
-        const low = scanText.toLowerCase();
-        const at = c.keywords.map((k) => (k ? low.lastIndexOf(String(k).toLowerCase()) : -1)).filter((i) => i >= 0);
-        return { c, n: at.length, last: Math.max(...at) };
-      })
-      .sort((a, b) => b.n - a.n || b.last - a.last)
-      .slice(0, 4)
-      .map((x) => x.c);
     const activeDynamicCharSlots =
       room?.rpFlags?.useCharacterSlots === false
         ? []
@@ -1155,6 +1138,13 @@
     };
 
     let pendingTailMemoryBlocks = [];
+    const isSendAllFlag =
+      room?.rpSendAllMemory !== undefined
+        ? Boolean(room.rpSendAllMemory)
+        : prefs?.rpMemorySelectionMode === 'all' ||
+          prefs?.rpBudgetOverflowPolicy === 'all' ||
+          Boolean(prefs?.rpSendAllMemory);
+    let sentLore = null; // 기억 묶음에 이미 담긴 자료 카드와, 기억 고르기 AI가 고른 자료
 
     if (room?.rpMemoryEnabled !== false && global.DearestRpHelper) {
       // D(hybrid_d)에서는 변하지 않는 방 고정 슬롯/규칙/고정 자료집을 systemSemiStatic으로 분리해 100% 캐시 할인 적용
@@ -1181,8 +1171,9 @@
             breakdownChars.longTermMemory += `\n${blk}`;
           }
         }
-        if (rpFlags.useLorebook !== false && Array.isArray(room?.lorebook) && room.lorebook.length) {
-          const anchored = room.lorebook.filter((c) => c && c.enabled !== false && c.anchor === true && c.body?.trim());
+        // 전체 전달에서는 켜진 팩의 카드를 기억 묶음이 모두 담는다
+        if (rpFlags.useLorebook !== false && !(isSendAllFlag && room?.rpMemory && room.rpMemoryEnabled !== false)) {
+          const anchored = global.DearestLorePacks.activeCards(room, prefs).filter((c) => c.anchor === true);
           if (anchored.length) {
             const blk = `<room_anchored_lore>\n${anchored
               .map((c) => `[${c.title || '자료'}]\n${R.applyMacros(c.body.trim(), ctx)}`)
@@ -1192,13 +1183,6 @@
           }
         }
       }
-
-      const isSendAllFlag =
-        room?.rpSendAllMemory !== undefined
-          ? Boolean(room.rpSendAllMemory)
-          : prefs?.rpMemorySelectionMode === 'all' ||
-            prefs?.rpBudgetOverflowPolicy === 'all' ||
-            Boolean(prefs?.rpSendAllMemory);
 
       const carriers = global.DearestRpHelper.buildApiMemoryCarriers
         ? global.DearestRpHelper.buildApiMemoryCarriers(room, ctx, {
@@ -1232,6 +1216,8 @@
             deltaBlock: '',
             metrics: null,
           };
+
+      sentLore = { ids: new Set(carriers.loreIds || []), scores: carriers.loreScores || new Map() };
 
       const searchEnd =
         apiMessages.length > 0 && apiMessages[apiMessages.length - 1].role === 'user'
@@ -1488,7 +1474,15 @@
     }
 
     // 4-4) 트리거된 키워드북 상위 3개 + 방 자료집 + 조건부 캐릭터 슬롯
-    const mergedLore = rpFlags.useLorebook === false ? [] : [...activeGlobalLore, ...activeRoomLore];
+    const LP = global.DearestLorePacks;
+    const mergedLore =
+      rpFlags.useLorebook === false || room?.rpMemoryEnabled === false
+        ? []
+        : LP.related(
+            LP.activeCards(room, prefs).filter((c) => !sentLore?.ids.has(String(c.id))),
+            scanText,
+            { near: global.DearestRecallAi?.nearLore?.(room), picked: sentLore?.scores, full: isSendAllFlag }
+          ).map((r) => ({ title: r.c.title, body: r.text, keywords: [r.c.title || '자료'] }));
     const allTriggeredKb = [...activeStoryKeywords, ...mergedLore, ...activeDynamicCharSlots];
     if (allTriggeredKb.length) {
       const kbBody = allTriggeredKb

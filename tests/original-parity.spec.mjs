@@ -104,21 +104,6 @@ test('답변과 기억 맞춰 보기: 꺼져 있으면 부르지 않고, 켜면 
   await expect(card).toHaveCount(0);
 });
 
-test('글에서 자료 만들기: 자료와 호칭으로 나뉘고, 같은 이름은 합쳐진다', async ({ page }) => {
-  const api = await openApp(page, { turns: makeTurns(3), room: { rpMemory: memory(), lorebook: [{ id: 'l1', type: 'place', title: '등대', body: '옛 설명', keywords: ['등대'], anchor: true, enabled: false }] } });
-  await api.set({ summaryReply: JSON.stringify({ entries: [{ type: 'place', name: '등대', triggers: ['불빛'], body: '새 설명' }, { type: 'item', name: '은빛 열쇠', triggers: ['열쇠'], body: '창고를 연다.' }, { type: 'speech', name: '호칭', speechRule: { speaker: '가브리엘', target: '하린', address: '항해사', register: 'honorific' } }] }) });
-  await enterRoom(page);
-  await openRph(page, 'lore');
-  await page.locator('#rphBtnLoreConvert').click();
-  await page.locator('#rpLoreSrc').fill('등대는 항구 끝에 있다. 은빛 열쇠는 창고를 연다. 가브리엘은 하린을 항해사라고 부른다.');
-  await page.locator('#rpLoreRun').click();
-  await expect.poll(async () => (await storedRoom(page)).lorebook.length).toBe(2);
-  const room = await storedRoom(page);
-  expect(room.lorebook.find((c) => c.id === 'l1')).toMatchObject({ body: '새 설명', anchor: true, enabled: false });
-  expect(room.rpMemory.speechRows).toEqual(expect.arrayContaining([expect.objectContaining({ from: '가브리엘', address: '항해사', reg: '존댓말' })]));
-  await expect(page.locator('#rphBtnLoreConvert')).toBeVisible();
-});
-
 test('인물 신상 채우기: 고른 인물만 저장한다', async ({ page }) => {
   const api = await openApp(page, { turns: makeTurns(3), room: { rpMemory: memory({ eventLog: '• 가브리엘은 회녹색 눈동자로 바다를 보았다.' }) } });
   await api.set({ summaryReply: JSON.stringify({ people: [{ id: 'a1', identity: '선장, 회녹색 눈' }] }) });
