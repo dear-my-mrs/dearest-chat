@@ -56,7 +56,7 @@ test('없는 일은 기억으로 넣지 않는다', async ({ page }) => {
 test('요약 카드에 단서가 없어도 그 카드가 정리한 대화로 찾는다', async ({ page }) => {
   const cards = Array.from({ length: 60 }, (_, i) => ({ id: `c${i}`, title: `일과 ${i}`, summary: `${i}번째 일과를 마치고 장부에 적었다. 특별한 변화는 없었다.`, enabled: true, sourceTurnStart: i * 2 + 1, sourceTurnEnd: i * 2 + 2, updatedAt: 1 }));
   cards[10] = { id: 'hit', title: '둘만의 다짐', summary: '가브리엘과 하린은 오해를 풀고 말없이 떠나지 않기로 했다.', enabled: true, sourceTurnStart: 20, sourceTurnEnd: 23, updatedAt: 1 };
-  const api = await openApp(page, { turns: longRoom(120, 100), room: mem({ summaryCards: cards, lastSummarizedTurn: 120, lastMemorySummarizedTurn: 120 }) });
+  const api = await openApp(page, { turns: longRoom(120, 100), room: mem({ summaryCards: cards, lastSummarizedTurn: 120, lastMemorySummarizedTurn: 120 }), prefs: { rpMemorySelectionMode: 'smart', rpSendAllMemory: false } });
   await enterRoom(page);
   expect((await requestFor(page, api, '비가 내린다.')).tail).toContain('둘만의 다짐');
 });

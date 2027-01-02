@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v5.4.1';
+const CACHE_NAME = 'dearest-chat-v5.5.0';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
@@ -34,9 +34,12 @@ const STATIC_ASSETS = [
   './js/storage.js',
   './js/llm.js',
   './js/recall.js',
+  './js/rp-tools.js',
   './js/rp-helper.js',
   './js/crack-painter.js',
   './js/fx-painter.js',
+  './js/ambient-weather.js',
+  './js/transcript.js',
   './js/tutorial.js',
   './js/app.js',
   './icons/icon.svg',

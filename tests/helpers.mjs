@@ -37,7 +37,7 @@ export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {
       if (/chat\/completions/.test(url)) {
         const m = window.__mockApi || {};
         const body = JSON.parse(init.body);
-        const isSummary = /JSON만 정확히/.test(JSON.stringify(body.messages.slice(0, 1)));
+        const isSummary = /JSON만 정확히|순수 JSON/.test(JSON.stringify(body.messages.slice(0, 1)));
         const q = new URLSearchParams({
           t: m.id || 'default',
           mode: isSummary ? 'ok' : m.mode || 'ok',

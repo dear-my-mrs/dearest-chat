@@ -1801,6 +1801,7 @@
 
   async function deleteRoom(roomId) {
     await idbDelete('rooms', roomId);
+    await idbDelete('kv', `rpHistory:${roomId}`).catch(() => {});
     clearEntityDirtyForCloud('room', roomId, Number.MAX_SAFE_INTEGER);
     if (isGDriveConfigured()) {
       gdriveCall('delete', { kind: 'room', id: roomId }).catch(() => {});

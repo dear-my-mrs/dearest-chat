@@ -18,6 +18,9 @@ npx playwright test
 | `memory.spec.mjs` | 20~500턴 전 회상, 전체 전달, 자동 정리, 대사 형식 |
 | `flows.spec.mjs` | 모든 창과 탭, 뒤로 가기, 테마 8종, 키보드 위치, 동기화 병합, 백업 |
 | `cache.spec.mjs` | 카본 요청 앞부분 유지, 전체 전달 상한, 자동 정리 반복 방지 |
+| `original-parity.spec.mjs` | 전체 전달 기본값, 옮겨 온 RP 도우미 도구 |
+| `ambient.spec.mjs` | 날씨·시간대·음악 창과 효과 |
+| `transcript.spec.mjs` | 로그 저장 범위, 형식, 파일 내용 |
 | `scenario.spec.mjs` | 29단계 통합 시나리오 |
 
 ## 배포 전 기준

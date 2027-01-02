@@ -3720,3 +3720,49 @@ html[data-shell="crack"] .home-persona-card {
   --sw-b3: #83a8f0;
   --sw-b4: #655294;
 }
+
+/* RP 도우미: 보내는 기억 목록, 정리 전후 비교, 답변과 기억 맞춰 보기 */
+.rp-sent-list { display: flex; flex-direction: column; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; }
+.rp-sent-list > div { display: flex; align-items: baseline; gap: 8px; padding: 7px 2px; border-bottom: 0.5px solid var(--cs-line, rgba(128, 128, 128, 0.25)); font-size: 12.5px; line-height: 1.5; }
+.rp-sent-list em { flex: none; min-width: 30px; font-style: normal; font-weight: 600; opacity: 0.7; }
+.rp-sent-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rp-sent-list small { flex: none; opacity: 0.7; font-variant-numeric: tabular-nums; }
+.rp-sent-list .is-left span { opacity: 0.6; }
+.rp-sent-list .is-left small { color: #d70015; opacity: 1; }
+.rp-hist-empty { padding: 28px 12px; text-align: center; opacity: 0.7; }
+.rp-hist-body { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 16px; }
+.rp-hist-list { display: flex; flex-direction: column; gap: 4px; }
+.rp-hist-list button { display: grid; gap: 2px; padding: 9px 10px; border: 0; border-radius: 9px; background: none; color: inherit; text-align: left; font: inherit; font-size: 12.5px; cursor: pointer; }
+.rp-hist-list button[aria-selected="true"] { background: rgba(128, 128, 128, 0.16); }
+.rp-hist-list span { opacity: 0.7; font-size: 11.5px; }
+.rp-hist-list em { display: flex; gap: 6px; font-style: normal; font-size: 11.5px; }
+.rp-hist-list i { font-style: normal; }
+.rp-hist i.add { color: #1a7f37; }
+.rp-hist i.del { color: #d70015; }
+.rp-hist i.chg { color: #a44a00; }
+.rp-hist-view { display: grid; gap: 10px; align-content: start; min-width: 0; }
+.rp-hist-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.rp-hist-tabs button { padding: 5px 10px; border: 0; border-radius: 7px; background: rgba(128, 128, 128, 0.12); color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.rp-hist-tabs button.on { background: var(--ds-primary, #6b5b95); color: #fff; }
+.rp-hist-card { padding: 11px 13px; border-radius: 10px; background: rgba(128, 128, 128, 0.09); font-size: 13px; line-height: 1.65; }
+.rp-hist-card > div { display: flex; justify-content: space-between; gap: 8px; }
+.rp-hist-card > div span { flex: none; font-size: 11.5px; opacity: 0.7; }
+.rp-hist-card p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rp-hist ins, .rp-pick ins { text-decoration: none; background: rgba(52, 199, 89, 0.22); border-radius: 3px; }
+.rp-hist del, .rp-pick del { background: rgba(255, 59, 48, 0.16); border-radius: 3px; }
+.rp-pick { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; line-height: 1.55; cursor: pointer; }
+.rp-pick input { flex: none; margin-top: 3px; }
+.rp-pick span { display: flex; flex-wrap: wrap; gap: 3px 8px; min-width: 0; overflow-wrap: anywhere; }
+.rp-pick b, .rp-pick small { flex-basis: 100%; }
+.rp-pick small { opacity: 0.7; }
+#rpProofCard { position: fixed; left: 16px; bottom: 110px; z-index: 900; display: grid; gap: 10px; width: min(360px, calc(100vw - 24px)); padding: 13px 14px; border: 0.5px solid rgba(128, 128, 128, 0.35); border-radius: 14px; background: var(--cr-bg-screen, var(--ds-surface, #fff)); color: inherit; box-shadow: 0 10px 34px rgba(0, 0, 0, 0.2); }
+.rp-proof-h { display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
+.rp-proof-h button { width: 30px; height: 30px; border: 0; background: none; color: inherit; cursor: pointer; }
+.rp-proof-list { display: grid; gap: 10px; max-height: 38vh; overflow-y: auto; }
+.rp-proof-acts { display: flex; justify-content: flex-end; gap: 7px; }
+@media (max-width: 767px) {
+  .rp-hist-body { grid-template-columns: minmax(0, 1fr); }
+  .rp-hist-list { flex-direction: row; overflow-x: auto; }
+  .rp-hist-list button { flex: none; }
+  #rpProofCard { left: 12px; bottom: calc(130px + env(safe-area-inset-bottom)); }
+}

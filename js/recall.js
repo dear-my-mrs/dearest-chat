@@ -157,7 +157,9 @@
     if (!query.cues.size && !query.terms.size) return result;
 
     const turns = (room?.turns || []).filter(isCompletedTurn).slice(0, Math.max(0, beforeTurn - 1));
-    const texts = turns.map((t) => `${t.user?.content || ''}\n${replyOf(t)?.content || ''}`);
+    const moments = new Map();
+    for (const m of room?.rpMoments || []) moments.set(m.turnId, `${moments.get(m.turnId) || ''}\n${m.title} ${(m.words || []).join(' ')}`);
+    const texts = turns.map((t) => `${t.user?.content || ''}\n${replyOf(t)?.content || ''}${moments.get(t.id) || ''}`);
 
     if (texts.length) {
       const { score, mainHits, cueHits } = scoreCorpus(query, texts);

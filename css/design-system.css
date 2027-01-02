@@ -2955,3 +2955,23 @@ html[data-color-mode="dark"] #viewChats .sub-card.is-selected {
   html.kb-open .modal-sheet { padding-bottom: 0; }
 }
 .chat-stream { overscroll-behavior: contain; }
+
+/* 스위치는 설명 길이와 상관없이 늘 줄 오른쪽에 둔다 */
+.rph-sw-shell .sw-row:has(> .sw-rm + .sw-sw:last-child) { flex-wrap: nowrap; }
+.rph-sw-shell .sw-row > .sw-rm + .sw-sw:last-child { flex: none; margin-left: auto; }
+.rph-sw-shell .sw-row:has(> .sw-rm + .sw-sw:last-child) > .sw-rm { flex: 1 1 0; }
+@media (max-width: 767px) {
+  .rph-sw-shell .rph-sw-tbl { min-width: 0; flex: 1 1 auto; }
+  .rph-sw-shell .rph-sw-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  .rph-sw-shell .rph-sw-search-wrap { flex: 0 1 96px; min-width: 0; width: 96px; }
+  .rph-sw-shell .rph-sw-search-inp { width: 100%; min-width: 0; }
+}
+
+/* 날씨 · 음악 설정 창: 구조는 원본 그대로, 색만 지금 테마를 따른다 */
+html body #cawf-panel.cawm, html body #cawf-panel.cawm[data-theme="light"] {
+  --accent: inherit;
+  --m-accent: var(--accent);
+  --m-accent-text: var(--accent);
+  --m-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --m-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+}

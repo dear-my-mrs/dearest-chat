@@ -57,77 +57,6 @@
     return new Blob([raw], { type: 'image/png' });
   }
 
-  // CRC32 & 무압축(STORE) 표준 ZIP 빌더 (아이폰 도서 앱 호환 EPUB 생성용)
-  const CRC_TABLE = (() => {
-    const t = new Uint32Array(256);
-    for (let i = 0; i < 256; i++) {
-      let c = i;
-      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-      t[i] = c >>> 0;
-    }
-    return t;
-  })();
-
-  function crc32(bytes) {
-    let c = 0xffffffff;
-    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  }
-
-  function makeStoreZipBlob(entries, mime = 'application/zip') {
-    const enc = new TextEncoder();
-    const localParts = [];
-    const cdParts = [];
-    let offset = 0;
-
-    for (const ent of entries) {
-      const nameBytes = enc.encode(ent.name);
-      const dataBytes = typeof ent.data === 'string' ? enc.encode(ent.data) : ent.data;
-      const crc = crc32(dataBytes);
-      const size = dataBytes.byteLength;
-
-      const lh = new Uint8Array(30 + nameBytes.length);
-      const ldv = new DataView(lh.buffer);
-      ldv.setUint32(0, 0x04034b50, true);
-      ldv.setUint16(4, 20, true);
-      ldv.setUint16(8, 0, true); // STORE
-      ldv.setUint32(14, crc, true);
-      ldv.setUint32(18, size, true);
-      ldv.setUint32(22, size, true);
-      ldv.setUint16(26, nameBytes.length, true);
-      lh.set(nameBytes, 30);
-
-      localParts.push(lh, dataBytes);
-
-      const cd = new Uint8Array(46 + nameBytes.length);
-      const cdv = new DataView(cd.buffer);
-      cdv.setUint32(0, 0x02014b50, true);
-      cdv.setUint16(4, 20, true);
-      cdv.setUint16(6, 20, true);
-      cdv.setUint32(16, crc, true);
-      cdv.setUint32(20, size, true);
-      cdv.setUint32(24, size, true);
-      cdv.setUint16(28, nameBytes.length, true);
-      cdv.setUint32(42, offset, true);
-      cd.set(nameBytes, 46);
-      cdParts.push(cd);
-
-      offset += lh.byteLength + size;
-    }
-
-    let cdSize = 0;
-    for (const c of cdParts) cdSize += c.byteLength;
-    const eocd = new Uint8Array(22);
-    const edv = new DataView(eocd.buffer);
-    edv.setUint32(0, 0x06054b50, true);
-    edv.setUint16(8, entries.length, true);
-    edv.setUint16(10, entries.length, true);
-    edv.setUint32(12, cdSize, true);
-    edv.setUint32(16, offset, true);
-
-    return new Blob([...localParts, ...cdParts, eocd], { type: mime });
-  }
-
   // ==================== 2. 크랙 페인터 (NovelAI V4.5 / V5 + V5 무료 배터리 보호 절대 규칙) ====================
   async function naiFetchRaw(pathUrl, { method = 'GET', headers = {}, body = null, proxyUrl = '' }) {
     // 1) 윈도우 PC 보조 유저스크립트 브릿지(GM_xmlhttpRequest)가 있으면 프록시 없이 즉시 CORS 우회!
@@ -328,610 +257,6 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     return { dataUrl, seed, model, basePrompt, charPrompts: validChars, anlasLeft: status.anlas };
   }
 
-  // ==================== 3. 앰비언트 웨더 FX (시간대·날씨 파티클 캔버스 & WebAudio 환경음/BGM) ====================
-  const WeatherEngine = (() => {
-    let canvas = null;
-    let ctx = null;
-    let rafId = 0;
-    let loopGen = 0;
-    let configuredMode = 'off'; // off | auto | petals | rain | snow | fireflies
-    let activeKind = 'off'; // off | rain | snow | petal | firefly | leaf | bokeh
-    let cssW = 0;
-    let cssH = 0;
-    let dpr = 1;
-    let particles = [];
-    let resizeObs = null;
-    let observedParent = null;
-
-    function detectWeatherFromText(text) {
-      const t = String(text || '').slice(0, 900);
-      if (/폭설|진눈깨비|눈보라|첫눈|함박눈|눈송이|\(눈\)/.test(t)) return 'snow';
-      if (/폭우|소나기|장대비|빗줄기|빗방울|빗소리|가랑비|\(비\)/.test(t)) return 'rain';
-      if (/벚꽃|꽃잎|꽃비/.test(t)) return 'petal';
-      if (/단풍|낙엽/.test(t)) return 'leaf';
-      if (/반딧불|별빛|심야|한밤/.test(t)) return 'firefly';
-      return 'off';
-    }
-
-    function normalizeWeatherKind(k) {
-      if (k === 'petals') return 'petal';
-      if (k === 'fireflies') return 'firefly';
-      if (k === 'leaves') return 'leaf';
-      return k || 'off';
-    }
-
-    function spawnParticles(w, h, kind) {
-      const count = kind === 'rain' ? 88 : kind === 'snow' ? 68 : kind === 'firefly' ? 42 : 44;
-      particles = Array.from({ length: count }, (_, idx) => ({
-        x: ((idx + Math.random()) / count) * w,
-        y: Math.random() * h,
-        r:
-          kind === 'bokeh'
-            ? 12 + Math.random() * 22
-            : kind === 'snow'
-            ? 2.2 + Math.random() * 3.4
-            : kind === 'petal' || kind === 'leaf'
-            ? 2.8 + Math.random() * 3.4
-            : 2.0 + Math.random() * 2.8,
-        vx: kind === 'rain' ? -1.4 : (Math.random() - 0.5) * 0.85,
-        vy:
-          kind === 'rain'
-            ? 10.5 + Math.random() * 5.5
-            : kind === 'firefly' || kind === 'bokeh'
-            ? -0.35 - Math.random() * 0.45
-            : 0.95 + Math.random() * 1.45,
-        phase: Math.random() * Math.PI * 2,
-      }));
-    }
-
-    function syncCanvasMetrics(reseedIfNeeded = false) {
-      if (!canvas) return;
-      const parent = canvas.parentElement;
-      const rect = parent?.getBoundingClientRect() || { width: window.innerWidth, height: window.innerHeight };
-      const nextW = Math.max(240, Math.floor(rect.width || window.innerWidth || 800));
-      const nextH = Math.max(240, Math.floor(rect.height || window.innerHeight || 600));
-      const nextDpr = Math.min(2, window.devicePixelRatio || 1);
-      const changed = nextW !== cssW || nextH !== cssH || nextDpr !== dpr;
-      if (!changed) return;
-      const prevW = cssW || nextW;
-      const prevH = cssH || nextH;
-      cssW = nextW;
-      cssH = nextH;
-      dpr = nextDpr;
-      canvas.width = Math.floor(cssW * dpr);
-      canvas.height = Math.floor(cssH * dpr);
-      ctx = canvas.getContext('2d');
-      if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      if (particles.length && !reseedIfNeeded) {
-        const sx = cssW / Math.max(1, prevW);
-        const sy = cssH / Math.max(1, prevH);
-        for (const p of particles) {
-          p.x = Math.min(cssW, Math.max(0, p.x * sx));
-          p.y = Math.min(cssH, Math.max(0, p.y * sy));
-        }
-      } else if (activeKind !== 'off') {
-        spawnParticles(cssW, cssH, activeKind);
-      }
-    }
-
-    function ensureResizeWatch(canvasEl) {
-      const parent = canvasEl?.parentElement || null;
-      if (observedParent === parent) return;
-      if (resizeObs) {
-        try { resizeObs.disconnect(); } catch (_) {}
-      }
-      observedParent = parent;
-      if (parent && typeof ResizeObserver !== 'undefined') {
-        resizeObs = new ResizeObserver(() => {
-          if (!canvas || activeKind === 'off') {
-            syncCanvasMetrics(false);
-            if (ctx && activeKind === 'off') ctx.clearRect(0, 0, cssW, cssH);
-            return;
-          }
-          syncCanvasMetrics(false);
-        });
-        resizeObs.observe(parent);
-      }
-    }
-
-    function drawFrame(myGen) {
-      if (myGen !== loopGen || !canvas || !ctx || activeKind === 'off') return;
-      const w = cssW;
-      const h = cssH;
-      if (w <= 0 || h <= 0) {
-        rafId = requestAnimationFrame(() => drawFrame(myGen));
-        return;
-      }
-      const isDark = document.documentElement.getAttribute('data-color-mode') === 'dark';
-      ctx.clearRect(0, 0, w, h);
-
-      for (const p of particles) {
-        p.phase += 0.026;
-        p.x += p.vx + (activeKind !== 'rain' ? Math.sin(p.phase) * 0.5 : 0);
-        p.y += p.vy;
-
-        if (p.y > h + 24) { p.y = -16; p.x = Math.random() * w; }
-        if (p.y < -24) { p.y = h + 16; p.x = Math.random() * w; }
-        if (p.x > w + 24) p.x = -16;
-        if (p.x < -24) p.x = w + 16;
-
-        ctx.save();
-        if (activeKind === 'rain') {
-          ctx.strokeStyle = isDark ? 'rgba(155, 200, 255, 0.46)' : 'rgba(84, 136, 214, 0.44)';
-          ctx.lineWidth = isDark ? 1.25 : 1.35;
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x + p.vx * 1.8, p.y + p.vy * 1.45);
-          ctx.stroke();
-        } else if (activeKind === 'snow') {
-          if (isDark) {
-            ctx.fillStyle = 'rgba(242, 247, 255, 0.80)';
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            ctx.fill();
-          } else {
-            // 밝은(#ffffff) 배경에서도 흰 눈이 묻히지 않도록 은은한 아이스 블루-슬레이트 톤 + 외곽선 적용
-            ctx.fillStyle = 'rgba(162, 188, 226, 0.78)';
-            ctx.strokeStyle = 'rgba(120, 152, 202, 0.48)';
-            ctx.lineWidth = 0.8;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-          }
-        } else if (activeKind === 'petal') {
-          ctx.fillStyle = isDark ? 'rgba(255, 176, 206, 0.70)' : 'rgba(244, 134, 176, 0.66)';
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.phase);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.r * 1.65, p.r * 0.95, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'leaf') {
-          ctx.fillStyle = isDark ? 'rgba(232, 132, 68, 0.62)' : 'rgba(216, 108, 46, 0.60)';
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.phase);
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.r * 1.7, p.r, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'firefly') {
-          const pulse = (Math.sin(p.phase * 1.8) + 1) / 2;
-          const alpha = 0.28 + pulse * 0.56;
-          const haloR = p.r * 2.5;
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, haloR);
-          if (isDark) {
-            grad.addColorStop(0, `rgba(255, 240, 140, ${alpha.toFixed(2)})`);
-            grad.addColorStop(1, 'rgba(255, 224, 96, 0)');
-          } else {
-            grad.addColorStop(0, `rgba(234, 168, 22, ${Math.min(0.92, alpha + 0.1).toFixed(2)})`);
-            grad.addColorStop(1, 'rgba(234, 168, 22, 0)');
-          }
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, haloR, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (activeKind === 'bokeh') {
-          ctx.fillStyle = isDark ? 'rgba(130, 180, 255, 0.11)' : 'rgba(120, 165, 235, 0.14)';
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-      rafId = requestAnimationFrame(() => drawFrame(myGen));
-    }
-
-    function setEffect(canvasEl, kind, latestSceneText = '') {
-      canvas = canvasEl;
-      configuredMode = kind || 'off';
-      if (!canvas) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-        activeKind = 'off';
-        return;
-      }
-      ensureResizeWatch(canvas);
-      const nextResolved =
-        configuredMode === 'auto'
-          ? detectWeatherFromText(latestSceneText)
-          : normalizeWeatherKind(configuredMode);
-      const nextKind = nextResolved || 'off';
-
-      const wasRunningSameKind = activeKind === nextKind && nextKind !== 'off' && rafId !== 0;
-      activeKind = nextKind;
-      canvas.parentElement?.setAttribute('data-weather-active', activeKind !== 'off' ? activeKind : 'off');
-      syncCanvasMetrics(false);
-
-      if (activeKind === 'off') {
-        loopGen++;
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-        particles = [];
-        if (ctx) ctx.clearRect(0, 0, cssW || canvas.width, cssH || canvas.height);
-        return;
-      }
-
-      if (wasRunningSameKind && particles.length > 0) {
-        return;
-      }
-
-      loopGen++;
-      const myGen = loopGen;
-      cancelAnimationFrame(rafId);
-      spawnParticles(cssW, cssH, activeKind);
-      // 첫 프레임을 즉시 그려 설정창을 닫자마자 빈 프레임 없이 배경 효과가 보이게 함
-      drawFrame(myGen);
-    }
-
-    function getState() {
-      return {
-        mode: configuredMode,
-        activeKind,
-        running: Boolean(activeKind !== 'off' && rafId !== 0),
-        particleCount: particles.length,
-        width: cssW,
-        height: cssH,
-      };
-    }
-
-    return { setEffect, detectWeatherFromText, getState };
-  })();
-
-  // 순수 WebAudio 환경 효과음 + 실시간 출력 신호(AnalyserNode) 계측 + 저장 선택/실제 재생 상태 분리 엔진
-  const SoundEngine = (() => {
-    let audioCtx = null;
-    let analyserNode = null;
-    let masterOutGain = null;
-    let activeNodes = [];
-    let gainNode = null;
-    let htmlAudio = null;
-    let playToken = 0;
-
-    let selectedPreset = 'off';
-    let playingPreset = 'off';
-    let status = 'off'; // 'off' | 'playing' | 'waiting' | 'error'
-    let currentVolume = 0.35;
-    let errorMessage = '';
-    const listeners = new Set();
-
-    function emit() {
-      const snap = getState();
-      listeners.forEach((fn) => {
-        try { fn(snap); } catch (_) {}
-      });
-    }
-
-    function onStateChange(fn) {
-      if (typeof fn !== 'function') return () => {};
-      listeners.add(fn);
-      return () => listeners.delete(fn);
-    }
-
-    function stopNodesOnly() {
-      for (const n of activeNodes) {
-        try { if (typeof n.stop === 'function') n.stop(); } catch (_) {}
-        try { n.disconnect(); } catch (_) {}
-      }
-      activeNodes = [];
-      if (gainNode) {
-        try { gainNode.disconnect(); } catch (_) {}
-        gainNode = null;
-      }
-      if (htmlAudio) {
-        try { htmlAudio.pause(); } catch (_) {}
-      }
-    }
-
-    function stopAll() {
-      playToken++;
-      stopNodesOnly();
-      selectedPreset = 'off';
-      playingPreset = 'off';
-      status = 'off';
-      errorMessage = '';
-      emit();
-    }
-
-    function setVolume(volume = 0.35) {
-      const clamped = Math.min(1, Math.max(0.02, Number(volume) || 0.35));
-      currentVolume = clamped;
-      if (gainNode && audioCtx) {
-        try {
-          gainNode.gain.setTargetAtTime(Math.min(0.85, clamped), audioCtx.currentTime, 0.03);
-        } catch (_) {
-          gainNode.gain.value = Math.min(0.85, clamped);
-        }
-      }
-      if (htmlAudio) {
-        htmlAudio.volume = clamped;
-      }
-      emit();
-    }
-
-    function ensureAudioGraphSync() {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!audioCtx || audioCtx.state === 'closed') {
-        audioCtx = new AC();
-        analyserNode = audioCtx.createAnalyser();
-        analyserNode.fftSize = 2048;
-        masterOutGain = audioCtx.createGain();
-        masterOutGain.gain.value = 1.0;
-        masterOutGain.connect(analyserNode);
-        analyserNode.connect(audioCtx.destination);
-      }
-      return audioCtx;
-    }
-
-    function buildPresetBuffer(ac, normPreset) {
-      const sr = ac.sampleRate;
-      const seconds = 4;
-      const bufferSize = sr * seconds;
-      const buffer = ac.createBuffer(1, bufferSize, sr);
-      const out = buffer.getChannelData(0);
-
-      let b0 = 0, b1 = 0, b2 = 0;
-      let crackleEnv = 0;
-      for (let i = 0; i < bufferSize; i++) {
-        const white = Math.random() * 2 - 1;
-        // 부드러운 핑크/브라운 노이즈 합성
-        b0 = 0.99765 * b0 + white * 0.099046;
-        b1 = 0.96300 * b1 + white * 0.2965164;
-        b2 = 0.57000 * b2 + white * 1.0526913;
-        const pink = (b0 + b1 + b2 + white * 0.1848) * 0.13;
-
-        if (normPreset === 'rain') {
-          // 창가 빗소리: 촘촘한 빗줄기 + 간헐적 창유리 빗방울 맺힘
-          if (Math.random() < 0.0045) crackleEnv = 0.42 + Math.random() * 0.35;
-          crackleEnv *= 0.985;
-          out[i] = pink * 0.95 + white * crackleEnv * 0.45;
-        } else if (normPreset === 'fire') {
-          // 벽난로 장작 소리: 따뜻한 저역 잉걸불 + 자연스러운 장작 타닥거림
-          if (Math.random() < 0.0018) crackleEnv = 0.65 + Math.random() * 0.55;
-          crackleEnv *= 0.965;
-          out[i] = b0 * 0.42 + white * crackleEnv * 0.72;
-        } else if (normPreset === 'cafe') {
-          // 조용한 심야 실내: 포근하고 낮은 실내 공기음과 잔잔한 공간 울림
-          const t = i / sr;
-          const hum = Math.sin(2 * Math.PI * 110 * t) * 0.018 + Math.sin(2 * Math.PI * 165 * t) * 0.01;
-          out[i] = b0 * 0.36 + pink * 0.28 + hum;
-        } else {
-          // 새벽 숲 바람: 부드러운 공기 결 (LFO 필터 스윕과 결합)
-          out[i] = pink * 0.88 + b0 * 0.24;
-        }
-      }
-      // 루프 경계 클릭 방지 크로스페이드 (32ms)
-      const fadeSamples = Math.min(2048, Math.floor(sr * 0.032));
-      for (let i = 0; i < fadeSamples; i++) {
-        const k = i / fadeSamples;
-        out[i] *= k;
-        out[bufferSize - 1 - i] *= k;
-      }
-      return buffer;
-    }
-
-    async function playAmbientPreset(preset, volume = 0.35, customUrl = '') {
-      const myToken = ++playToken;
-      stopNodesOnly();
-
-      if (!preset || preset === 'off') {
-        selectedPreset = 'off';
-        playingPreset = 'off';
-        status = 'off';
-        errorMessage = '';
-        emit();
-        return { ok: true, status: 'off' };
-      }
-
-      selectedPreset = preset;
-      currentVolume = Math.min(1, Math.max(0.02, Number(volume) || 0.35));
-      const normPreset = preset === 'fireplace' ? 'fire' : preset;
-
-      if (normPreset === 'custom' && customUrl) {
-        if (!htmlAudio) {
-          htmlAudio = new Audio();
-          htmlAudio.loop = true;
-        }
-        htmlAudio.src = customUrl;
-        htmlAudio.volume = currentVolume;
-        try {
-          await htmlAudio.play();
-          if (myToken !== playToken) return { ok: false, status };
-          playingPreset = preset;
-          status = 'playing';
-          errorMessage = '';
-          emit();
-          return { ok: true, status: 'playing' };
-        } catch (err) {
-          if (myToken !== playToken) return { ok: false, status };
-          playingPreset = 'off';
-          status = 'waiting';
-          errorMessage = '브라우저 자동 재생 제한으로 대기 중입니다. 재생 버튼을 한 번 눌러 주세요.';
-          emit();
-          return { ok: false, status: 'waiting', error: errorMessage };
-        }
-      }
-
-      // 사용자 클릭 제스처 스택 안에서 즉시 AudioContext 생성 및 resume() 동기 호출!
-      const ac = ensureAudioGraphSync();
-      if (!ac) {
-        playingPreset = 'off';
-        status = 'error';
-        errorMessage = '이 브라우저에서 WebAudio 오디오 출력을 지원하지 않습니다.';
-        emit();
-        return { ok: false, status: 'error', error: errorMessage };
-      }
-
-      let resumePromise = null;
-      if (ac.state === 'suspended') {
-        try {
-          resumePromise = ac.resume();
-        } catch (_) {}
-      }
-
-      if (resumePromise) {
-        await Promise.race([
-          resumePromise.catch(() => {}),
-          new Promise((r) => setTimeout(r, 320)),
-        ]);
-      }
-
-      if (myToken !== playToken) return { ok: false, status };
-
-      if (ac.state !== 'running') {
-        playingPreset = 'off';
-        status = 'waiting';
-        errorMessage = '자동 재생이 차단되어 대기 중입니다. 한 번 눌러 소리를 켜 주세요.';
-        emit();
-        return { ok: false, status: 'waiting', error: errorMessage };
-      }
-
-      try {
-        const buffer = buildPresetBuffer(ac, normPreset);
-        const src = ac.createBufferSource();
-        src.buffer = buffer;
-        src.loop = true;
-
-        const filter = ac.createBiquadFilter();
-        if (normPreset === 'rain') {
-          filter.type = 'bandpass';
-          filter.frequency.value = 1050;
-          filter.Q.value = 0.62;
-        } else if (normPreset === 'fire') {
-          filter.type = 'lowpass';
-          filter.frequency.value = 680;
-          filter.Q.value = 0.7;
-        } else if (normPreset === 'cafe') {
-          filter.type = 'lowpass';
-          filter.frequency.value = 430;
-          filter.Q.value = 0.65;
-        } else {
-          // 새벽 숲 바람: 느린 LFO로 필터 중심 주파수가 바람결처럼 오르내림
-          filter.type = 'bandpass';
-          filter.frequency.value = 520;
-          filter.Q.value = 1.25;
-          const lfo = ac.createOscillator();
-          const lfoGain = ac.createGain();
-          lfo.type = 'sine';
-          lfo.frequency.value = 0.14;
-          lfoGain.gain.value = 190;
-          lfo.connect(lfoGain);
-          lfoGain.connect(filter.frequency);
-          lfo.start();
-          activeNodes.push(lfo, lfoGain);
-        }
-
-        gainNode = ac.createGain();
-        gainNode.gain.value = Math.min(0.85, Math.max(0.02, currentVolume));
-
-        src.connect(filter);
-        filter.connect(gainNode);
-        gainNode.connect(masterOutGain);
-        src.start();
-        activeNodes.push(src, filter);
-
-        playingPreset = preset;
-        status = 'playing';
-        errorMessage = '';
-        emit();
-        return { ok: true, status: 'playing' };
-      } catch (err) {
-        stopNodesOnly();
-        playingPreset = 'off';
-        status = 'error';
-        errorMessage = String(err?.message || '오디오 재생 중 오류가 발생했습니다.');
-        emit();
-        return { ok: false, status: 'error', error: errorMessage };
-      }
-    }
-
-    function getState() {
-      const ctxRunning = Boolean(audioCtx && audioCtx.state === 'running');
-      const effectiveStatus =
-        status === 'playing' && !ctxRunning
-          ? 'waiting'
-          : status;
-      return {
-        status: effectiveStatus,
-        selectedPreset,
-        playingPreset: effectiveStatus === 'playing' ? playingPreset : 'off',
-        volume: currentVolume,
-        contextState: audioCtx ? audioCtx.state : 'uninitialized',
-        activeStreamCount: activeNodes.filter((n) => typeof n.loop === 'boolean').length + (htmlAudio && !htmlAudio.paused ? 1 : 0),
-        errorMessage,
-      };
-    }
-
-    function measureOutputSignal() {
-      const st = getState();
-      if (!analyserNode || !audioCtx || audioCtx.state !== 'running') {
-        return { ...st, rms: 0, peak: 0 };
-      }
-      const buf = new Float32Array(analyserNode.fftSize);
-      analyserNode.getFloatTimeDomainData(buf);
-      let sumSq = 0;
-      let peak = 0;
-      for (let i = 0; i < buf.length; i++) {
-        const v = Math.abs(buf[i]);
-        sumSq += v * v;
-        if (v > peak) peak = v;
-      }
-      const rms = Math.sqrt(sumSq / buf.length);
-      return {
-        ...st,
-        rms: Math.round(rms * 100000) / 100000,
-        peak: Math.round(peak * 100000) / 100000,
-      };
-    }
-
-    // 테스트 및 브라우저 자동재생 정책 재현 검증용 컨텍스트 일시정지 헬퍼
-    async function suspendForAutoplayCheck(savedPreset = 'rain', volume = 0.35) {
-      stopNodesOnly();
-      if (audioCtx && audioCtx.state === 'running') {
-        try { await audioCtx.suspend(); } catch (_) {}
-      }
-      selectedPreset = savedPreset;
-      playingPreset = 'off';
-      currentVolume = volume;
-      status = savedPreset && savedPreset !== 'off' ? 'waiting' : 'off';
-      errorMessage = status === 'waiting' ? '자동 재생이 차단되어 대기 중입니다. 한 번 눌러 소리를 켜 주세요.' : '';
-      emit();
-      return getState();
-    }
-
-    return {
-      playAmbientPreset,
-      stopAll,
-      setVolume,
-      getCurrent: () => (getState().status === 'playing' ? playingPreset : 'off'),
-      getState,
-      measureOutputSignal,
-      onStateChange,
-      suspendForAutoplayCheck,
-    };
-  })();
-
-  const AmbientAudio = {
-    play: (preset, volume = 0.35, customUrl = '') => SoundEngine.playAmbientPreset(preset, volume, customUrl),
-    restoreForRoom: (preset, volume = 0.35, customUrl = '') => {
-      if (!preset || preset === 'off') {
-        SoundEngine.stopAll();
-        return Promise.resolve({ ok: true, status: 'off' });
-      }
-      const st = SoundEngine.getState();
-      if (st.status === 'playing' && st.playingPreset === preset) {
-        SoundEngine.setVolume(volume);
-        return Promise.resolve({ ok: true, status: 'playing' });
-      }
-      return SoundEngine.playAmbientPreset(preset, volume, customUrl);
-    },
-    stop: () => SoundEngine.stopAll(),
-    setVolume: (volume) => SoundEngine.setVolume(volume),
-    getCurrent: () => SoundEngine.getCurrent(),
-    getState: () => SoundEngine.getState(),
-    measureOutputSignal: () => SoundEngine.measureOutputSignal(),
-    onStateChange: (fn) => SoundEngine.onStateChange(fn),
-  };
-
   async function checkNovelAiAccountStatus(opts = {}) {
     const token = typeof opts === 'string' ? opts : (opts?.naiKey || opts?.apiKey || opts?.token || '');
     const proxyUrl = typeof opts === 'object' ? (opts?.proxyUrl || '') : '';
@@ -1056,102 +381,59 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     return true;
   }
 
-  async function exportRoomLog(format, story, room, persona) {
+  async function exportLibraryJson(story, room, persona) {
     const vaultMap = await collectVaultTurnImagesMap(room);
     const payload = buildCrackLibraryBookPayload(story, room, persona, vaultMap);
     const safeTitle = String(payload.title).replace(/[\\/:*?"<>|]/g, '_').slice(0, 44) || '대화로그';
     const turnCnt = payload.turns.filter((t) => !t.prologue).length;
     const stem = `${safeTitle}_${turnCnt}턴`;
 
-    if (format === 'json') {
-      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
-      return shareOrDownloadBlob(blob, `${stem}_서재호환.json`, payload.title);
-    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    return shareOrDownloadBlob(blob, `${stem}_서재호환.json`, payload.title);
+  }
 
-    if (format === 'txt') {
-      const lines = [`『${payload.title}』 (${payload.subtitle || '기본'})`, ''];
-      for (const t of payload.turns) {
-        lines.push(`===== ${t.prologue ? '프롤로그' : `TURN ${t.no}`} =====`);
-        if (t.user?.content) lines.push(`[${payload.meta.personaName}]\n${t.user.content}\n`);
-        for (const r of t.replies) lines.push(`${r.content}\n`);
+  // 로그 저장 창에 넘기는 대화. 최신 메시지부터, 다시 생성한 답변은 같은 부모를 가진 다른 버전으로 넣는다.
+  async function transcriptMessages(room, story, persona, withImages) {
+    const ctx = { userName: persona?.name || room?.userName || '유저', charName: story?.title || room?.title || '' };
+    const text = (v) =>
+      R.applyMacros(String(v || ''), ctx).replace(
+        /\{\{\s*(?:img|image|이미지)\s*(?:::|:)\s*([^}\n]+?)\s*\}\}|!\[([^\][\n]+::[^\][\n]+)\](?!\s*\()/gi,
+        (all, a, b) => {
+          const hit = R.resolveStoryMediaUrl(a || b, story);
+          if (!hit?.url) return all;
+          return `![${hit.label}](${/^https?:/i.test(hit.url) || withImages ? hit.url : '이미지'})`;
+        }
+      );
+    const vault = withImages ? await collectVaultTurnImagesMap(room) : new Map();
+    const out = [];
+    let parent = '';
+    for (const [idx, t] of (room?.turns || []).entries()) {
+      const tid = t.id || `t${idx}`;
+      if (t.user?.content) {
+        out.push({ _id: `${tid}_u`, role: 'user', content: text(t.user.content), turnId: `${tid}_u`, parentTurnId: parent, createdAt: t.user.createdAt || t.createdAt || null });
+        parent = `${tid}_u`;
       }
-      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/plain;charset=utf-8' });
-      return shareOrDownloadBlob(blob, `${stem}.txt`, payload.title);
+      const act = t.activeIdx || 0;
+      const rows = (t.replies || []).map((r, i) => ({
+        _id: r.id || `${tid}_r${i}`,
+        role: 'assistant',
+        content: text(r.content),
+        turnId: `${tid}_${r.id || i}`,
+        parentTurnId: parent,
+        isPrologue: !t.user?.content && !parent,
+        crackerModel: r.model || '',
+        createdAt: r.createdAt || null,
+        images: [
+          ...(vault.get(`dc_${tid}_${r.id || `r${i}`}`) || []),
+          ...(r.illustrations || []).map((il) => il.dataUrl || il.url).filter((u) => u && (withImages || /^https?:/i.test(u))),
+        ],
+      }));
+      const cur = rows[act];
+      if (!cur) continue;
+      out.push(...rows.filter((r) => r !== cur), cur);
+      parent = cur.turnId;
     }
-
-    if (format === 'md') {
-      const lines = [`# ${payload.title}`, ''];
-      for (const t of payload.turns) {
-        lines.push(`## ${t.prologue ? '프롤로그' : `${t.no}턴`}`, '');
-        if (t.user?.content) lines.push(`> **${payload.meta.personaName}**  \n> ${t.user.content.replace(/\n/g, '\n> ')}`, '');
-        for (const r of t.replies) lines.push(r.content, '');
-      }
-      const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
-      return shareOrDownloadBlob(blob, `${stem}.md`, payload.title);
-    }
-
-    if (format === 'html') {
-      const secs = payload.turns
-        .map((t) => {
-          const uHtml = t.user?.content
-            ? `<div class="m u"><p class="who">${R.escHtml(payload.meta.personaName)}</p>${R.renderMarkdown(t.user.content, { mode: 'auto', story }).html}</div>`
-            : '';
-          const aHtml = t.replies
-            .map((r) => `<div class="m a">${R.renderMarkdown(r.content, { mode: 'auto', story }).html}</div>`)
-            .join('');
-          return `<section class="t"><h2>${R.escHtml(t.label)}</h2>${uHtml}${aHtml}</section>`;
-        })
-        .join('\n');
-      const html = `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${R.escHtml(payload.title)}</title><style>body{max-width:740px;margin:0 auto;padding:32px 20px;font:16.5px/1.85 "Gowun Batang","Apple SD Gothic Neo",serif;background:#fbf8f1;color:#26221d}h1{font-size:24px;margin-bottom:28px}section.t{margin-bottom:36px;padding-bottom:24px;border-bottom:1px solid rgba(0,0,0,.09)}h2{font-size:13px;color:#8a7f72}.m.u{background:rgba(0,122,255,.08);padding:12px 16px;border-radius:12px;margin-bottom:16px}.who{font-weight:700;font-size:13px;margin:0 0 4px;color:#0066cc}pre{background:rgba(0,0,0,.05);padding:12px;border-radius:8px;overflow-x:auto}img{max-width:100%;border-radius:10px}</style></head><body><h1>${R.escHtml(payload.title)}</h1>${secs}</body></html>`;
-      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-      return shareOrDownloadBlob(blob, `${stem}.html`, payload.title);
-    }
-
-    if (format === 'epub') {
-      // 표준 EPUB 3.0 전자책 생성 (iOS Apple Books & 크랙 라이브러리 완벽 호환)
-      const bookId = `urn:uuid:${crypto.randomUUID ? crypto.randomUUID() : Date.now()}`;
-      const xhtmlParagraphs = (txt) =>
-        String(txt || '')
-          .split(/\n{2,}/)
-          .map((p) => `<p>${R.escHtml(p.trim()).replace(/\n/g, '<br/>')}</p>`)
-          .join('');
-
-      const chapterBody = payload.turns
-        .map((t) => {
-          const u = t.user?.content
-            ? `<div class="m u"><p class="who">${R.escHtml(payload.meta.personaName)}</p>${xhtmlParagraphs(t.user.content)}</div>`
-            : '';
-          const a = t.replies.map((r) => `<div class="m a">${xhtmlParagraphs(r.content)}</div>`).join('');
-          return `<section class="t"><h2>${R.escHtml(t.label)}</h2>${u}${a}</section>`;
-        })
-        .join('\n');
-
-      const entries = [
-        { name: 'mimetype', data: 'application/epub+zip' },
-        {
-          name: 'META-INF/container.xml',
-          data: `<?xml version="1.0" encoding="UTF-8"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`,
-        },
-        {
-          name: 'OEBPS/style.css',
-          data: `body{font-family:serif;line-height:1.8;color:#222}h2{font-size:0.9em;color:#777;margin-top:1.8em}.m.u{background:#f2f5fa;padding:0.7em 1em;border-radius:8px;margin-bottom:1em}.who{font-weight:bold;font-size:0.85em;color:#246}`,
-        },
-        {
-          name: 'OEBPS/nav.xhtml',
-          data: `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" xml:lang="ko"><head><meta charset="utf-8"/><title>목차</title></head><body><nav epub:type="toc"><h1>${R.escHtml(payload.title)}</h1><ol><li><a href="c1.xhtml">본문</a></li></ol></nav></body></html>`,
-        },
-        {
-          name: 'OEBPS/c1.xhtml',
-          data: `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xml:lang="ko"><head><meta charset="utf-8"/><title>${R.escHtml(payload.title)}</title><link rel="stylesheet" type="text/css" href="style.css"/></head><body><h1>${R.escHtml(payload.title)}</h1>${chapterBody}</body></html>`,
-        },
-        {
-          name: 'OEBPS/content.opf',
-          data: `<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookId" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="BookId">${bookId}</dc:identifier><dc:title>${R.escHtml(payload.title)}</dc:title><dc:language>ko</dc:language><meta property="dcterms:modified">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="css" href="style.css" media-type="text/css"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>`,
-        },
-      ];
-      const epubBlob = makeStoreZipBlob(entries, 'application/epub+zip');
-      return shareOrDownloadBlob(epubBlob, `${stem}.epub`, payload.title);
-    }
+    return out.reverse();
   }
 
   // 크랙 라이브러리 웹 서재(https://dear-my-mrs.github.io/crack-library/)로 원클릭 보내기
@@ -1163,7 +445,7 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
 
     if (!win) {
       // 모바일 standalone 등에서 팝업이 막힌 경우 즉시 서재 호환 JSON 공유/다운로드 제공
-      await exportRoomLog('json', story, room, persona);
+      await exportLibraryJson(story, room, persona);
       return { mode: 'file' };
     }
 
@@ -1198,7 +480,7 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     });
 
     if (!pushed) {
-      await exportRoomLog('json', story, room, persona);
+      await exportLibraryJson(story, room, persona);
       return { mode: 'fallback-json' };
     }
     return { mode: 'direct' };
@@ -1269,7 +551,7 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
       '.kp-nav',
       '.kp-dots',
       '#dc-capbar',
-      '#btnResumeAmbientHeader',
+      '#cawf-floating-button',
       '#pendingOocStrip',
     ].join(',');
     const MAX_CSS_HEIGHT = 12000;
@@ -1840,14 +1122,12 @@ ${R.splitVisibleAndComments(turnText).visible.slice(0, 2200)}
     checkNovelAiAccountStatus,
     buildScenePromptFromTurn,
     generateNaiIllustration,
-    WeatherEngine,
-    SoundEngine,
-    AmbientAudio,
     get Painter() {
       return global.DearestCrackPainter || null;
     },
     buildCrackLibraryBookPayload,
-    exportRoomLog,
+    transcriptMessages,
+    shareOrDownloadBlob,
     sendToCrackLibrary,
     captureElementAsPng,
     SelectiveCapture,

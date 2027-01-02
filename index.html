@@ -10,13 +10,13 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="디어리스트 챗" id="appleAppTitleMeta">
-  <link rel="manifest" href="./manifest.webmanifest?v=5.4.1" id="manifestLink">
+  <link rel="manifest" href="./manifest.webmanifest?v=5.5.0" id="manifestLink">
   <link rel="icon" href="./icons/theme/kuromi_01.png" type="image/png" id="favIconLink">
-  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=5.4.1" id="appleTouchIconLink">
-  <link rel="stylesheet" href="./css/mac.css?v=5.4.1">
-  <link rel="stylesheet" href="./css/app.css?v=5.4.1">
-  <link rel="stylesheet" href="./css/crack-mirror.css?v=5.4.1">
-  <link rel="stylesheet" href="./css/design-system.css?v=5.4.1">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png?v=5.5.0" id="appleTouchIconLink">
+  <link rel="stylesheet" href="./css/mac.css?v=5.5.0">
+  <link rel="stylesheet" href="./css/app.css?v=5.5.0">
+  <link rel="stylesheet" href="./css/crack-mirror.css?v=5.5.0">
+  <link rel="stylesheet" href="./css/design-system.css?v=5.5.0">
   <script>
     try {
       var _qs = location.search || '';
@@ -293,7 +293,6 @@
         <!-- 5. 대화방 -->
         <section class="view-pane" id="viewChatRoom" hidden>
           <div class="chat-layout">
-            <canvas id="weatherCanvas"></canvas>
 
             <div class="chat-center">
               <header class="chat-header">
@@ -306,8 +305,6 @@
                 </button>
 
                 <div class="spacer"></div>
-
-                <button type="button" class="btn sm soft" id="btnResumeAmbientHeader" hidden title="자동 재생이 대기 중인 환경음을 다시 켭니다" style="height:26px;padding:0 9px;font-size:11.5px;border-radius:999px;flex:none">▶ 환경음 재생</button>
 
                 <button type="button" class="crack-hdr-icon-btn" id="btnToggleRoomSearch" title="메시지 검색" aria-label="메시지 검색">
                   <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
@@ -446,18 +443,19 @@
   <div id="uploadProgressHud" class="up-hud" hidden aria-live="polite"></div>
   <div id="toast" class="toast" hidden></div>
 
-  <script src="./js/pixel-icons.js?v=5.4.1"></script>
-  <script src="./js/qr-sync.js?v=5.4.1"></script>
-  <script src="./js/crack-txt-parser.js?v=5.4.1"></script>
-  <script src="./js/renderer.js?v=5.4.1"></script>
-  <script src="./js/storage.js?v=5.4.1"></script>
-  <script src="./js/crack-log-importer.js?v=5.4.1"></script>
-  <script src="./js/llm.js?v=5.4.1"></script>
-  <script src="./js/recall.js?v=5.4.1"></script>
-  <script src="./js/rp-helper.js?v=5.4.1"></script>
-  <script src="./js/crack-painter.js?v=5.4.1"></script>
-  <script src="./js/fx-painter.js?v=5.4.1"></script>
-  <script src="./js/tutorial.js?v=5.4.1"></script>
-  <script src="./js/app.js?v=5.4.1"></script>
+  <script src="./js/pixel-icons.js?v=5.5.0"></script>
+  <script src="./js/qr-sync.js?v=5.5.0"></script>
+  <script src="./js/crack-txt-parser.js?v=5.5.0"></script>
+  <script src="./js/renderer.js?v=5.5.0"></script>
+  <script src="./js/storage.js?v=5.5.0"></script>
+  <script src="./js/crack-log-importer.js?v=5.5.0"></script>
+  <script src="./js/llm.js?v=5.5.0"></script>
+  <script src="./js/recall.js?v=5.5.0"></script>
+  <script src="./js/rp-helper.js?v=5.5.0"></script>
+  <script src="./js/rp-tools.js?v=5.5.0"></script>
+  <script src="./js/crack-painter.js?v=5.5.0"></script>
+  <script src="./js/fx-painter.js?v=5.5.0"></script>
+  <script src="./js/tutorial.js?v=5.5.0"></script>
+  <script src="./js/app.js?v=5.5.0"></script>
 </body>
 </html>

@@ -24,7 +24,7 @@ const one = async (mode) => {
     turns: makeTurns(TOTAL, { user: (i) => `${i}번째 이야기를 이어서 하자. 나는 문 쪽을 돌아보았다.`, ai: scene }),
     story: { mainPrompt: Array.from({ length: 290 }, (_, i) => `설정 ${i}: 항구 도시의 ${i}번 구역은 상인 조합이 맡고 매년 규칙을 정한다.`).join('\n') },
     room: { rpMemory: bigRoom(TOTAL), userNote: '유저 노트다. 차분하게 쓴다. '.repeat(90) },
-    prefs: { activeModel: 'openrouter:google/gemini-4-carbon', rpMemorySelectionMode: mode, rpInjectionPosition: 'hybrid_d', rpMainBudgetChars: 100000, rpMemoryTokenBudget: 1850, recentRawTurns: 6, rpEnPackEnabled: false, _v534EnPackDefaultOn: true, rpAutoEnabled: true, rpAutoMemoryEveryTurns: 4, rpAutoObserveEveryTurns: 2 },
+    prefs: { activeModel: 'openrouter:google/gemini-4-carbon', rpMemorySelectionMode: mode, rpSendAllMemory: mode === 'all', rpInjectionPosition: 'hybrid_d', rpMainBudgetChars: 100000, rpMemoryTokenBudget: 1850, recentRawTurns: 6, rpEnPackEnabled: false, _v534EnPackDefaultOn: true, rpAutoEnabled: true, rpAutoMemoryEveryTurns: 4, rpAutoObserveEveryTurns: 2 },
   });
   await api.set({ mode: 'fast', reply: scene(7), summaryReply: JSON.stringify({ newOrUpdatedCards: [{ title: '부두의 밤', summary: '둘은 부두에서 열쇠를 나눠 가졌다.' }], currentSituation: '밤, 부두다.', relations: [{ from: '인물1', to: '하린', relation: '조금 더 가까워졌다.' }] }) });
   await enterRoom(page);

@@ -35,6 +35,25 @@ for (const width of [375, 1280]) {
       for (const how of ['esc', 'outside']) {
         if (!(await page.locator('#chatDrawer').isVisible())) await click(page, '#btnToggleDrawer');
         await click(page, `#${id}`);
+        if (id === 'drMenuAmbientFx') {
+          // 날씨 · 음악 창은 원본 확장의 창이라 따로 떠 있고, 바깥을 눌러도 닫히지 않는다
+          await expect(page.locator('#cawf-panel')).toBeVisible();
+          expect(await overflowing(page, '#cawf-panel'), id).toEqual([]);
+          if (how === 'esc') await page.keyboard.press('Escape');
+          else await page.locator('#cawf-panel [data-c="red"]').click();
+          await expect(page.locator('#cawf-panel')).toBeHidden();
+          continue;
+        }
+        if (id === 'drMenuExport') {
+          // 로그 저장 창도 원본 확장의 창이다. 바깥을 누르면 닫힌다
+          const dlg = page.locator('.dlg');
+          await expect(dlg).toBeVisible();
+          if (how === 'esc') await page.keyboard.press('Escape');
+          else await page.locator('.wrap').last().click({ position: { x: 3, y: 3 } });
+          await expect(dlg).toHaveCount(0);
+          await expect(page.locator('#chatDrawer'), '메뉴는 그대로').toBeVisible();
+          continue;
+        }
         if (id === 'drMenuIllustration') {
           await click(page, how === 'esc' ? '#popOpenPainterStudio' : '#popOpenPainterGallery');
           await expect.poll(() => painterOpen(page), { message: '삽화 창 열림' }).toBe(true);
@@ -192,9 +211,8 @@ test('키보드가 올라오면 입력창이 보이는 영역 바닥에 붙고 �
   await page.locator('#chatInput').focus();
   for (const [h, off] of [[508, 0], [508, 180], [460, 120]]) {
     await page.evaluate(([h, o]) => window.__kb(h, o), [h, off]);
-    await page.waitForTimeout(120);
+    await expect.poll(async () => Math.abs((await at()).bottom - (h + off)), { timeout: 3000 }).toBeLessThanOrEqual(1);
     const now = await at();
-    expect(Math.abs(now.bottom - (h + off))).toBeLessThanOrEqual(1);
     expect(Math.abs(now.head - off)).toBeLessThanOrEqual(1);
     expect(await distanceFromBottom(page)).toBeLessThanOrEqual(2);
   }
@@ -203,8 +221,7 @@ test('키보드가 올라오면 입력창이 보이는 영역 바닥에 붙고 �
   expect(Math.abs((await at()).bottom - 580)).toBeLessThanOrEqual(1);
   await page.locator('#chatInput').evaluate((el) => el.blur());
   await page.evaluate(() => window.__kb(844, 0));
-  await page.waitForTimeout(120);
-  expect(await at()).toEqual(before);
+  await expect.poll(at, { timeout: 3000 }).toEqual(before);
 });
 
 test('입력창은 줄 수에 따라 커지다가 안에서만 스크롤되고 한글 조합 중 Enter로 보내지 않는다', async ({ page }) => {

@@ -1469,6 +1469,7 @@
       changedCardIds: changed.filter((e) => e.cardId).map((e) => e.cardId),
       relKeys: list.filter((e) => e.relKey && !e.live).map((e) => e.relKey),
       left: Math.max(0, limit - snap.text.length - sizeOf(changed)),
+      items: list.map((e) => ({ sec: e.sec, text: e.line.replace(/^[-•]\s*/, ''), sent: e.live || Boolean(snap.sent[e.key]) || changed.includes(e) })),
     };
   }
 
@@ -1582,7 +1583,7 @@
     const knownNames = [...new Set([ctx?.userName, ...(mem?.actors || []).map((a) => a?.name), ...(mem?.relations || []).flatMap((r) => [r?.from, r?.to])].map((n) => String(n || '').trim()).filter((n) => n.length >= 2))];
     const cardKey = (c) => `card_${c.id || c.title}`;
     const recall =
-      !isSendAll && mem && recallInput && global.DearestRecall
+      mem && recallInput && global.DearestRecall
         ? global.DearestRecall.search({
             room,
             input: recallInput,
@@ -1599,7 +1600,10 @@
     const cardRecallScore = (c) => recall.docScores.get(cardKey(c)) || 0;
     const RECALL_HEADING = '[지금 장면과 이어질 수 있는 지난 일] 장면에 자연스러울 때만 반영하고 억지로 언급하지 않는다. 그 자리에 없었고 전해 듣지도 않은 인물은 이 일을 모른다. 서로 다르면 뒤 턴의 기록이 맞다.';
     // 대화 원문에서 찾은 장면을 먼저 담고, 남는 자리에 연표와 사건 일지를 담는다
-    const buildRecallBlock = (capTok) => {
+    // 전체 전달에서는 이미 보낸 연표·일지 줄(sentLines)을 다시 넣지 않고, 상한에 밀려 빠진 줄만 찾는다
+    const FULL_RECALL_TOKENS = 900;
+    const bare = (t) => String(t || '').replace(/^[-•]\s*/, '');
+    const buildRecallBlock = (capTok, sentLines = null) => {
       const headTok = estimateMemoryTokens(RECALL_HEADING) + 2;
       if (capTok < headTok + 40) return { text: '', tok: 0, episodes: 0 };
       const lines = [];
@@ -1619,7 +1623,7 @@
         episodes++;
         registerAccepted(ep.sentences.join(' '));
       }
-      const extra = memoryLines.filter((l) => recall.docScores.has(l.id)).sort((a, b) => recall.docScores.get(b.id) - recall.docScores.get(a.id));
+      const extra = memoryLines.filter((l) => recall.docScores.has(l.id) && !sentLines?.has(bare(l.text))).sort((a, b) => recall.docScores.get(b.id) - recall.docScores.get(a.id));
       for (const l of extra.slice(0, 6)) {
         if (isNearDuplicateMemoryText(l.text, acceptedTokenSets, acceptedRawStrings)) continue;
         if (add(l.text)) registerAccepted(l.text);
@@ -1768,7 +1772,7 @@
             memoryLines,
             milestone: stableMilestoneTurn,
             bucket: Math.floor(stableMilestoneTurn / FULL_BASE_STEP),
-            cap: mainCharCap - (flags.useSituation ? String(mem.currentSituation || '').length + openThreadText.length : 0) - 700,
+            cap: mainCharCap - (flags.useSituation ? String(mem.currentSituation || '').length + openThreadText.length : 0) - 2200,
             header: headerLines.join('\n'),
             footer: footerLine,
           })
@@ -2040,7 +2044,7 @@
       const deltaParts = [];
       // 지금 장면과 이어지는 기억의 자리를 먼저 떼어 둔다. 나머지 항목이 예산을 다 써서 밀려나지 않게 한다.
       const hasRecall = recall.episodes.length > 0 || recall.docScores.size > 0;
-      const recallReserve = hasRecall ? Math.floor(deltaAvailTok * 0.6) : 0;
+      const recallReserve = hasRecall && !isSendAll ? Math.floor(deltaAvailTok * 0.6) : 0;
       deltaAvailTok -= recallReserve;
 
       // (a) 현재 상황 (기준 블록 이후 사용자가 수동 편집했거나 초기 1~4턴 구간일 때만 델타에 추가 — 중복 전송 및 불필요한 래퍼 과금 0%!)
@@ -2139,7 +2143,7 @@
       }
 
       deltaAvailTok += recallReserve;
-      const recallBlock = hasRecall ? buildRecallBlock(Math.floor(deltaAvailTok * 0.75)) : { text: '', tok: 0, episodes: 0 };
+      const recallBlock = hasRecall ? (isSendAll ? buildRecallBlock(FULL_RECALL_TOKENS, new Set(full.items.filter((x) => x.sent).map((x) => x.text))) : buildRecallBlock(Math.floor(deltaAvailTok * 0.75))) : { text: '', tok: 0, episodes: 0 };
       if (recallBlock.text) {
         deltaParts.push(recallBlock.text);
         deltaAvailTok -= recallBlock.tok;
@@ -2177,7 +2181,7 @@
       );
 
       const pickedDeltaCards = [];
-      let deltaCharsLeft = cachedSnap?.charsLeft ?? Infinity;
+      let deltaCharsLeft = (cachedSnap?.charsLeft ?? Infinity) + (isSendAll ? Math.max(0, 1500 - recallBlock.text.length) : 0);
       for (const item of deltaCardPool) {
         if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0) {
           continue;
@@ -2247,6 +2251,7 @@
         condensedRelationCount,
         recalledEpisodeCount: recallBlock.episodes,
         recallCues: recall.cues,
+        items: (full?.items || []).map((x) => (x.sent || !innerDelta.includes(x.text) ? x : { ...x, sent: true })),
       };
 
       return {
@@ -2480,7 +2485,7 @@
       }
     }
 
-    const recallBlock = recall.episodes.length || recall.docScores.size ? buildRecallBlock(Math.min(availableTokens, Math.floor(effectiveTokenBudget * 0.26))) : { text: '', tok: 0, episodes: 0 };
+    const recallBlock = recall.episodes.length || recall.docScores.size ? buildRecallBlock(isSendAll ? FULL_RECALL_TOKENS : Math.min(availableTokens, Math.floor(effectiveTokenBudget * 0.26)), isSendAll ? new Set(memoryLines.map((l) => bare(l.text))) : null) : { text: '', tok: 0, episodes: 0 };
     if (recallBlock.text) {
       acceptedCoreBlocks.push(recallBlock.text);
       availableTokens = Math.max(0, availableTokens - recallBlock.tok);
@@ -6708,6 +6713,7 @@ ${draftContent}
     buildSummaryPromptForRoom,
     parseSummaryReplyToMemory,
     organizeRoomMemory,
+    runAuxiliaryLlmTask,
     rebuildRoomMemoryFromScratch,
     buildManualFullRebuildKit,
     buildManualRewriteKit,

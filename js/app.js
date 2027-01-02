@@ -7,6 +7,7 @@
   const S = window.DearestStorage;
   const L = window.DearestLlm;
   const RP = window.DearestRpHelper;
+  const RT = window.DearestRpTools;
   const FX = window.DearestFxPainter;
   const TUT = window.DearestTutorial;
 
@@ -349,10 +350,13 @@
     rpEconomyDelta: false,
     rpStaleThreadsHint: false,
     rpAwayPeopleHint: false,
+    rpProof: false, // 답변과 기억 맞춰 보기
+    rpProofAuto: false,
+    rpMomentNotes: false, // 작은 에피소드 기록
     rpMainBudgetChars: 50000, // 기본 5만자, 최대 100,000자(10만자) 완벽 지원
     rpSubBudgetChars: 50000,
     rpSubCarrierEnabled: true,
-    rpMemorySelectionMode: 'smart', // smart (RisuAI HypaV3 토큰 예산 선별) | all (저장된 전체 기억 전달)
+    rpMemorySelectionMode: 'all', // all (원본처럼 상한까지 전부 전달) | smart (관련 기억만 선별, 직접 고른 경우에만)
     rpMemoryTokenBudget: 1850,
     rpBudgetOverflowPolicy: 'compress_fit', // compress_fit(예산 내 의미 압축) | strict_priority(우선순위 순 원문 선별) | all(전체 기억 전달)
     rpInjectionPosition: 'hybrid_d', // hybrid_d(고정 기준+변동 장면 분리 혼합, 기본 최저 비용) | assistant_prev | system | user_tail
@@ -923,10 +927,18 @@
     if (!state.prefs._v53CacheMigrated) {
       // 이전 기본값 openrouterZdr:true가 provider.data_collection:'deny'로 공급자 노드를 파편화해 캐시 재사용을 방해하던 문제를 해제
       state.prefs.openrouterZdr = false;
-      if (!state.prefs.rpMemorySelectionMode) state.prefs.rpMemorySelectionMode = 'smart';
       if (!Number(state.prefs.rpMemoryTokenBudget)) state.prefs.rpMemoryTokenBudget = 1850;
       if (state.prefs.rpSubCarrierEnabled === undefined) state.prefs.rpSubCarrierEnabled = true;
       state.prefs._v53CacheMigrated = true;
+      prefsMigrated = true;
+    }
+    // v5.3이 묻지 않고 '골라 보내기'로 바꾼 설정을 원래대로 되돌린다. 버튼으로 직접 고른 기록(rpSendAllMemory=false)이 있으면 그대로 둔다
+    if (!state.prefs._v55FullMemoryRestored) {
+      if (state.prefs.rpSendAllMemory !== false) {
+        state.prefs.rpMemorySelectionMode = 'all';
+        state.prefs.rpSendAllMemory = true;
+      }
+      state.prefs._v55FullMemoryRestored = true;
       prefsMigrated = true;
     }
     L.fetchOpenRouterCatalog?.().catch(() => {});
@@ -1529,18 +1541,8 @@
     }
 
     if (nav !== 'chatroom') {
-      FX.WeatherEngine.setEffect($('weatherCanvas'), 'off');
-      FX.SoundEngine.stopAll();
-      syncAmbientResumeHeaderBtn();
+      syncAmbient();
     } else if (state.activeRoomId) {
-      if (state.prefs.ambientSound && state.prefs.ambientSound !== 'off') {
-        FX.AmbientAudio?.restoreForRoom?.(state.prefs.ambientSound, Number(state.prefs.ambientVolume) || 0.35).then(() => {
-          syncAmbientResumeHeaderBtn();
-          if (state.drawerOpen) renderChatDrawer();
-        });
-      } else {
-        syncAmbientResumeHeaderBtn();
-      }
       if (state.activeRoomId !== '__tut_preview__') {
         if (state.prefs.lastActiveRoomId !== state.activeRoomId) {
           state.prefs.lastActiveRoomId = state.activeRoomId;
@@ -4443,10 +4445,7 @@
     const searchCntLbl = $('lblRoomSearchCnt');
     if (searchCntLbl) searchCntLbl.textContent = findQ ? `${hitCnt}건` : '';
 
-    const lastTurn = (room.turns || [])[room.turns.length - 1];
-    const lastText = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0]?.content || '';
-    FX.WeatherEngine.setEffect($('weatherCanvas'), state.prefs.weatherEffect, lastText);
-    syncAmbientResumeHeaderBtn();
+    syncAmbient();
 
     if (state.drawerOpen) {
       $('chatDrawer').hidden = false;
@@ -4476,6 +4475,7 @@
     const sc = $('chatScrollArea');
     if (!sc) return;
     sc.scrollTop = sc.scrollHeight;
+    state._pinTop = sc.scrollTop;
     syncScrollFab();
   }
 
@@ -4529,6 +4529,9 @@
       if (touchY !== null && y > touchY + 3) release();
     }, { passive: true });
     const ro = new ResizeObserver(() => {
+      // 방금 위로 올린 움직임의 scroll 이벤트가 아직 안 왔을 수 있다. 내용이 줄어 밀린 게 아니면 사용자가 올린 것이다.
+      const max = sc.scrollHeight - sc.clientHeight;
+      if (state.chatStick && sc.scrollTop < state._pinTop - 1 && max >= state._pinTop - 1) state.chatStick = false;
       if (state.nav === 'chatroom' && state.chatStick) pinChatToBottom();
       else syncScrollFab();
     });
@@ -4696,7 +4699,7 @@
       repObj.createdAt = Date.now();
       if (res.usage) repObj.usage = { ...res.usage, taskKind: 'rewrite' };
       delete repObj.pending;
-      RP.reconcileMemoryAfterTurnMutation(room, turnIdx, 'reroll');
+      await reconcileMemory(room, turnIdx, 'reroll');
       upsertRoomInState(await S.saveRoom(room));
     } catch (err) {
       // 원래 답변이 그대로 있으므로 실패한 시도만 걷어낸다
@@ -4862,11 +4865,6 @@
         isContinue,
       });
       if (payloadRoomSnap._rpFullBase) room._rpFullBase = payloadRoomSnap._rpFullBase;
-      const memSent = payload.memoryCarrierMeta?.metrics;
-      if (memSent?.mode === 'all' && memSent.omittedCardCount > 0 && state._fullMemoryCutNotified !== room.id) {
-        state._fullMemoryCutNotified = room.id;
-        toast(`기억 카드 ${memSent.omittedCardCount}장이 글자 수 상한을 넘어 이번 요청에서 빠졌어요. RP 도우미 설정에서 상한을 늘릴 수 있어요.`, 'err', 6000);
-      }
       const slotEl = () => document.querySelector(`#aiCardBody_${targetTurnIndex} .ai-md-slot`);
       let lastPaint = 0;
 
@@ -4934,7 +4932,7 @@
       repObj.createdAt = Date.now();
       delete repObj.pending;
       room.pendingOoc = '';
-      if (hadReplies) RP.reconcileMemoryAfterTurnMutation(room, targetTurnIndex, 'reroll');
+      if (hadReplies) await reconcileMemory(room, targetTurnIndex, 'reroll');
       if (L.streamLlmCall.lastUsage) {
         repObj.usage = {
           ...L.streamLlmCall.lastUsage,
@@ -4971,6 +4969,11 @@
     const prevTurnText = (prevTurnObj?.replies || [])[prevTurnObj?.activeIdx || 0]?.content || '';
     FX.Painter?.maybeAutoGenerateAfterReply?.(targetTurnIndex, prevTurnText, repObj.content).catch(() => {});
 
+    runAfterReplyCheck({ room, story, persona, turnIdx: targetTurnIndex, reply: repObj }).catch((e) => {
+      console.warn('[RP 도우미] 답변 확인', e);
+      RP.recordRpError?.('답변과 기억 맞춰 보기', e);
+    });
+
     const autoPlan = RP.planAutoOrganize ? RP.planAutoOrganize(room, state.prefs) : null;
     if (autoPlan?.due && autoPlan.scope !== 'none') {
       const prevMemBackup = JSON.parse(JSON.stringify(room.rpMemory || RP.createEmptyMemory()));
@@ -4986,6 +4989,7 @@
         .then(async (res) => {
           const merged = RP.rebaseOrganizedMemory(prevMemBackup, room.rpMemory, res.memory);
           if (!merged) return;
+          await RT.saveCheckpoint(room, prevMemBackup, merged, 'auto');
           room.rpMemory = merged;
           room._rpNeedsRefresh = false;
           room._rpRetryPending = false;
@@ -6060,6 +6064,7 @@
       }
       try {
         const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope });
+        await RT.saveCheckpoint(room, prevMem, nextMem, 'paste');
         room.rpMemory = nextMem;
         room.rpMemoryEnabled = true;
         await S.saveRoom(room);
@@ -6071,6 +6076,342 @@
         toast(err.message || 'JSON 형식을 읽지 못했어요. 코드블록 전체를 붙여넣었는지 확인해 주세요.', 'err', 4200);
       }
     };
+  }
+
+  // 대화를 고치거나 지운 뒤 기억을 맞춘다. 정리 지점이 되감기면 현재 상황도 정리 기록에서 그 시점 것으로 되돌린다
+  async function reconcileMemory(room, turnIdx, kind, rows = null) {
+    const pending = room._rpNeedsRefresh;
+    room._rpNeedsRefresh = false;
+    RP.reconcileMemoryAfterTurnMutation(room, turnIdx, kind);
+    const rewound = room._rpNeedsRefresh;
+    room._rpNeedsRefresh = pending || rewound;
+    if (rewound) await RT.rewindSituation(room, rows).catch((e) => console.warn('[RP 도우미] 되감기', e));
+  }
+
+  // 지금 보낼 요청을 만들어 실제로 들어가는 기억을 센다
+  function measureSentMemory({ room, story, persona }) {
+    const act = String(state.prefs.activeModel || 'openrouter:anthropic/claude-opus-5.6');
+    const i = act.indexOf(':');
+    const spec = i >= 0 ? { provKey: act.slice(0, i), model: act.slice(i + 1) } : { provKey: 'openrouter', model: act };
+    let payload = { systemTop: '', systemStatic: '', systemDynamic: '', bottomForce: '', messages: [] };
+    try {
+      payload = L.assemblePromptPayload({ story, room, persona, prefs: state.prefs, spec, extraUserText: ($('chatInput')?.value || '').trim(), isContinue: false });
+    } catch (e) {
+      console.warn('[RP 도우미] 전달량 계산', e);
+    }
+    const metrics = payload.memoryCarrierMeta?.metrics || {};
+    const items = Array.isArray(metrics.items) ? metrics.items : [];
+    const left = items.filter((x) => !x.sent);
+    return {
+      payload,
+      metrics,
+      items,
+      left,
+      chars: (Number(metrics.injectedMainChars) || 0) + (Number(metrics.injectedSubChars) || 0),
+      tokens: Number(metrics.totalInjectedTokens) || 0,
+      leftCount: items.length ? left.length : Number(metrics.omittedCardCount) || 0,
+      leftChars: left.reduce((n, x) => n + x.text.length, 0),
+    };
+  }
+
+  // ---- 정리 전후 비교 ----
+  async function openMemoryHistoryModal(room, onReturn) {
+    const rows = (await RT.listCheckpoints(room.id)).slice(0, RT.HISTORY_SHOWN);
+    let at = 0;
+    let tab = '';
+    let mode = 'diff';
+    const when = (t) => {
+      const d = new Date(t);
+      return `${d.getMonth() + 1}월 ${d.getDate()}일 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const results = rows.map((r, i) => RT.compareMemory(r.memory, i === 0 ? room.rpMemory : rows[i - 1].memory));
+    const delta = (res) => {
+      const all = Object.values(res).flatMap((s) => s.rows);
+      const n = (k) => all.filter((x) => x.kind === k).length;
+      return [['add', '+'], ['chg', '~'], ['del', '−']].map(([k, s]) => (n(k) ? `<i class="${k}">${s}${n(k)}</i>` : '')).join('') || '<i>변경 없음</i>';
+    };
+    const paint = () => {
+      const res = results[at];
+      if (res && !res[tab]?.rows.length) tab = Object.keys(res).find((k) => res[k].rows.length) || 'state';
+      const list = res ? res[tab].rows.filter((x) => mode === 'diff' || x.kind !== 'del') : [];
+      openModal(
+        `<div class="modal-sheet wide rp-hist" data-modal-key="rp_history">
+          <div class="modal-header"><h2>정리 전후 비교</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
+          ${
+            !rows.length
+              ? '<div class="modal-content"><p class="rp-hist-empty">아직 정리 기록이 없어요.<br>기억을 정리할 때마다 자동으로 저장돼요.</p></div>'
+              : `<div class="modal-content rp-hist-body">
+                  <div class="rp-hist-list" role="tablist" aria-label="정리 기록">${rows
+                    .map((r, i) => `<button type="button" role="tab" aria-selected="${i === at}" data-hist-at="${i}"><b>${esc(RT.REASON[r.reason] || '기억 변경')}</b><span>${when(r.at)}</span><em>${delta(results[i])}</em></button>`)
+                    .join('')}</div>
+                  <div class="rp-hist-view">
+                    <div class="rp-hist-tabs">${Object.entries(RT.SECTION_LABEL)
+                      .map(([k, l]) => `<button type="button" class="${k === tab ? 'on' : ''}" data-hist-tab="${k}">${l} ${res[k].rows.length}</button>`)
+                      .join('')}</div>
+                    <div class="rp-hist-tabs"><button type="button" class="${mode === 'diff' ? 'on' : ''}" data-hist-mode="diff">바뀐 곳</button><button type="button" class="${mode === 'after' ? 'on' : ''}" data-hist-mode="after">정리 후</button></div>
+                    ${
+                      list
+                        .map(
+                          (x) => `<div class="rp-hist-card ${x.kind}"><div><b>${esc(x.title)}</b><span>${{ add: '추가', chg: '변경', del: '삭제' }[x.kind]}</span></div><p>${
+                            mode === 'after' ? esc(x.after) : RT.diffHtml(x.before, x.after)
+                          }</p></div>`
+                        )
+                        .join('') || '<p class="rp-hist-empty">바뀐 내용이 없어요.</p>'
+                    }
+                  </div>
+                </div>`
+          }
+        </div>`,
+        { key: 'rp_history', onReturn }
+      );
+      const root = $('modalRoot');
+      root.querySelectorAll('[data-hist-at]').forEach((b) => (b.onclick = () => { at = Number(b.dataset.histAt); tab = ''; paint(); }));
+      root.querySelectorAll('[data-hist-tab]').forEach((b) => (b.onclick = () => { tab = b.dataset.histTab; results[at][tab].rows.length ? paint() : toast('이 항목은 바뀐 내용이 없어요.'); }));
+      root.querySelectorAll('[data-hist-mode]').forEach((b) => (b.onclick = () => { mode = b.dataset.histMode; paint(); }));
+    };
+    paint();
+  }
+
+  function openVersionDiffModal(turn, onReturn) {
+    const first = turn.replies[0];
+    const cur = turn.replies[Math.min(turn.replies.length - 1, turn.activeIdx || 0)];
+    const other = cur === first ? turn.replies[turn.replies.length - 1] : cur;
+    openModal(
+      `<div class="modal-sheet wide rp-hist">
+        <div class="modal-header"><h2>바뀐 곳 비교</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
+        <div class="modal-content"><div class="rp-hist-card chg"><div><b>버전 1과 버전 ${turn.replies.indexOf(other) + 1}</b></div><p>${RT.diffHtml(first.content, other.content)}</p></div></div>
+      </div>`,
+      { key: 'rp_verdiff', onReturn }
+    );
+  }
+
+  // ---- 글에서 자료 만들기 ----
+  function openLoreConvertModal({ room, story, onReturn }) {
+    const api = canRunAuxiliarySummary();
+    let via = api ? 'api' : 'manual';
+    let src = '';
+    let answer = '';
+    let busy = false;
+    const keep = () => {
+      src = $('rpLoreSrc')?.value ?? src;
+      answer = $('rpLoreAnswer')?.value ?? answer;
+    };
+    const paint = () => {
+      openModal(
+        `<div class="modal-sheet wide">
+          <div class="modal-header"><h2>글에서 자료 만들기</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
+          <div class="modal-content" style="display:grid;gap:12px">
+            <label class="fld"><span>변환할 AI</span><select class="inp" id="rpLoreVia">${api ? `<option value="api" ${via === 'api' ? 'selected' : ''}>요약 맡길 AI</option>` : ''}<option value="manual" ${via === 'manual' ? 'selected' : ''}>직접 복사 · 붙여넣기</option></select></label>
+            <label class="fld"><span>변환할 원문</span><textarea class="inp" id="rpLoreSrc" rows="9" placeholder="세계관·인물·장소·규칙 원문을 여기에 붙여 넣기 (20자 이상)">${esc(src)}</textarea></label>
+            ${
+              via === 'manual'
+                ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn sm" id="rpLoreCopy">변환 요청문 복사</button><button type="button" class="btn sm" id="rpLoreTxt">TXT로 받기</button></div>
+                   <label class="fld"><span>외부 AI의 답 JSON</span><textarea class="inp" id="rpLoreAnswer" rows="6">${esc(answer)}</textarea></label>`
+                : ''
+            }
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" data-close-modal>취소</button><button type="button" class="btn primary" id="rpLoreRun" ${busy ? 'disabled' : ''}>${busy ? '변환 중…' : via === 'manual' ? '답 확인 · 자료 만들기' : 'AI로 변환'}</button></div>
+        </div>`,
+        { key: 'rp_lore_convert', onReturn }
+      );
+      $('rpLoreVia').onchange = (e) => { keep(); via = e.target.value; paint(); };
+      const request = () => { keep(); return RT.loreRequest(src).manualText; };
+      if ($('rpLoreCopy')) $('rpLoreCopy').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(request());
+          toast('변환 요청문을 복사했어요.');
+        } catch (e) {
+          toast(e.message || '복사하지 못했어요. [TXT로 받기]를 눌러 주세요.', 'warn');
+        }
+      };
+      if ($('rpLoreTxt')) $('rpLoreTxt').onclick = () => {
+        try {
+          downloadBlobFile(request(), '자료변환요청.txt', 'text/plain;charset=utf-8');
+        } catch (e) {
+          toast(e.message, 'warn');
+        }
+      };
+      $('rpLoreRun').onclick = async () => {
+        keep();
+        try {
+          let result;
+          if (via === 'manual') result = RT.parseLoreAnswer(answer);
+          else {
+            RT.loreRequest(src);
+            busy = true;
+            paint();
+            result = await RT.convertLore({ source: src, room, story, prefs: state.prefs, secrets: state.secrets });
+          }
+          const { added, updated } = RT.applyLore(room, result);
+          await S.saveRoom(room);
+          busy = false;
+          if ($('rpLoreRun')) await closeModal({ force: true });
+          toast(`자료 ${added}개를 만들었어요.${updated ? ` 같은 이름 ${updated}개는 내용을 바꿨어요.` : ''}`);
+        } catch (e) {
+          busy = false;
+          if ($('rpLoreRun')) paint();
+          toast(e.message || '자료로 바꾸지 못했어요.', 'err', 5000);
+        }
+      };
+    };
+    paint();
+  }
+
+  // ---- 인물 신상 채우기 ----
+  function openProfileFillModal({ room, story, onReturn }) {
+    const rows = RT.profileCandidates(room);
+    const api = canRunAuxiliarySummary();
+    let busy = false;
+    let answer = '';
+    let found = null;
+    const paint = () => {
+      openModal(
+        `<div class="modal-sheet wide">
+          <div class="modal-header"><h2>인물 신상 채우기</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
+          <div class="modal-content" style="display:grid;gap:12px">
+            ${
+              found
+                ? found
+                    .map((p, i) => `<label class="rp-pick"><input type="checkbox" data-prof="${i}" checked><span><b>${esc(p.name)}</b>${p.before ? `<del>${esc(p.before)}</del>` : ''}<ins>${esc(p.identity)}</ins></span></label>`)
+                    .join('') || '<p class="rp-hist-empty">새로 채울 내용이 없어요.</p>'
+                : !rows.length
+                ? '<p class="rp-hist-empty">신상이 비었거나 외모가 빠진 인물이 없어요.</p>'
+                : `<p>${rows.map((r) => esc(r.name)).join(', ')}</p>${
+                    api
+                      ? ''
+                      : `<div><button type="button" class="btn sm" id="rpProfCopy">요청문 복사</button></div><label class="fld"><span>외부 AI의 답 JSON</span><textarea class="inp" id="rpProfAnswer" rows="6">${esc(answer)}</textarea></label>`
+                  }`
+            }
+          </div>
+          <div class="modal-footer"><button type="button" class="btn" data-close-modal>${found || rows.length ? '취소' : '닫기'}</button>${
+            found?.length
+              ? '<button type="button" class="btn primary" id="rpProfApply">고른 것 저장</button>'
+              : !found && rows.length
+              ? `<button type="button" class="btn primary" id="rpProfRun" ${busy ? 'disabled' : ''}>${busy ? '채우는 중…' : api ? `${rows.length}명 채우기` : '답 확인'}</button>`
+              : ''
+          }</div>
+        </div>`,
+        { key: 'rp_profile_fill', onReturn }
+      );
+      if ($('rpProfCopy')) $('rpProfCopy').onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(RT.profileRequest(room, story, rows).manualText);
+          toast('요청문을 복사했어요.');
+        } catch (_) {
+          toast('복사하지 못했어요.', 'warn');
+        }
+      };
+      if ($('rpProfRun')) $('rpProfRun').onclick = async () => {
+        answer = $('rpProfAnswer')?.value ?? '';
+        try {
+          if (api) {
+            busy = true;
+            paint();
+            found = await RT.fillProfiles({ room, story, prefs: state.prefs, secrets: state.secrets, rows });
+          } else found = RT.parseProfiles(answer, rows);
+        } catch (e) {
+          toast(e.message || '신상을 채우지 못했어요.', 'err', 5000);
+        }
+        const open = Boolean($('rpProfRun'));
+        busy = false;
+        if (open) paint();
+      };
+      if ($('rpProfApply')) $('rpProfApply').onclick = async () => {
+        const picked = found.filter((_, i) => document.querySelector(`[data-prof="${i}"]`)?.checked);
+        const n = RT.applyProfiles(room, picked);
+        await S.saveRoom(room);
+        await closeModal({ force: true });
+        toast(`${n}명의 신상을 저장했어요.`);
+      };
+    };
+    paint();
+  }
+
+  // ---- 답변이 끝난 뒤: 기억과 맞춰 보기, 에피소드 기록 ----
+  function closeProofCard() {
+    $('rpProofCard')?.remove();
+  }
+  function showProofCard({ room, turnIdx, replyId, fixes, done = false }) {
+    closeProofCard();
+    if (!fixes.length || state.nav !== 'chatroom' || state.activeRoomId !== room.id) return;
+    const card = document.createElement('div');
+    card.id = 'rpProofCard';
+    card.setAttribute('role', 'dialog');
+    card.setAttribute('aria-label', '답변과 기억 맞춰 보기');
+    card.innerHTML = `<div class="rp-proof-h"><b>${done ? `${fixes.length}곳을 고쳤어요` : '기억과 어긋난 곳이 있어요'}</b><button type="button" data-proof="close" aria-label="닫기">✕</button></div>
+      <div class="rp-proof-list">${fixes
+        .map((f, i) => `<label class="rp-pick">${done ? '' : `<input type="checkbox" data-proof-i="${i}" checked>`}<span><del>${esc(f.quote)}</del><ins>${esc(f.fix)}</ins>${f.why ? `<small>${esc(f.why)}</small>` : ''}</span></label>`)
+        .join('')}</div>
+      <div class="rp-proof-acts">${done ? '<button type="button" class="btn sm" data-proof="undo">되돌리기</button>' : '<button type="button" class="btn sm" data-proof="close">그대로 두기</button><button type="button" class="btn sm primary" data-proof="apply">고른 것 고치기</button>'}</div>`;
+    document.body.appendChild(card);
+    card.onclick = async (e) => {
+      const act = e.target.closest('[data-proof]')?.dataset.proof;
+      if (!act) return;
+      if (act === 'close') return closeProofCard();
+      const picked = act === 'undo' ? fixes : fixes.filter((_, i) => card.querySelector(`[data-proof-i="${i}"]`)?.checked);
+      if (!picked.length) return closeProofCard();
+      const changed = await applyProofFixes({ room, turnIdx, replyId, fixes: picked, back: act === 'undo' });
+      if (act === 'undo') {
+        closeProofCard();
+        toast(changed.length ? '원래 답변으로 되돌렸어요.' : '답변이 바뀌어 되돌리지 못했어요.', changed.length ? 'ok' : 'warn');
+      } else showProofCard({ room, turnIdx, replyId, fixes: changed, done: true });
+      if (!changed.length && act === 'apply') toast('답변이 바뀌어 고치지 못했어요.', 'warn');
+    };
+  }
+  async function applyProofFixes({ room, turnIdx, replyId, fixes, back = false }) {
+    const rep = (room.turns?.[turnIdx]?.replies || []).find((r) => r.id === replyId);
+    if (!rep || rep.pending || state.busyAbort) return [];
+    const { out, done } = RT.swapFixes(rep.content, fixes, back);
+    if (!done.length) return [];
+    rep.content = out;
+    await S.saveRoom(room);
+    if (state.nav === 'chatroom' && state.activeRoomId === room.id) {
+      const sc = $('chatScrollArea');
+      const top = sc?.scrollTop;
+      renderActiveChatRoom();
+      if (sc && !state.chatStick) sc.scrollTop = top;
+    }
+    return done;
+  }
+  async function runAfterReplyCheck({ room, story, persona, turnIdx, reply }) {
+    const proof = state.prefs.rpProof === true && room.rpMemoryEnabled !== false;
+    const moments = state.prefs.rpMomentNotes === true;
+    if ((!proof && !moments) || !canRunAuxiliarySummary()) return;
+    const { fixes, added } = await RT.checkReply({ room, story, persona, prefs: state.prefs, secrets: state.secrets, turnIdx, proof, moments });
+    if (added) await S.saveRoom(room);
+    if (!fixes.length) return;
+    if (state.prefs.rpProofAuto) {
+      const changed = await applyProofFixes({ room, turnIdx, replyId: reply.id, fixes });
+      if (changed.length) return showProofCard({ room, turnIdx, replyId: reply.id, fixes: changed, done: true });
+    }
+    showProofCard({ room, turnIdx, replyId: reply.id, fixes });
+  }
+
+  let momentFill = null; // { roomId, done, total, added, stop }
+  async function startMomentFill({ room, story, lastN, onChange }) {
+    if (momentFill) return;
+    const batches = RT.momentBatches(room, lastN);
+    if (!batches.length) return toast('새로 모을 대화가 없어요.');
+    if (!confirm(`지난 대화에서 작은 에피소드를 모을까요?\n요약 맡길 AI를 ${batches.length}번 부릅니다. 중간에 멈춰도 읽은 데까지는 남습니다.`)) return;
+    momentFill = { roomId: room.id, done: 0, total: batches.length, added: 0, stop: false };
+    onChange();
+    try {
+      const added = await RT.fillMoments({
+        room, story, prefs: state.prefs, secrets: state.secrets, batches,
+        isStopped: () => momentFill.stop,
+        onProgress: async (done, total, n) => {
+          Object.assign(momentFill, { done, total, added: n });
+          await S.saveRoom(room);
+          onChange();
+        },
+      });
+      toast(`에피소드 ${added}줄을 모았어요.`);
+    } catch (e) {
+      toast(e.message || '에피소드를 모으지 못했어요.', 'err', 5000);
+    } finally {
+      momentFill = null;
+      onChange();
+    }
   }
 
   // 통합 장기기억 창 진입 (기존 요약 메모리와 RP 도우미 단일화)
@@ -6324,217 +6665,55 @@
     paint();
   }
 
-  const WEATHER_KIND_LABELS = {
-    off: '꺼짐',
-    petal: '벚꽃 잎',
-    petals: '벚꽃 잎',
-    rain: '빗방울',
-    snow: '함박눈',
-    firefly: '반딧불',
-    fireflies: '반딧불',
-    leaf: '낙엽',
-  };
-  const AMBIENT_SOUND_LABELS = {
-    off: '꺼짐',
-    rain: '창가 빗소리',
-    fireplace: '벽난로 장작 소리',
-    fire: '벽난로 장작 소리',
-    cafe: '조용한 심야 실내',
-    wind: '새벽 숲 바람',
-  };
-
-  function describeAmbientAndWeatherStatus() {
+  // ==================== 날씨 · 시간대 · 음악 (원본 확장을 옮긴 js/ambient-weather.js) ====================
+  // 대화방에 처음 들어갈 때 불러온다. 설정은 원본과 같은 자리(localStorage cawf_*)에 저장된다.
+  let ambientLoading = null;
+  function loadAmbient() {
+    if (ambientLoading) return ambientLoading;
     const p = state.prefs;
-    const wPref = p.weatherEffect || 'auto';
-    const wState = FX.WeatherEngine?.getState?.() || { mode: wPref, activeKind: 'off', running: false };
-    const aPref = p.ambientSound || 'off';
-    const aState = FX.AmbientAudio?.getState?.() || { status: 'off', playingPreset: 'off' };
-
-    let weatherSummary = '꺼짐';
-    if (wPref === 'auto') {
-      weatherSummary =
-        wState.activeKind && wState.activeKind !== 'off'
-          ? `자동 (${WEATHER_KIND_LABELS[wState.activeKind] || '켜짐'})`
-          : '자동 (효과 없음)';
-    } else if (wPref !== 'off') {
-      weatherSummary = WEATHER_KIND_LABELS[wState.activeKind || wPref] || '효과 켜짐';
+    const sound = { rain: 'rain', fireplace: 'fire', fire: 'fire', cafe: 'cafe', wind: 'wind' }[p.ambientSound];
+    if (!localStorage.getItem('cawf_settings_v1')) {
+      // 예전 화면에서 고른 효과와 소리를 이어받는다
+      const effect = { petals: 'sakura', rain: 'rain', snow: 'snow', fireflies: 'fireflies' }[p.weatherEffect];
+      localStorage.setItem('cawf_settings_v1', JSON.stringify({ ...(effect ? { effect } : {}), ...(sound ? { soundEnabled: true } : {}) }));
     }
-
-    let soundSummary = '꺼짐';
-    if (aPref !== 'off') {
-      if (aState.status === 'playing' && aState.playingPreset !== 'off') {
-        soundSummary = `${AMBIENT_SOUND_LABELS[aState.playingPreset] || '환경음'} 재생 중`;
-      } else if (aState.status === 'error') {
-        soundSummary = '환경음 오류';
-      } else {
-        soundSummary = '환경음 재생 대기';
-      }
-    }
-
-    let drawerLabel = '꺼짐';
-    if (aPref !== 'off' && wPref !== 'off') {
-      if (aState.status === 'playing') {
-        drawerLabel =
-          wPref === 'auto' && wState.activeKind === 'off'
-            ? '환경음 재생 중'
-            : `재생 중 · ${WEATHER_KIND_LABELS[wState.activeKind || wPref] || '효과'}`;
-      } else {
-        drawerLabel =
-          wPref === 'auto' && wState.activeKind === 'off'
-            ? '재생 대기'
-            : `재생 대기 · ${WEATHER_KIND_LABELS[wState.activeKind || wPref] || '효과'}`;
-      }
-    } else if (aPref !== 'off') {
-      drawerLabel = aState.status === 'playing' ? '환경음 재생 중' : aState.status === 'error' ? '재생 오류' : '재생 대기';
-    } else if (wPref !== 'off') {
-      drawerLabel = weatherSummary;
-    }
-
-    return { wPref, wState, aPref, aState, weatherSummary, soundSummary, drawerLabel };
-  }
-
-  function syncAmbientResumeHeaderBtn() {
-    const btn = $('btnResumeAmbientHeader');
-    if (!btn) return;
-    const inRoom = state.nav === 'chatroom';
-    const aPref = state.prefs.ambientSound || 'off';
-    const aState = FX.AmbientAudio?.getState?.() || { status: 'off' };
-    const shouldShow = inRoom && aPref !== 'off' && aState.status !== 'playing';
-    btn.hidden = !shouldShow;
-    if (shouldShow) {
-      btn.textContent = `▶ ${AMBIENT_SOUND_LABELS[aPref] || '환경음'} 재생`;
-    }
-  }
-
-  // 기존 확장프로그램 복원 2: 채팅방 오른쪽 메뉴 > 분위기 / 환경음 (앰비언트 웨더 & BGM)
-  function openAmbientFxModal(room) {
-    const p = state.prefs;
-    const paint = () => {
-      const wVal = p.weatherEffect || 'auto';
-      const aVal = p.ambientSound || 'off';
-      const vol = Math.round((Number(p.ambientVolume) || 0.35) * 100);
-      const liveInfo = describeAmbientAndWeatherStatus();
-      const weatherChoices = [
-        ['auto', '장면 자동 감지', '대화에 비·눈·꽃잎·밤풍경이 나오면 은은하게 연출'],
-        ['off', '끄기', '화면 날씨 효과 사용 안 함'],
-        ['petals', '벚꽃 잎', '흩날리는 파스텔 꽃잎'],
-        ['rain', '빗방울', '차분하게 내리는 밤비'],
-        ['snow', '함박눈', '조용히 쌓이는 눈송이'],
-        ['fireflies', '반딧불', '몽환적인 밤의 빛무리'],
-      ];
-      const soundChoices = [
-        ['off', '끄기'],
-        ['rain', '창가 빗소리'],
-        ['fireplace', '벽난로 장작 소리'],
-        ['cafe', '조용한 심야 실내'],
-        ['wind', '새벽 숲 바람'],
-      ];
-
-      openModal(`
-        <div class="modal-sheet" style="max-width:460px">
-          <div class="modal-header">
-            <h2>분위기 / 환경음</h2>
-            <button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button>
-          </div>
-          <div class="modal-content" style="gap:16px">
-            <div class="field-block" style="gap:8px">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                <strong style="font-size:13.5px">화면 분위기 효과</strong>
-                <span class="small sub" id="lblWeatherLiveStatus">현재: ${esc(liveInfo.weatherSummary)}</span>
-              </div>
-              <div class="cr-font-grid">
-                ${weatherChoices
-                  .map(
-                    ([k, title, desc]) => `
-                  <button type="button" class="cr-radio-card ${wVal === k ? 'on' : ''}" data-pick-weather="${k}">
-                    <strong style="font-size:13px">${esc(title)}</strong>
-                    <span class="sub small">${esc(desc)}</span>
-                  </button>`
-                  )
-                  .join('')}
-              </div>
-            </div>
-
-            <div class="field-block" style="gap:8px">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-                <strong style="font-size:13.5px">배경 환경음</strong>
-                <span class="small ${liveInfo.aState.status === 'playing' ? '' : 'sub'}" id="lblAmbientLiveStatus" style="${
-                  liveInfo.aState.status === 'playing' ? 'color:var(--accent);font-weight:700' : ''
-                }">상태: ${esc(liveInfo.soundSummary)}</span>
-              </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap">
-                ${soundChoices
-                  .map(
-                    ([k, lbl]) =>
-                      `<button type="button" class="btn sm ${aVal === k ? 'primary' : ''}" data-pick-amb="${k}">${esc(
-                        lbl
-                      )}</button>`
-                  )
-                  .join('')}
-              </div>
-              ${
-                aVal !== 'off' && liveInfo.aState.status !== 'playing'
-                  ? `<div class="sub-card" style="padding:9px 11px;flex-direction:row;align-items:center;justify-content:space-between;gap:8px">
-                       <span class="small sub">${esc(
-                         liveInfo.aState.errorMessage || '소리가 아직 재생되지 않았습니다. 오른쪽 버튼으로 바로 다시 들을 수 있어요.'
-                       )}</span>
-                       <button type="button" class="btn sm primary" id="btnResumeAmbientModal" style="flex:none">다시 듣기</button>
-                     </div>`
-                  : ''
-              }
-              <div style="display:flex;align-items:center;gap:10px;margin-top:4px">
-                <span class="small sub" style="min-width:44px">음량</span>
-                <input type="range" id="rngAmbientVol" min="5" max="100" step="5" value="${vol}" style="flex:1">
-                <span class="small num" id="lblAmbientVol" style="min-width:38px;text-align:right">${vol}%</span>
-              </div>
-            </div>
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn primary" style="width:100%" data-close-modal>확인</button>
-          </div>
-        </div>`, { key: 'ambient-fx-modal' });
-
-      document.querySelectorAll('[data-pick-weather]').forEach((b) => {
-        b.onclick = () => {
-          p.weatherEffect = b.dataset.pickWeather;
-          const lastTurn = (room?.turns || [])[(room?.turns || []).length - 1];
-          const lastText = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0]?.content || '';
-          FX.WeatherEngine.setEffect($('weatherCanvas'), p.weatherEffect, lastText);
-          paint();
-          if (state.drawerOpen) renderChatDrawer();
-          savePrefs();
-        };
-      });
-      document.querySelectorAll('[data-pick-amb]').forEach((b) => {
-        b.onclick = async () => {
-          const pickedAmb = b.dataset.pickAmb;
-          p.ambientSound = pickedAmb;
-          // 사용자 클릭 제스처 시점에 오디오 생성·재개를 먼저 즉시 시작하고 저장은 분리!
-          const playTask = FX.AmbientAudio?.play?.(pickedAmb, Number(p.ambientVolume) || 0.35);
-          savePrefs();
-          await playTask;
-          syncAmbientResumeHeaderBtn();
-          paint();
-          if (state.drawerOpen) renderChatDrawer();
-        };
-      });
-      $('btnResumeAmbientModal')?.addEventListener('click', async () => {
-        const playTask = FX.AmbientAudio?.play?.(p.ambientSound, Number(p.ambientVolume) || 0.35);
-        await playTask;
-        syncAmbientResumeHeaderBtn();
-        paint();
-        if (state.drawerOpen) renderChatDrawer();
-      });
-      $('rngAmbientVol')?.addEventListener('input', (e) => {
-        const nextVol = Math.max(0.05, Math.min(1, Number(e.target.value) / 100));
-        p.ambientVolume = nextVol;
-        if ($('lblAmbientVol')) $('lblAmbientVol').textContent = `${Math.round(nextVol * 100)}%`;
-        FX.AmbientAudio?.setVolume?.(nextVol);
-        savePrefs();
-      });
+    window.DearestAmbientHost = {
+      roomId: () => (state.nav === 'chatroom' && state.activeRoomId !== '__tut_preview__' ? state.activeRoomId : ''),
+      storyId: () => state.rooms.find((r) => r.id === state.activeRoomId)?.storyId || '',
+      stage: () => document.querySelector('#viewChatRoom .chat-layout'),
+      latest: () => {
+        const turns = getCurrentChatContext()?.room?.turns || [];
+        for (let i = turns.length - 1; i >= 0; i--) {
+          const text = (turns[i].replies || [])[turns[i].activeIdx || 0]?.content;
+          if (text) return text;
+        }
+        return '';
+      },
+      isDark: () => state.prefs.colorMode === 'dark',
+      initialSfx: sound || '',
     };
-
-    paint();
+    ambientLoading = new Promise((resolve) => {
+      const el = document.createElement('script');
+      el.src = `./js/ambient-weather.js${new URL(document.querySelector('script[src*="js/app.js"]').src).search}`;
+      el.onload = () => resolve(window.DearestAmbient || null);
+      el.onerror = () => { ambientLoading = null; resolve(null); };
+      document.head.appendChild(el);
+    });
+    return ambientLoading;
+  }
+  function syncAmbient() {
+    if (state.nav !== 'chatroom') {
+      window.DearestAmbient?.close();
+      window.DearestAmbient?.sync();
+    } else if (!state.busyAbort) {
+      if (window.DearestAmbient) window.DearestAmbient.sync();
+      else loadAmbient();
+    }
+  }
+  async function openAmbientPanel() {
+    const fx = await loadAmbient();
+    if (!fx) return toast('날씨 · 음악 기능을 불러오지 못했어요. 연결을 확인해 주세요.', 'err');
+    fx.open();
   }
 
   function openCrackShortcutsGuideModal() {
@@ -6619,33 +6798,54 @@
     paintRoomFld();
   }
 
-  function openCrackExportModal(story, room, persona) {
-    openModal(`
-      <div class="modal-sheet narrow" style="max-width:420px">
-        <div class="modal-header">
-          <h2>대화 내보내기</h2>
-          <button type="button" class="tbtn icon" data-close-modal>✕</button>
-        </div>
-        <div class="modal-content" style="gap:10px">
-          <button type="button" class="btn primary" id="btnCrSendLibrary">크랙 라이브러리 서재로 보내기</button>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-            <button type="button" class="btn" data-crexp-fmt="html">단행본 HTML</button>
-            <button type="button" class="btn" data-crexp-fmt="epub">EPUB 전자책</button>
-            <button type="button" class="btn" data-crexp-fmt="txt">TXT 텍스트</button>
-            <button type="button" class="btn" data-crexp-fmt="json">원본 JSON</button>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn" style="width:100%" data-close-modal>닫기</button>
-        </div>
-      </div>`);
-    $('btnCrSendLibrary').onclick = async () => {
-      const res = await FX.sendToCrackLibrary(story, room, persona, state.prefs.crackLibraryUrl);
-      toast(res.mode === 'direct' ? '크랙 라이브러리 서재로 전송했어요!' : '서재 호환 파일을 저장했어요!');
+  // ==================== 로그 저장 (원본 확장을 옮긴 js/transcript.js) ====================
+  let transcriptLoading = null;
+  function loadTranscript() {
+    if (transcriptLoading) return transcriptLoading;
+    const roomOf = (id) => state.rooms.find((r) => r.id === id);
+    const storyOf = (room) => state.stories.find((s) => s.id === room?.storyId);
+    window.DearestTranscriptHost = {
+      route: () => (state.nav === 'chatroom' && state.activeRoomId ? { chatId: state.activeRoomId, storyId: roomOf(state.activeRoomId)?.storyId || '' } : null),
+      title: () => { const room = roomOf(state.activeRoomId); return storyOf(room)?.title || room?.title || ''; },
+      isDark: () => state.prefs.colorMode === 'dark',
+      chat: (id) => {
+        const room = roomOf(id);
+        const last = [...(room.turns || [])].reverse().find((t) => t.replies?.length);
+        return {
+          title: room.title || '',
+          createdAt: room.createdAt || null,
+          model: last?.replies[last.activeIdx || 0]?.model || '',
+          story: { name: storyOf(room)?.title || '', userNote: room.userNote || '' },
+        };
+      },
+      messages: (id, withImages) => FX.transcriptMessages(roomOf(id), storyOf(roomOf(id)), getCurrentChatContext()?.persona, withImages),
+      memories: (id) => {
+        const { mem } = ensureRoomMemoryAndFlags(roomOf(id));
+        const lines = (v) => String(v || '').split('\n').map((l) => l.replace(/^\s*[-•*]\s*/, '').trim()).filter(Boolean).map((summary) => ({ title: '', summary, createdAt: null }));
+        const list = [...lines(mem.timeline), ...lines(mem.eventLog), ...(mem.summaryCards || []).map((c) => ({ title: String(c.title || ''), summary: String(c.summary || ''), createdAt: null }))];
+        return { memories: list, total: list.length, failure: '' };
+      },
+      download: async (files, signal) => {
+        for (const [i, f] of files.entries()) {
+          if (i) await new Promise((r) => setTimeout(r, 400));
+          if (signal?.aborted) throw new DOMException('cancelled', 'AbortError');
+          await FX.shareOrDownloadBlob(f.blob, f.name);
+        }
+      },
     };
-    document.querySelectorAll('[data-crexp-fmt]').forEach((b) => {
-      b.onclick = () => FX.exportRoomLog(b.dataset.crexpFmt, story, room, persona);
+    transcriptLoading = new Promise((resolve) => {
+      const el = document.createElement('script');
+      el.src = `./js/transcript.js${new URL(document.querySelector('script[src*="js/app.js"]').src).search}`;
+      el.onload = () => resolve(window.DearestTranscript || null);
+      el.onerror = () => { transcriptLoading = null; resolve(null); };
+      document.head.appendChild(el);
     });
+    return transcriptLoading;
+  }
+  async function openTranscript() {
+    const tr = await loadTranscript();
+    if (!tr) return toast('로그 저장 창을 불러오지 못했어요. 연결을 확인해 주세요.', 'err');
+    tr.open();
   }
 
   function renderChatDrawer() {
@@ -6708,7 +6908,7 @@
       const rep = (t.replies || [])[t.activeIdx || 0];
       return acc + ((rep?.illustrations || []).length || 0);
     }, 0);
-    const fxActiveLabel = describeAmbientAndWeatherStatus().drawerLabel;
+    const fxActiveLabel = window.DearestAmbient?.label() || '자동';
 
     body.innerHTML = `
       ${
@@ -6831,8 +7031,12 @@
           <span class="drawer-row-right">${esc(activeFldName)} ›</span>
         </button>
         <button type="button" class="drawer-flat-row" id="drMenuExport">
-          <span class="drawer-row-left">${UI_ICONS.download}<span>대화 내보내기</span></span>
-          <span class="drawer-row-right">TXT / EPUB ›</span>
+          <span class="drawer-row-left">${UI_ICONS.download}<span>로그 저장</span></span>
+          <span class="drawer-row-right">›</span>
+        </button>
+        <button type="button" class="drawer-flat-row" id="drMenuSendLibrary">
+          <span class="drawer-row-left">${UI_ICONS.book || UI_ICONS.folder}<span>크랙 라이브러리로 보내기</span></span>
+          <span class="drawer-row-right">›</span>
         </button>
         <button type="button" class="drawer-flat-row" id="drMenuSelectiveCapture">
           <span class="drawer-row-left">${UI_ICONS.image}<span>대화 캡처</span></span>
@@ -6901,11 +7105,15 @@
         FX.Painter.openSettings('connect');
       };
     };
-    $('drMenuAmbientFx').onclick = () => openAmbientFxModal(room);
+    $('drMenuAmbientFx').onclick = () => openAmbientPanel();
     $('drMenuShortcutsGuide').onclick = () => openCrackShortcutsGuideModal();
     $('drMenuFont').onclick = () => openCrackFontModal();
     $('drMenuFolderPick').onclick = () => openCrackRoomFolderModal(room);
-    $('drMenuExport').onclick = () => openCrackExportModal(story, room, persona);
+    $('drMenuExport').onclick = () => openTranscript();
+    $('drMenuSendLibrary').onclick = async () => {
+      const res = await FX.sendToCrackLibrary(story, room, persona, state.prefs.crackLibraryUrl);
+      toast(res.mode === 'direct' ? '크랙 라이브러리 서재로 전송했어요!' : '서재 호환 파일을 저장했어요!');
+    };
     $('drMenuSelectiveCapture')?.addEventListener('click', () => {
       if (window.innerWidth <= 960) {
         state.drawerOpen = false;
@@ -6987,7 +7195,7 @@
       const stats = RP.getMemoryInjectionStats(room, story, persona, state.prefs);
       const mCap = Math.max(3000, Math.min(100000, Number(state.prefs.rpMainBudgetChars) || 50000));
       const subOn = state.prefs.rpSubCarrierEnabled !== false;
-      const sendsAll = room.rpSendAllMemory !== undefined ? Boolean(room.rpSendAllMemory) : state.prefs.rpMemorySelectionMode === 'all';
+      const sent = stats.masterOn ? measureSentMemory({ room, story, persona }) : null;
       const errLogs = RP.getRpErrorLogs ? RP.getRpErrorLogs() : [];
       const latestErr = mem.lastSummaryMeta?.status === 'error' ? mem.lastSummaryMeta.errorMessage : errLogs[0]?.message || '';
       const lvList = [
@@ -7018,12 +7226,10 @@
           }
           <div class="sq-head">
             <div class="sq-head-t">
-              <b>저장된 기억</b>
+              <b>보내는 기억</b>
               <small>${
                 stats.masterOn
-                  ? sendsAll
-                      ? `확인됨 ${itemRows.filter((r) => r[3]).length}개 · ${stats.memoryOnlyChars.toLocaleString()} / ${mCap.toLocaleString()}자${subOn ? ' · 서브 켜짐' : ''}`
-                      : `저장 ${stats.memoryOnlyChars.toLocaleString()}자 중 관련 기억만 골라 전송 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)`
+                  ? `${sent.chars.toLocaleString()} / ${mCap.toLocaleString()}자 · 저장 ${stats.memoryOnlyChars.toLocaleString()}자${sent.leftCount ? ` · 빠짐 ${sent.leftCount}개` : ''}`
                   : `전달 꺼짐 · 상한 ${mCap.toLocaleString()}자`
               }</small>
             </div>
@@ -7040,7 +7246,7 @@
             </label>
             <span class="sq-capgrp" title="메인 분량 상한">
               <small>상한</small>
-              ${[10000, 20000, 30000, 50000]
+              ${[10000, 30000, 50000, 100000]
                 .map(
                   (n) =>
                     `<button type="button" class="sw-cap-p ${mCap === n ? 'is-on' : ''}" data-q-cap="${n}">${n / 10000}만</button>`
@@ -7248,28 +7454,6 @@
         .map((l) => l.trim())
         .filter(Boolean).length;
 
-    const buildSafePromptPreview = () => {
-      const actVal = String(state.prefs.activeModel || 'openrouter:anthropic/claude-opus-5.6');
-      const colonIdx = actVal.indexOf(':');
-      const fakeSpec =
-        colonIdx >= 0
-          ? { provKey: actVal.slice(0, colonIdx), model: actVal.slice(colonIdx + 1) }
-          : { provKey: 'openrouter', model: 'anthropic/claude-opus-5.6' };
-      try {
-        return L.assemblePromptPayload({
-          story,
-          room,
-          persona,
-          prefs: state.prefs,
-          spec: fakeSpec,
-          extraUserText: ($('chatInput')?.value || '').trim(),
-          isContinue: false,
-        });
-      } catch (_) {
-        return { systemTop: '', systemStatic: '', systemDynamic: '', bottomForce: '', messages: [] };
-      }
-    };
-
     const openManualFullRebuildModal = () => {
       const kit = RP.buildManualFullRebuildKit({ story, room, persona });
       const safeTitle = String(story?.title || room?.title || '대화방').replace(/[\\/:*?"<>|]/g, '_');
@@ -7326,6 +7510,7 @@
           baseEmpty.summaryCards = (oldMem.summaryCards || []).filter((c) => c && (c.pinned || c.userEdited));
           baseEmpty.userLockedFields = { ...(oldMem.userLockedFields || {}) };
           const nextMem = RP.parseSummaryReplyToMemory(raw, baseEmpty, kit.realTurnCount, 0);
+          await RT.saveCheckpoint(room, oldMem, nextMem, 'rebuild');
           room.rpMemory = nextMem;
           room.rpMemoryEnabled = true;
           await S.saveRoom(room);
@@ -7387,6 +7572,7 @@
             });
         const merged = fullRebuild ? res.memory : RP.rebaseOrganizedMemory(memBefore, room.rpMemory, res.memory);
         if (!merged) throw new Error('정리하는 동안 대화가 바뀌었어요. 다시 정리해 주세요.');
+        await RT.saveCheckpoint(room, memBefore, merged, fullRebuild ? 'rebuild' : 'manual');
         room.rpMemory = merged;
         room.rpMemoryEnabled = true;
         await S.saveRoom(room);
@@ -7555,7 +7741,12 @@
       return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:540px;height:auto;display:block;font-family:var(--ds-font-ui)">${edgesSvg}${nodesSvg}</svg>`;
     };
 
+    let sentListView = '';
+    let rphShown = false;
     const paintRph = () => {
+      // 저장이 끝나기 전에 창을 닫았거나 위에 다른 창이 떠 있으면 다시 그리지 않는다
+      if (rphShown && modalStack[modalStack.length - 1]?.key !== 'rp-helper') return;
+      rphShown = true;
       const { mem, flags } = ensureRoomMemoryAndFlags(room);
       const stats = RP.getMemoryInjectionStats(room, story, persona, state.prefs);
       const macroCtx = { userName: persona.name || '유저', charName: story.title || '캐릭터' };
@@ -7568,7 +7759,7 @@
       const turnsSinceLast = Math.max(0, realTurnsCnt - (Number(mem.lastSummarizedTurn) || 0));
       const turnsLeft = everyTurns > 0 ? Math.max(0, everyTurns - turnsSinceLast) : 0;
       const sumSrc = getSumSourceKind();
-      const autoOnForRoom = everyTurns > 0 && room.rpAutoPaused !== true && sumSrc !== 'manual';
+      const autoOnForRoom = state.prefs.rpAutoEnabled !== false && everyTurns > 0 && room.rpAutoPaused !== true && sumSrc !== 'manual';
 
       const cr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
       const cleanRoomName = getCleanRoomTitleInfo(room, story).title;
@@ -7620,14 +7811,15 @@
       // 1) AI에게 보내는 기억 (원본 vCheck 1:1 + v3.1.9 시점 잇기 표시)
       if (curTab === 'check') {
         // 저장된 양이 아니라 지금 보낼 요청에서 실제로 들어간 기억을 꺼내 보여 준다
-        const sendPreview = buildSafePromptPreview();
-        const sentMetrics = sendPreview.memoryCarrierMeta?.metrics || {};
+        const sent = measureSentMemory({ room, story, persona });
+        const sendPreview = sent.payload;
+        const sentMetrics = sent.metrics;
         const sentMemText = [sendPreview.systemStatic, ...(sendPreview.messages || []).map((m) => m.content), sendPreview.bottomForce]
           .join('\n')
           .match(/<(rph_milestone_archive|long_term_memory_base|long_term_memory_cards|long_term_memory|rph_scene_focus|rph_readonly_archive)>[\s\S]*?<\/\1>/g);
-        const sentChars = (Number(sentMetrics.injectedMainChars) || 0) + (Number(sentMetrics.injectedSubChars) || 0);
-        const sentTokens = Number(sentMetrics.totalInjectedTokens) || 0;
-        const leftOut = Number(sentMetrics.omittedCardCount) || 0;
+        const sentChars = sent.chars;
+        const sentTokens = sent.tokens;
+        const leftOut = sent.leftCount;
         const memPreview = (sentMemText || []).join('\n\n');
         const totalMemBase = Math.max(1, stats.memoryOnlyChars || 1);
         const totalSysAll = Math.max(1, stats.totalSystemInjectedChars);
@@ -7715,7 +7907,7 @@
             }`;
           }
           if (k === 'rules') {
-            const pld = buildSafePromptPreview();
+            const pld = measureSentMemory({ room, story, persona }).payload;
             const m1 = (pld.systemTop || '').match(/<system_core_rules>[\s\S]*?<\/system_core_rules>/);
             const m2 = (pld.systemTop || '').match(/<model_calibration[\s\S]*?<\/model_calibration>/);
             return [m1?.[0], m2?.[0]].filter(Boolean).join('\n\n') || '(진행 규칙 / 문체 다듬기가 꺼져 있습니다.)';
@@ -7770,7 +7962,7 @@
             ? '직접 복사 / 붙여넣기 방식이라 [지금 정리]에서 범위를 골라 진행합니다'
             : !hasAnyLlmKey() && sumSrc === 'api'
             ? `설정 > API에서 OpenRouter 키를 등록하면 기억 ${unifiedAuto.memoryEvery}턴 · 인물 ${unifiedAuto.observeEvery}턴마다 자동 정리합니다`
-            : !unifiedAuto.memoryEnabled && !unifiedAuto.observeEnabled
+            : state.prefs.rpAutoEnabled === false || (!unifiedAuto.memoryEnabled && !unifiedAuto.observeEnabled)
             ? '자동 정리가 꺼져 있습니다 / 설정 > 자동 정리에서 기억·인물 주기를 정할 수 있습니다'
             : room.rpAutoPaused === true
             ? `이 방에서 잠깐 멈춰 있습니다 (기억 ${unifiedAuto.memoryEvery}턴 · 인물 ${unifiedAuto.observeEvery}턴)`
@@ -7880,13 +8072,13 @@
             <div class="sw-row sw-stack">
               <div class="sw-big">
                 <b id="rphSentChars">${sentChars.toLocaleString()}</b>
-                <span>자 전달 (약 ${sentTokens.toLocaleString()}토큰) / 저장된 기억 ${stats.memoryOnlyChars.toLocaleString()}자</span>
+                <span>자 전달 / 상한 ${mainCap.toLocaleString()}자 / 저장 ${stats.memoryOnlyChars.toLocaleString()}자 (약 ${sentTokens.toLocaleString()}토큰)</span>
               </div>
               ${
                 leftOut > 0
                   ? `<div class="sw-sub" id="rphLeftOut">${
                       sentMetrics.mode === 'all'
-                        ? `글자 수 상한을 넘어 기억 카드 ${leftOut}장이 빠집니다. 상한을 늘리면 모두 전달됩니다.`
+                        ? `상한을 넘어 ${leftOut}개, ${sent.leftChars.toLocaleString()}자가 빠집니다.`
                         : `지금 장면과 관련이 적은 기억 카드 ${leftOut}장은 이번 요청에 넣지 않습니다.`
                     }</div>`
                   : ''
@@ -7897,7 +8089,19 @@
                 ${segRel > 0 ? `<span style="width:${barPct(segRel)}%;background:var(--sw-b3)"></span>` : ''}
                 ${segNote > 0 ? `<span style="width:${barPct(segNote)}%;background:var(--sw-b4)"></span>` : ''}
               </div>
-              <div class="sw-sub">각 항목을 누르면 저장된 원문이 펼쳐지고 오른쪽 스위치로 전달 여부를 켜고 끌 수 있습니다. 항목별 글자 수는 저장된 양입니다.</div>
+              ${
+                sent.items.length
+                  ? `<div class="rph-cap-chips"><button type="button" class="rph-cap-chip ${sentListView === 'all' ? 'is-on' : ''}" data-rph-sentlist="all">항목 전부 보기 ${sent.items.length}</button><button type="button" class="rph-cap-chip ${sentListView === 'left' ? 'is-on' : ''}" data-rph-sentlist="left">빠진 것만 ${leftOut}</button></div>${
+                      sentListView
+                        ? `<div class="rp-sent-list">${
+                            (sentListView === 'left' ? sent.left : sent.items)
+                              .map((x) => `<div class="${x.sent ? '' : 'is-left'}"><em>${{ card: '기억', rel: '관계', fact: '인지', actor: '인물', speech: '호칭', timeline: '연표', log: '사건', closed: '복선' }[x.sec] || '기억'}</em><span>${esc(x.text.length > 120 ? `${x.text.slice(0, 120)}…` : x.text)}</span><small>${x.sent ? '' : '상한 초과 · '}${x.text.length.toLocaleString()}자</small></div>`)
+                              .join('') || '<p class="rp-hist-empty">빠진 기억이 없어요.</p>'
+                          }</div>`
+                        : ''
+                    }`
+                  : ''
+              }
             </div>
 
             ${renderCatRow({
@@ -7996,6 +8200,7 @@
           <div class="sw-sec-h">
             <span>기억 (${stats.lastSummarizedTurn ? `마지막 정리 ${stats.lastSummarizedTurn}턴 / 전체 ${realTurnsCnt}턴` : '아직 정리 전'})</span>
             <div style="display:flex;gap:6px">
+              <button type="button" class="sw-btn quiet" id="rphMemHistory">정리 기록</button>
               <button type="button" class="sw-btn quiet" id="rphMemGoAutoSet">자동 정리 설정</button>
               <button type="button" class="sw-btn pri" id="rphBtnRunMemNow">기억 지금 정리</button>
             </div>
@@ -8202,6 +8407,7 @@
               <button type="button" class="sw-btn" id="rphBtnImportLorePack">팩 가져오기</button>
               <button type="button" class="sw-btn" id="rphBtnExportLorePack">팩 내보내기</button>
               <input type="file" id="rphInpLorePackFile" accept=".json,application/json" hidden>
+              <button type="button" class="sw-btn" id="rphBtnLoreConvert">글에서 자료 만들기</button>
               <button type="button" class="sw-btn pri" id="rphBtnAddLore">+ 자료 추가</button>
               <input type="checkbox" class="sw-sw" id="rphLoreMasterToggle" ${flags.useLorebook ? 'checked' : ''} title="자료집 전달 켜기/끄기">
             </div>
@@ -8303,6 +8509,7 @@
                 <button type="button" class="${cogViewMode === 'dossier' ? 'on' : ''}" data-cog-view="dossier">인물별 모아보기</button>
                 <button type="button" class="${cogViewMode === 'graph' ? 'on' : ''}" data-cog-view="graph">관계도</button>
               </div>
+              <button type="button" class="sw-btn" id="rphBtnProfileFill">인물 신상 채우기</button>
               <button type="button" class="sw-btn pri" id="rphBtnRunCogNow">인물 지금 정리</button>
             </div>
           </div>
@@ -8690,6 +8897,7 @@
                                            }${ri === curIdx ? ' ✓' : ''}</button>`
                                        )
                                        .join('')}
+                                     <button type="button" class="rph-cap-chip" data-rph-verdiff="${ti}">바뀐 곳 비교</button>
                                    </div>
                                  </div>
                                  <pre class="sw-pre" style="max-height:150px">${esc((t.replies[curIdx]?.content || '').slice(0, 700))}${
@@ -9476,16 +9684,16 @@
                  <div class="sw-grp">
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
-                       <div class="sw-t">기억 전달 방식 (저장 분량과 매 턴 전송 분량 분리)</div>
-                       <div class="sw-sub">저장된 5만~10만 자 기억은 그대로 보존하면서, 매 턴 현재 대화와 관련된 기억만 토큰 예산 안에서 선별해 보내거나 전체를 보낼 수 있습니다</div>
+                       <div class="sw-t">기억 전달 방식</div>
+                       <div class="sw-sub">상한을 넘으면 중요 표시한 기억과 최근 기억부터 보냅니다</div>
                      </div>
                      <div class="rph-cap-chips" style="flex-wrap:wrap">
-                       <button type="button" class="rph-cap-chip ${(state.prefs.rpMemorySelectionMode || 'smart') !== 'all' ? 'is-on' : ''}" data-rph-sel-mode="smart">관련·최근 기억 선별 전달 (권장 · 약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</button>
-                       <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode === 'all' ? 'is-on' : ''}" data-rph-sel-mode="all">전체 기억 전달 (최대 ${(mainCap / 10000).toFixed(0)}만자)</button>
+                       <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode !== 'smart' ? 'is-on' : ''}" data-rph-sel-mode="all">전부 보내기 (최대 ${mainCap.toLocaleString()}자)</button>
+                       <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode === 'smart' ? 'is-on' : ''}" data-rph-sel-mode="smart">관련 기억만 골라 보내기 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</button>
                      </div>
                    </div>
                    ${
-                     (state.prefs.rpMemorySelectionMode || 'smart') !== 'all'
+                     state.prefs.rpMemorySelectionMode === 'smart'
                        ? `<div class="sw-row sw-stack">
                             <div class="sw-rm">
                               <div class="sw-t">턴당 기억 토큰 예산 하드 상한 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</div>
@@ -9623,6 +9831,31 @@
                        state.prefs.rpVoiceGuardEnabled !== false ? 'checked' : ''
                      }>
                    </div>
+                 </div>
+                 <div class="sw-sec-h"><span>답변이 끝난 뒤</span></div>
+                 <div class="sw-grp">
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">작은 에피소드 기록</div><div class="sw-sub">놀이 · 농담 · 별명 같은 장면에 한 줄 제목을 붙여 모아 둬요 · 답변마다 요약 AI 1회</div></div>
+                     <input type="checkbox" class="sw-sw" id="rphSetMoments" ${state.prefs.rpMomentNotes ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">지난 대화의 에피소드 모으기</div><div class="sw-sub">${
+                       momentFill?.roomId === room.id ? `모으는 중 · ${momentFill.done} / ${momentFill.total}묶음` : `지금 ${(room.rpMoments || []).length}줄 모여 있어요`
+                     }</div></div>
+                     <div style="display:flex;gap:6px;flex-wrap:wrap">${
+                       momentFill?.roomId === room.id
+                         ? '<button type="button" class="sw-btn" id="rphMomentStop">멈추기</button>'
+                         : [[200, '최근 200턴'], [500, '최근 500턴'], [0, '전체']].map(([n, l]) => `<button type="button" class="sw-btn" data-rph-momentfill="${n}">${l}</button>`).join('')
+                     }<button type="button" class="sw-btn" id="rphMomentList">목록 보기</button></div>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">답변과 기억 맞춰 보기</div><div class="sw-sub">새 답변이 기억과 어긋난 곳을 찾아 고칠지 물어봐요 · 답변마다 요약 AI 1회</div></div>
+                     <input type="checkbox" class="sw-sw" id="rphSetProof" ${state.prefs.rpProof ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">찾으면 바로 고치기</div><div class="sw-sub">어긋난 곳을 묻지 않고 고친 뒤 되돌리기를 남겨요</div></div>
+                     <input type="checkbox" class="sw-sw" id="rphSetProofAuto" ${state.prefs.rpProofAuto ? 'checked' : ''}>
+                   </div>
                  </div>`
               : `<div class="sw-sec-h"><span>API 요금 줄이기</span></div>
                  <div class="sw-grp">
@@ -9632,13 +9865,6 @@
                        <div class="sw-sub">기억 정리 시 현재 상황을 처음부터 다시 쓰지 않고 실제로 달라진 부분만 갱신해 출력 토큰을 줄입니다</div>
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetEcoDelta" ${state.prefs.rpEconomyDelta ? 'checked' : ''}>
-                   </div>
-                   <div class="sw-row">
-                     <div class="sw-rm">
-                       <div class="sw-t">분량 초과 시 관련도·토큰 예산 기반 선별</div>
-                       <div class="sw-sub">저장된 전체 기억은 보존하고 매 턴 현재 입력과 관련된 기억과 최근 사건만 예산 안에서 전달합니다</div>
-                     </div>
-                     <input type="checkbox" class="sw-sw" id="rphSetEcoSmart" ${(state.prefs.rpMemorySelectionMode || 'smart') !== 'all' ? 'checked' : ''}>
                    </div>
                    <div class="sw-row">
                      <div class="sw-rm">
@@ -9747,7 +9973,7 @@
               <span>사용법</span>
             </button>
             ${sideTabHtml('settings', RPH_MAC_ICONS.sliders, '설정')}
-            <div class="rph-sw-ver" id="rphLiveVerText">RP 도우미 v3.1.12 / ${esc(saveStateText)}</div>
+            <div class="rph-sw-ver" id="rphLiveVerText">RP 도우미 v3.1.13 / ${esc(saveStateText)}</div>
           </aside>
 
           <div class="rph-sw-main" style="position:relative">
@@ -9848,7 +10074,7 @@
       const setVerSaved = (label = '자동 저장됨') => {
         saveStateText = label;
         const el = $('rphLiveVerText');
-        if (el) el.textContent = `RP 도우미 v3.1.12 / ${label}`;
+        if (el) el.textContent = `RP 도우미 v3.1.13 / ${label}`;
       };
 
       const syncThreadsDraftFromDom = () => {
@@ -9879,17 +10105,22 @@
         let prefsDirty = false;
 
         if (curTab === 'check') {
-          if ($('rphSwMaster')) room.rpMemoryEnabled = $('rphSwMaster').checked;
-          if ($('rphSwCards')) room.rpFlags.useSummaryCards = $('rphSwCards').checked;
-          if ($('rphSwSit')) room.rpFlags.useSituation = $('rphSwSit').checked;
-          if ($('rphSwRecentBridge')) room.rpFlags.useRecentBridge = $('rphSwRecentBridge').checked;
-          if ($('rphSwRel')) room.rpFlags.useRelations = $('rphSwRel').checked;
-          if ($('rphSwLore')) room.rpFlags.useLorebook = $('rphSwLore').checked;
-          if ($('rphSwNote')) {
+          // 전달이 꺼져 있으면 항목 스위치도 꺼져 보인다. 화면에 보이는 값이 아니라 사용자가 바꾼 것만 저장한다
+          const touched = (id) => {
+            const el = $(id);
+            if (!el || el.disabled || el.checked === el.defaultChecked) return false;
+            el.defaultChecked = el.checked;
+            return true;
+          };
+          if (touched('rphSwMaster')) room.rpMemoryEnabled = $('rphSwMaster').checked;
+          for (const [id, flag] of [['rphSwCards', 'useSummaryCards'], ['rphSwSit', 'useSituation'], ['rphSwRecentBridge', 'useRecentBridge'], ['rphSwRel', 'useRelations'], ['rphSwLore', 'useLorebook']]) {
+            if (touched(id)) room.rpFlags[flag] = $(id).checked;
+          }
+          if (touched('rphSwNote')) {
             room.rpFlags.useUserNote = $('rphSwNote').checked;
             room._userNoteExplicitlyMuted = !$('rphSwNote').checked;
           }
-          if ($('rphSwRoomAuto')) {
+          if (touched('rphSwRoomAuto')) {
             const on = $('rphSwRoomAuto').checked;
             room.rpAutoPaused = !on;
             if (on) {
@@ -9907,7 +10138,7 @@
               prefsDirty = true;
             }
           }
-          if ($('rphSwCommonRules')) {
+          if (touched('rphSwCommonRules')) {
             state.prefs.commonRules = {
               ...L.DEFAULT_COMMON_RULES_CFG,
               ...(state.prefs.commonRules || {}),
@@ -10490,6 +10721,12 @@
           await collectRphDraft({ updateRoomUi: true });
           paintRph();
         });
+        document.querySelectorAll('[data-rph-sentlist]').forEach((b) => {
+          b.onclick = () => {
+            sentListView = sentListView === b.dataset.rphSentlist ? '' : b.dataset.rphSentlist;
+            paintRph();
+          };
+        });
         document.querySelectorAll('[data-rph-preview]').forEach((b) => {
           b.onclick = async () => {
             await collectRphDraft();
@@ -10547,6 +10784,10 @@
           mem.userLockedFields.eventLog = !mem.userLockedFields.eventLog;
           await S.saveRoom(room);
           paintRph();
+        });
+        $('rphMemHistory')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          openMemoryHistoryModal(room, () => paintRph());
         });
         $('rphMemGoAutoSet')?.addEventListener('click', async () => {
           await collectRphDraft();
@@ -10706,6 +10947,10 @@
           downloadBlobFile(JSON.stringify(packObj, null, 2), `자료집팩_${safeTitle}.json`, 'application/json;charset=utf-8');
           toast('자료집 팩(.json)을 내보냈습니다.');
         });
+        $('rphBtnLoreConvert')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          openLoreConvertModal({ room, story, onReturn: () => paintRph() });
+        });
         $('rphBtnAddLore')?.addEventListener('click', async () => {
           await collectRphDraft();
           loreSearchQ = '';
@@ -10733,6 +10978,10 @@
         $('rphCogMasterToggle')?.addEventListener('change', async () => {
           await collectRphDraft({ updateRoomUi: true });
           paintRph();
+        });
+        $('rphBtnProfileFill')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          openProfileFillModal({ room, story, onReturn: () => paintRph() });
         });
         $('rphBtnRunCogNow')?.addEventListener('click', async () => {
           await collectRphDraft();
@@ -10915,6 +11164,9 @@
           await collectRphDraft();
           window.removeEventListener('keydown', onRphKeyDown);
           openRewriteModal((room.turns || []).length - 1, rwDirDraft);
+        });
+        document.querySelectorAll('[data-rph-verdiff]').forEach((b) => {
+          b.onclick = () => openVersionDiffModal(room.turns[Number(b.dataset.rphVerdiff)], () => paintRph());
         });
         document.querySelectorAll('[data-rph-pick-ver]').forEach((b) => {
           b.onclick = async () => {
@@ -11528,6 +11780,7 @@
         });
         $('rphBtnResetRoomMem')?.addEventListener('click', async () => {
           if (!confirm('이 방의 RP 도우미 기억과 자료집을 모두 비울까요? (채팅 대화 내용은 지워지지 않습니다)')) return;
+          await RT.saveCheckpoint(room, room.rpMemory, null, 'reset');
           room.rpMemory = RP.createEmptyMemory();
           room.lorebook = [];
           room.characterSlots = [];
@@ -11652,6 +11905,27 @@
           await S.saveRoom(room);
           paintRph();
         });
+        for (const [id, key] of [['rphSetMoments', 'rpMomentNotes'], ['rphSetProof', 'rpProof'], ['rphSetProofAuto', 'rpProofAuto']]) {
+          $(id)?.addEventListener('change', async (e) => {
+            state.prefs[key] = Boolean(e.target.checked);
+            await savePrefs();
+          });
+        }
+        document.querySelectorAll('[data-rph-momentfill]').forEach((b) => {
+          b.onclick = () => {
+            if (!canRunAuxiliarySummary()) return toast('요약 맡길 AI를 API로 연결해야 모을 수 있어요.', 'warn');
+            startMomentFill({ room, story, lastN: Number(b.dataset.rphMomentfill), onChange: () => { if (curTab === 'settings' && setSub === 'memo' && $('rphSetMoments')) paintRph(); } });
+          };
+        });
+        $('rphMomentStop')?.addEventListener('click', () => { if (momentFill) momentFill.stop = true; });
+        $('rphMomentList')?.addEventListener('click', () => {
+          openModal(
+            `<div class="modal-sheet wide rp-hist"><div class="modal-header"><h2>작은 에피소드 ${(room.rpMoments || []).length}줄</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div><div class="modal-content"><div class="rp-sent-list">${
+              (room.rpMoments || []).slice().reverse().map((m) => `<div><em>${Math.max(0, room.turns.findIndex((t) => t.id === m.turnId))}턴</em><span>${esc(m.title)}</span></div>`).join('') || '<p class="rp-hist-empty">아직 모인 에피소드가 없어요.</p>'
+            }</div></div></div>`,
+            { key: 'rp_moments', onReturn: () => paintRph() }
+          );
+        });
         $('rphSetStaleThreads')?.addEventListener('change', async (e) => {
           state.prefs.rpStaleThreadsHint = Boolean(e.target.checked);
           await savePrefs();
@@ -11663,11 +11937,6 @@
         $('rphSetEcoDelta')?.addEventListener('change', async (e) => {
           state.prefs.rpEconomyDelta = Boolean(e.target.checked);
           await savePrefs();
-        });
-        $('rphSetEcoSmart')?.addEventListener('change', async (e) => {
-          state.prefs.rpMemorySelectionMode = e.target.checked ? 'smart' : 'all';
-          await savePrefs();
-          paintRph();
         });
         $('rphBtnAdvBackup')?.addEventListener('click', () => {
           const backupObj = RP.buildRpHelperBackupJson({ room, story, persona });
@@ -14892,16 +15161,6 @@
         renderActiveChatRoom();
       }
     });
-    $('btnResumeAmbientHeader')?.addEventListener('click', async () => {
-      const p = state.prefs;
-      if (!p.ambientSound || p.ambientSound === 'off') return;
-      await FX.AmbientAudio?.play?.(p.ambientSound, Number(p.ambientVolume) || 0.35);
-      syncAmbientResumeHeaderBtn();
-      if (state.drawerOpen) renderChatDrawer();
-    });
-    FX.AmbientAudio?.onStateChange?.(() => {
-      syncAmbientResumeHeaderBtn();
-    });
     $('btnCloseRoomSearch')?.addEventListener('click', () => {
       $('chatFindBar').hidden = true;
       state.roomMsgSearch = '';
@@ -15675,7 +15934,7 @@
           } else if (t.replies?.[t.activeIdx || 0]) {
             t.replies[t.activeIdx || 0].content = val;
           }
-          RP.reconcileMemoryAfterTurnMutation(room, ti, role === 'user' ? 'edit_user' : 'edit_ai');
+          await reconcileMemory(room, ti, role === 'user' ? 'edit_user' : 'edit_ai');
           await S.saveRoom(room);
         }
         state.editingMsg = null;
@@ -15697,7 +15956,7 @@
         t.user = t.user || {};
         t.user.content = val;
         state.editingMsg = null;
-        RP.reconcileMemoryAfterTurnMutation(room, ti, 'edit_user');
+        await reconcileMemory(room, ti, 'edit_user');
         await S.saveRoom(room);
         await executeChatTurn({ rerollTurnIdx: ti });
         return;
@@ -15858,7 +16117,7 @@
 
       // 삭제 범위는 네 가지로 구분한다: 답변 한 버전, 내 메시지, 턴 전체, 여기부터 끝까지
       const finishDeletion = async (ti, kind) => {
-        RP.reconcileMemoryAfterTurnMutation(room, ti, kind);
+        await reconcileMemory(room, ti, kind);
         state.editingMsg = null;
         upsertRoomInState(await S.saveRoom(room));
         renderSidebarAndCounts();
@@ -15952,7 +16211,7 @@
           cloned.characterSlots = [];
           cloned.extraRules = [];
         } else {
-          RP.reconcileMemoryAfterTurnMutation(cloned, ti + 1, 'branch');
+          await reconcileMemory(cloned, ti + 1, 'branch', await RT.listCheckpoints(room.id));
         }
         const created = await S.saveRoom(cloned);
         await refreshRooms();
@@ -16222,6 +16481,16 @@
         closePopover();
         return;
       }
+      if (window.DearestTranscript?.isOpen()) {
+        e.preventDefault();
+        window.DearestTranscript.close();
+        return;
+      }
+      if (window.DearestAmbient?.isOpen()) {
+        e.preventDefault();
+        window.DearestAmbient.close();
+        return;
+      }
       // 4) 모달 스택 (최상단 1개만 순차 닫기)
       const mod = $('modalRoot');
       if (mod && !mod.hidden) {
@@ -16264,6 +16533,8 @@
     const hasLayer = () =>
       ['lightboxRoot', 'popoverRoot', 'modalRoot'].some((id) => $(id) && !$(id).hidden) ||
       Boolean(FX.Painter?.hasOpenOverlay?.()) ||
+      Boolean(window.DearestAmbient?.isOpen()) ||
+      Boolean(window.DearestTranscript?.isOpen()) ||
       (state.drawerOpen && state.nav === 'chatroom') ||
       Boolean(state.editingMsg) ||
       Boolean($('appShell')?.classList.contains('mobile-side-open'));
@@ -17313,7 +17584,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.4.1')
+        .register('./sw.js?v=5.5.0')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

@@ -105,6 +105,8 @@ test('빠른 창은 저장량을 전송량처럼 보여 주지 않는다', async
   const head = page.locator('#crsQuickPop .sq-head-t small');
   await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => /rp.?quick|btnRpHelper|btnRoomRp/i.test(b.id))?.click());
   if (!(await head.count())) test.skip(true, '빠른 창 버튼을 찾지 못함');
-  await expect(head).toContainText('관련 기억만 골라 전송');
-  await expect(head).not.toContainText('/ 100,000자');
+  const [, sent, stored] = (await head.textContent()).match(/^([\d,]+) \/ 100,000자 · 저장 ([\d,]+)자/).map((v) => Number(String(v).replace(/,/g, '')));
+  expect(sent).toBeGreaterThan(90000);
+  expect(sent).toBeLessThanOrEqual(100000);
+  expect(stored).toBeGreaterThan(150000);
 });
