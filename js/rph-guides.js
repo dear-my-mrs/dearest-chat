@@ -282,6 +282,7 @@
 
   global.DearestRphGuides = {
     use: (fn) => { prefs = fn; },
+    prefs: () => prefs() || {},
     BASE,
     CATALOG: SRC.catalog,
     DEFAULTS,

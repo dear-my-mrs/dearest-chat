@@ -1022,6 +1022,7 @@
       useFeelings: f.useFeelings !== false,
       useSpeech: f.useSpeech !== false,
       useFacts: f.useFacts !== false,
+      autoCharacters: f.autoCharacters === true,
     };
   }
 
@@ -1039,6 +1040,8 @@
   const isSendableCard = (c) => Boolean(c && ((c.enabled !== false && !c.excluded) || c.manual) && (c.title || c.summary));
   const cardRank = (c) => (c.pinned ? 2 : c.manual ? 1 : 0);
 
+  // 등장인물 프로필 전달은 원본처럼 모든 방에 같이 적용된다
+  const rosterOn = () => global.DearestRphGuides?.prefs?.().rpRosterOff !== true;
   // 보낼 때 쓰는 기억. 꺼 둔 관계와 꺼 둔 항목은 저장만 하고 보내지 않는다
   function sentMemory(room) {
     let mem = ensureRichMemory(room?.rpMemory);
@@ -1046,14 +1049,18 @@
     // 켜진 자료집 팩의 호칭·말투 카드도 호칭 규칙으로 쓴다
     const fromLore = f.useSpeech && f.useLorebook ? LP.speechRows(room, mem.speechRows || []) : [];
     if (fromLore.length) mem = { ...mem, speechRows: [...(mem.speechRows || []), ...fromLore] };
+    // 인물 기록 전체를 꺼도 등장인물 프로필은 따로 켜고 끈다. 이름과 별칭은 장면의 인물을 알아보는 데 쓰므로 남긴다
+    if (!f.useRelations) f.useFacts = f.useSpeech = f.useFeelings = false;
     const offRel = (r) => r && (r.enabled === false || !f.useFeelings);
-    if (!mem.relations.some(offRel) && f.useSituation && f.useSummaryCards && f.useThreads && f.useTimeline && f.useSpeech && f.useFacts) return mem;
+    const roster = rosterOn();
+    if (roster && !mem.relations.some(offRel) && f.useSituation && f.useSummaryCards && f.useThreads && f.useTimeline && f.useSpeech && f.useFacts) return mem;
     const v = { ...mem };
+    if (!roster) v.actors = (mem.actors || []).map((a) => (a ? { ...a, role: '', profile: '' } : a));
     if (!f.useSituation) v.currentSituation = '';
     if (!f.useSummaryCards) v.eventLog = '';
     if (!f.useThreads) Object.assign(v, { threadsList: [], foreshadowing: '' });
     if (!f.useTimeline) Object.assign(v, { timelineList: [], timeline: '' });
-    if (!f.useFacts) Object.assign(v, { facts: [], actors: [] });
+    if (!f.useFacts) v.facts = [];
     if (!f.useSpeech) v.speechRows = [];
     const spoken = speechPairs(v);
     v.relations = mem.relations.map((r) => (r && !f.useSpeech ? { ...r, speech: '' } : r)).map((r) => (r && !f.useFacts ? { ...r, knows: '', secrets: '' } : r)).map((r) => (offRel(r) ? { ...r, relation: '', trajectory: '', unresolved: '' } : r)).filter((r) => r && (r.relation || r.trajectory || r.unresolved || r.knows || r.secrets || (r.speech && !spoken.has(pairKeyOf(r)))));
@@ -1597,7 +1604,7 @@
 
   // 전체 전달에서 앞쪽에 고정해 둘 기억 묶음을 만든다. 한 번 만든 묶음은 room._rpFullBase에 두고 같은 글을 계속 쓴다.
   // 사용자가 지운 기억이 남지 않도록, 묶음에 든 항목이 하나라도 사라지면 다시 만든다.
-  function buildFullMemoryBase(room, mem, { flags, useEnPack, userName, cards, memoryLines, lore, milestone, bucket, cap, header, footer }) {
+  function buildFullMemoryBase(room, mem, { flags, useEnPack, userName, factOf = null, cards, memoryLines, lore, milestone, bucket, cap, header, footer }) {
     let packed = false;
     const entries = [];
     const add = (sec, key, line, extra = {}) => entries.push({ sec, key: `${sec}:${key}`, line, hash: tinyHash(line), ...extra });
@@ -1615,7 +1622,7 @@
       }
       for (const f of mem.facts || []) {
         if (!f || f.enabled === false || !f.statement) continue;
-        const t = factLine(mem, f, useEnPack, today);
+        const t = factOf ? factOf(f) : factLine(mem, f, useEnPack, today);
         if (t.packed) packed = true;
         add('fact', f.id || tinyHash(f.statement), `- ${t.text}`, { pin: f.pinned || f.userEdited, live: isLive(f.updatedTurn) });
       }
@@ -1647,7 +1654,7 @@
     const limit = Math.max(2000, cap, stateChars ? Math.round(stateChars * 1.5) + 1500 : 0);
     const tlRows = flags.useSituation ? timelineRows(mem) : [];
     const foldTl = tlRows.length > 0 && sizeOf(list) > limit; // 원본처럼 전부 들어가지 않을 때만 연표를 목차로 바꿔 먼저 담는다
-    const sig = tinyHash(JSON.stringify([foldTl ? 'state-first-4' : 'state-first-3', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash), list.map((e) => (e.line.match(/\(지금 (?:만|생후) \d+[^)]*\)/g) || []).join()).filter(Boolean)]));
+    const sig = tinyHash(JSON.stringify([foldTl ? 'state-first-4' : 'state-first-3', bucket, cap > 0 ? Math.round(cap / 20000) : 0, factOf ? { ...flags, pick: 1 } : flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash), list.map((e) => (e.line.match(/\(지금 (?:만|생후) \d+[^)]*\)/g) || []).join()).filter(Boolean)]));
     const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
 
     let snap = room?._rpFullBase;
@@ -1851,6 +1858,12 @@
       mem?.currentSituation || '',
     ].join('\n');
     const activeActors = detectActiveSceneActorSet(mem, ctx, sceneCorpus);
+    // 골라서 보내기: 지금 장면과 관련된 인지만 자세히, 나머지는 누가 알고 모르는지만 한 줄로 넣는다
+    const C = global.DearestRphCog;
+    const pickTurn = countConfirmedRoomTurns(room) + 1;
+    const pick = mem?.factPick === 'pick' && mem.facts.length ? C.context(mem, { scene: previousReply, draft: currentInput, sticky: C.stickyAt(room, pickTurn) }) : null;
+    const pickedFact = (f) => Boolean(pick?.full.has(String(f.id)) && !f.pinned);
+    const lineOfFact = (f, full = f.pinned) => (pick && !full ? { text: C.briefLine(f), packed: false } : factLine(mem, f, useEnPack, today));
 
     // ---------- 지금 장면과 이어지는 지난 기억 찾기 ----------
     const summaryCardList = mem && flags.useSummaryCards ? (mem.summaryCards || []).filter(isSendableCard) : [];
@@ -1890,7 +1903,7 @@
     // 상한에 밀려 빠진 인물 프로필과 확정 사실도 같은 방법으로 찾는다. 여기서는 이름도 단서로 쓴다
     const peopleLines = [];
     const today = mem ? storyToday(room, mem) : null;
-    if (mem && flags.useRelations) {
+    if (mem) {
       for (const a of mem.actors || []) if (a?.name && !a.isPlayer && (a.role || a.profile)) peopleLines.push({ id: `actor_${a.name}`, text: `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${withAge([a.role, a.profile].filter(Boolean).join(' / '), today)}` });
       for (const f of mem.facts || []) if (f?.statement && f.enabled !== false) peopleLines.push({ id: `fact_${f.id || f.statement}`, text: `- ${factLine(mem, f, useEnPack, today).text}`, find: `${f.title || ''} ${f.statement}` });
     }
@@ -2102,6 +2115,7 @@
             flags,
             useEnPack,
             userName: ctx.userName,
+            factOf: pick && lineOfFact,
             cards: summaryCardList,
             memoryLines,
             lore: { cards: loreCards, line: loreLine, rank: () => LP.rank(loreCards, [recallHintText, ...(querySegments || []).map((q) => q?.text || '')].join('\n') || sceneCorpus, { near: RA?.nearLore?.(room), all: true }) },
@@ -2125,6 +2139,7 @@
           all: isSendAll,
           pol: resolvedPolicy,
           fl: flags,
+          ...(pick ? { pick: 1 } : {}),
           cap: isSendAll ? mainCharCap : 0,
           base: isSendAll ? tinyHash(`${baseText}|${full.changedText}|${mem.currentSituation}|${openThreadText}`) : 0,
           pins: (mem.summaryCards || [])
@@ -2261,7 +2276,7 @@
           if (baseFacts.length && stableRemTok > 45) {
             const fLines = [];
             for (const f of baseFacts.slice(-14)) {
-              const fObj = factLine(mem, f, useEnPack, today);
+              const fObj = lineOfFact(f);
               if (fObj.packed) snapEnUsed = true;
               const ln = `  - ${fObj.text}`;
               const lt = estimateMemoryTokens(ln);
@@ -2459,12 +2474,25 @@
         }
 
         const deltaFacts = (mem.facts || []).filter(
-          (f) => f && f.enabled !== false && f.statement && Number(f.updatedTurn) > stableMilestoneTurn
+          (f) => f && f.enabled !== false && f.statement && Number(f.updatedTurn) > stableMilestoneTurn && !pickedFact(f)
         );
+        const nowFacts = pick ? mem.facts.filter((f) => f && f.enabled !== false && f.statement && pickedFact(f)) : [];
+        if (nowFacts.length) {
+          const lines = [];
+          for (const f of nowFacts) {
+            const fObj = lineOfFact(f, true);
+            const lt = estimateMemoryTokens(fObj.text) + 3;
+            if (lt + 10 > deltaAvailTok) continue;
+            if (fObj.packed) usedAnyEnPack = true;
+            lines.push(`  - ${fObj.text}`);
+            deltaAvailTok -= lt;
+          }
+          if (lines.length) deltaParts.push(`- 지금 장면과 관련된 인지 (자세히):\n${lines.join('\n')}`);
+        }
         if (deltaFacts.length && deltaAvailTok > 30) {
           const dfLines = [];
           for (const f of isSendAll ? deltaFacts : deltaFacts.slice(-6)) {
-            const fObj = factLine(mem, f, useEnPack, today);
+            const fObj = lineOfFact(f);
             if (fObj.packed) usedAnyEnPack = true;
             const ln = `  - ${fObj.text}`;
             const lt = estimateMemoryTokens(ln);
@@ -2559,6 +2587,7 @@
       const totalSentCards = baseCardIds.size + (cachedSnap?.importantCardCount || 0) + (cachedSnap?.recentCardCount || 0) + pickedDeltaCards.length;
       const totalInjectedTok = baseTok + stableWrappedTok + deltaWrappedTok;
       const splitMetrics = {
+        ...(pick ? { factPick: { turn: pickTurn, fresh: pick.fresh } } : {}),
         mode: isSendAll ? 'all' : 'smart_hybrid_d',
         overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
         tokenBudget: isSendAll ? 0 : effectiveTokenBudget,
@@ -2679,7 +2708,7 @@
       }
 
       // [2] 인물별 관계·호칭·인지 경계 선별 (장면 인물은 상세, 비등장 인물은 1줄 축약, 쿼터 26% 이내 수납)
-      if (flags.useRelations) {
+      {
         if (Array.isArray(mem.actors) && mem.actors.length) {
           const validActors = mem.actors.filter((a) => a && a.name && !a.isPlayer && (a.role || a.profile));
           const actorLines = [];
@@ -2771,7 +2800,7 @@
           const validFacts = mem.facts.filter((f) => f && f.enabled !== false && f.statement);
           const chosenFacts = [];
           for (const f of validFacts) {
-            const fLine = `  - ${factLine(mem, f, useEnPack, today).text}`;
+            const fLine = `  - ${lineOfFact(f, f.pinned || pickedFact(f)).text}`;
             const fActors = [...O.KNOW.flatMap(([k]) => (f[k] || []).map((x) => x?.who || x)), ...((f.concealments || []).flatMap((c) => [c?.hider, c?.target]))]
               .map((x) => String(x || '').trim().toLowerCase())
               .filter(Boolean);
@@ -2792,9 +2821,7 @@
 
       if (!omitStaticRoomAssets) {
         if (flags.useCharacterSlots && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
-          const fixedCharSlots = room.characterSlots.filter(
-            (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
-          );
+          const fixedCharSlots = C.charactersFor(room).fixed;
           if (fixedCharSlots.length) {
             const body = fixedCharSlots.map((cs) => `[${cs.title || '캐릭터'}]\n${cs.content.trim()}`).join('\n\n');
             storedChars += body.length;
@@ -3125,6 +3152,7 @@
     const totalInjectedTokens = mainTokensActual + subTokensActual;
 
     const metrics = {
+      ...(pick ? { factPick: { turn: pickTurn, fresh: pick.fresh } } : {}),
       mode: isSendAll ? 'all' : 'smart_budget',
       overflowPolicy: isSendAll ? 'all' : resolvedPolicy,
       tokenBudget: isSendAll ? 0 : effectiveTokenBudget,
@@ -3231,7 +3259,8 @@
     const spokenPairs = speechPairs(mem);
     const feelingChars = partChars(relOn, (r) => (r.relation || r.trajectory || r.unresolved ? [r.from, r.to, r.relation, r.trajectory, r.unresolved] : []));
     const speechChars = partChars(mem.speechRows, (r) => (r?.address || r?.reg || r?.note ? [r.from, r.to, r.address, r.reg, r.note] : [])) + partChars(rels.filter((r) => r.speech && !spokenPairs.has(pairKeyOf(r))), (r) => [r.speech]);
-    const factChars = partChars(mem.actors.filter((a) => a?.name && !a.isPlayer), (a) => (a.role || a.profile ? [a.name, a.role, a.profile] : [])) + partChars(mem.facts.filter((f) => f && f.enabled !== false && f.statement), (f) => [f.title, f.statement]) + partChars(rels, (r) => [r.knows, r.secrets]);
+    const rosterChars = partChars(mem.actors.filter((a) => a?.name && !a.isPlayer), (a) => (a.role || a.profile ? [a.name, a.role, a.profile] : []));
+    const factChars = partChars(mem.facts.filter((f) => f && f.enabled !== false && f.statement), (f) => [f.title, f.statement]) + partChars(rels, (r) => [r.knows, r.secrets]);
     const textChars = (s) => resolveEnPackedText(mem, s || '', useEnPack).text.trim().length;
     const stateChars = textChars(mem.currentSituation);
     const logChars = textChars(mem.eventLog);
@@ -3303,6 +3332,7 @@
       (masterOn && flags.useThreads ? threadChars : 0) +
       (masterOn && flags.useTimeline ? timelineChars : 0) +
       (masterOn && flags.useRelations ? relChars : 0) +
+      (masterOn && rosterOn() ? rosterChars : 0) +
       (masterOn && flags.useCharacterSlots ? charSlotChars : 0) +
       (masterOn && flags.useExtraRules ? extraRuleChars : 0) +
       (flags.useUserNote ? noteChars : 0);
@@ -3324,6 +3354,8 @@
       feelingChars,
       speechChars,
       factChars,
+      rosterChars,
+      rosterOn: rosterOn(),
       threadsTotal: mem.threadsList.length,
       threadsOpen: mem.threadsList.filter((t) => t.status !== 'closed' && t.enabled !== false).length,
       timelineCount: mem.timelineList.length,
@@ -4654,11 +4686,15 @@
         lorebook: opts?.lorebook || [],
         turn: Number(totalTurns) || 0,
         from: Number(fromTurn) || 0,
+        cutoff: String(opts?.cutoff || totalTurns || ''),
+        bundle: opts?.bundle || 'unified',
         keepDetail,
         birthOf,
         saveEn: tryStoreEnPair,
       });
-      const next = { ...prevMem, ...applied, enPackMap: nextEnPackMap };
+      const { held, ...fields } = applied;
+      const next = { ...prevMem, ...fields, enPackMap: nextEnPackMap };
+      for (const d of ['A', 'C', 'F']) global.DearestRphCog.add(next, d, held[d]);
       if (allowObsMerge) applyBirths(parsed, opts?.births, next.actors, next.facts, totalTurns);
       return finishMemory(next);
     }
@@ -4957,7 +4993,7 @@
     if ((Number(b.lastMemorySummarizedTurn) || 0) < (Number(a.lastMemorySummarizedTurn) || 0) || (Number(b.lastObserveSummarizedTurn) || 0) < (Number(a.lastObserveSummarizedTurn) || 0)) return null;
     const out = { ...next };
     const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
-    for (const k of ['summaryCards', 'threadsList', 'timelineList', 'actors', 'facts', 'relations', 'speechRows']) {
+    for (const k of ['summaryCards', 'threadsList', 'timelineList', 'actors', 'facts', 'relations', 'speechRows', 'reviews', 'relationHeld', 'loreHeld']) {
       if (same(a[k], b[k])) continue;
       const idOf = (x) => x?.id || `${x?.from || ''}>${x?.to || ''}>${x?.name || x?.title || x?.statement || ''}`;
       const was = new Map((a[k] || []).map((x) => [idOf(x), x]));
@@ -4968,7 +5004,7 @@
       const have = new Set(out[k].map(idOf));
       for (const [id, x] of now) if (!was.has(id) && !have.has(id)) out[k].push(x);
     }
-    for (const k of ['currentSituation', 'eventLog', 'foreshadowing', 'timeline', 'userLockedFields']) if (!same(a[k], b[k])) out[k] = b[k];
+    for (const k of ['currentSituation', 'eventLog', 'foreshadowing', 'timeline', 'userLockedFields', 'heldResolved', 'relationHeldResolved', 'loreHeldResolved', 'heldQueue', 'factPick', 'factArchive', 'factHistory']) if (!same(a[k], b[k])) out[k] = b[k];
     return ensureRichMemory(out);
   }
 
@@ -5056,7 +5092,7 @@
         });
 
         let cut = null;
-        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, births, refs, userName, lorebook: LP.writable(room), onCut: (c) => (cut = c) });
+        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, births, refs, userName, cutoff: cutoffAt(room, totalTurns), lorebook: LP.writable(room), onCut: (c) => (cut = c) });
         const lastTurn = turns[turns.length - 1];
         const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
         if (lastRep?.messageId || lastTurn?.messageId) {
@@ -5293,7 +5329,7 @@
             if (res.usage.costUnknown) anyUnknown = true;
             else sumUsd += Number(res.usage.costUsd || 0);
           }
-          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { scope, births, refs, userName, lorebook: LP.writable(room) });
+          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { scope, births, refs, userName, cutoff: cutoffAt(room, seg.endRealTurn), bundle: preserveExisting ? 'unified' : 'rebuild', lorebook: LP.writable(room) });
         }
       } catch (err) {
         if (room) {
@@ -5405,7 +5441,7 @@
     return {
       instructionPrompt,
       baseMem,
-      parseOpts: { userName, lorebook: LP.writable(room), scope: scope === 'relations' ? 'observe' : scope },
+      parseOpts: { userName, cutoff: cutoffAt(room, countConfirmedRoomTurns(room)), bundle: 'external-rebuild', lorebook: LP.writable(room), scope: scope === 'relations' ? 'observe' : scope },
       transcriptTxt: R.applyMacros(transcriptTxt, ctx),
       realTurnCount: turns.filter((t) => !t?.prologue).length,
     };
@@ -6304,7 +6340,9 @@
         profile: String(a.profile || a.summary || a.note || a.description || '').trim(),
         isPlayer: Boolean(a.isPlayer || a.role === 'player' || a.kind === 'pc'),
         pinned: Boolean(a.pinned || a.locked),
-        userEdited: Boolean(a.origin === 'manual' || a.userEdited || a.identityLocked || a.automatic === false),
+        userEdited: Boolean(a.origin === 'manual' || a.userEdited || a.automatic === false),
+        identityLocked: Boolean(a.identityLocked),
+        ...((cogObj?.state?.present || []).includes?.(a.id) ? { present: true } : {}),
       });
     }
 
@@ -6372,7 +6410,7 @@
         reg,
         note,
         pinned: Boolean(sp.pinned || sp.locked),
-        userEdited: Boolean(sp.origin === 'manual' || sp.source === 'manual' || sp.manual === true || sp.userEdited),
+        userEdited: Boolean(sp.origin === 'manual' || sp.source === 'manual' || sp.manual === true || sp.userEdited || (sp.source && sp.source !== 'unified-ai')),
       });
       const rec = ensurePair(from, to);
       const rule = [address, reg, note].filter(Boolean).join(' / ');
@@ -6423,7 +6461,7 @@
       for (const c of rawConcealments) {
         if (!c || c.active === false || !c.factId || String(c.factId) !== String(f.id) || !nameById.has(c.holderId) || !nameById.has(c.targetId)) continue;
         const scope = String(c.scope || '').trim();
-        concs.push({ hider: resolveName('', c.holderId), target: resolveName('', c.targetId), strategy: scope || '숨김', scope, active: true });
+        concs.push({ hider: resolveName('', c.holderId), target: resolveName('', c.targetId), strategy: scope || '숨김', scope, active: true, ...(c.publicName ? { publicName: String(c.publicName) } : {}) });
       }
       const detailKnow = Object.fromEntries(O.KNOW.slice(1, 7).filter(([k]) => Array.isArray(f[k]) && f[k].length).map(([k]) => [k, f[k].map((x) => (typeof x === 'string' ? whoOf(x) : { ...x, who: whoOf(x) })).filter((x) => x && x.who !== '')]));
       const title = String(f.label || f.title || '').trim();
@@ -6431,6 +6469,7 @@
       facts.push({
         id: String(f.id || `fc_${idx + 1}`),
         ...(title && title !== stmt ? { title } : {}),
+        ...(f.type ? { type: String(f.type) } : {}),
         statement: stmt,
         knows: knowsNames,
         doesNotKnow: dkNames,
@@ -6555,7 +6594,17 @@
       useFacts: pol.cognitionEvery !== 0,
       useCharacterSlots: pol.characterEvery !== 0,
       useExtraRules: pol.extraEvery !== 0,
+      autoCharacters: r?.autoCharacterDetection === true,
     };
+  }
+
+  // 검토할 후보와 보류 기록은 원본 모양 그대로 옮긴다
+  function rphHeld(r, cog) {
+    const list = (v) => (Array.isArray(v) ? JSON.parse(JSON.stringify(v)) : []);
+    const out = { reviews: list(cog?.reviews) };
+    for (const [k, v] of [['heldResolved', cog?.heldResolved], ['factHistory', cog?.factHistory], ['relationHeld', r?.relationshipHeld], ['relationHeldResolved', r?.relationshipHeldResolved], ['loreHeld', r?.loreAutomation?.apiHeldProtected], ['loreHeldResolved', r?.loreAutomation?.apiHeldResolved]]) if (list(v).length) out[k] = list(v);
+    if (cog?.selectMode === 'pick') out.factPick = 'pick';
+    return out;
   }
 
   function parseRpHelperFile(rawText, fileName = '', { names = null } = {}) {
@@ -6642,6 +6691,8 @@
               content: body,
               alwaysOn: s.alwaysOn !== false,
               enabled: s.enabled !== false,
+              ...(s.autoPinned ? { autoPinned: true } : {}),
+              ...(s.autoExcluded ? { autoExcluded: true } : {}),
             });
           } else {
             extraRules.push({
@@ -6726,6 +6777,7 @@
             facts,
             speechRows,
             relations,
+            ...rphHeld(r, cog),
             userLockedFields: locked,
             memoryCursorMessageId,
             observeCursorMessageId,
@@ -6849,6 +6901,11 @@
     throw new Error('인식할 수 없는 RP 도우미 파일 형식입니다. (RP도우미_백업.json / 자료집 팩 / 재정리 JSON 지원)');
   }
 
+  // n번째 턴의 답변 번호. 크랙에서 온 턴이 아니면 턴 수를 적는다
+  const cutoffAt = (room, n) => {
+    const t = (Array.isArray(room?.turns) ? room.turns : []).filter(isCompletedTurn)[Number(n) - 1];
+    return String((t?.replies || [])[t?.activeIdx || 0]?.messageId || t?.messageId || n || '');
+  };
   const turnOfMessage = (room, id) => {
     const rows = (Array.isArray(room?.turns) ? room.turns : []).filter((t) => !t?.prologue);
     const is = (x) => x && String(x) === id;
@@ -6901,6 +6958,7 @@
     if (people('useFeelings') !== peopleWas('useFeelings')) out.relationshipConfig = { ...(src?.relationshipConfig || {}), enabled: people('useFeelings') };
     if (people('useSpeech') !== peopleWas('useSpeech')) out.speechConfig = { version: 1, ...(src?.speechConfig || {}), enabled: people('useSpeech') };
     if (diff('useLorebook')) out.loreConfig = { ...(src?.loreConfig || {}), enabled: now.useLorebook };
+    if (diff('autoCharacters')) out.autoCharacterDetection = now.autoCharacters;
     return out;
   }
 
@@ -7419,6 +7477,7 @@
     formatTimelineToText,
     reconcileMemoryAfterTurnMutation,
     rebaseOrganizedMemory,
+    cutoffAt,
     isCompletedTurn,
     countConfirmedRoomTurns,
     normalizeRpFlags,

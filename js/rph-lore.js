@@ -8,7 +8,7 @@
   const RT = global.DearestRpTools;
   const TD = global.DearestLoreTidy;
   const O = global.DearestOrganizer;
-  const { $, esc, trim, arr, fmt, CHEV, btn, tag, empty, match, sendSwitch, field, inp, ta, check, FOOT, DEL } = global.DearestRphMemory.kit;
+  const { $, esc, trim, arr, fmt, CHEV, btn, tag, empty, match, sendSwitch, field, inp, ta, check, FOOT, DEL, sheet: openSheet } = global.DearestRphMemory.kit;
   let app = null; // { state, S, openModal, closeModal, toast, download, backup, openGuides }
   let ctx = null; // { room, story, persona, flags, masterOn, manual, save, wire }
   let ui = null; // 펼친 팩과 카드, 찾던 말
@@ -84,7 +84,7 @@
     return `<div class="rm-bar"><span class="rm-grow">자료집 · 사용 자료 ${fmt(used)} / 총 ${fmt(total)}개 · 팩 ${fmt(packs.length)}개</span>${sendSwitch('rphLoreMasterToggle', ctx.flags.useLorebook)}</div>
       <div class="rm-bar"><div class="rm-acts">${btn('자료 팩 가져오기', 'packImport')}${btn('새 자료 팩', 'packNew')}${btn('글에서 자료 만들기', 'convert', '', '', ' id="rphBtnLoreConvert"')}${btn('자료집 지금 정리', 'tidy', '', '', `${ctx.manual ? ' disabled' : ''} title="${tip}"`)}</div></div>
       <div class="rm-filter"><div class="rm-filter-box"><input type="text" id="rphLoreFilter" value="${esc(ui.q)}" placeholder="자료 카드 이름 · 키워드 · 본문 찾기" aria-label="자료 카드 이름 · 키워드 · 본문 찾기" autocomplete="off">${ui.q ? '<button type="button" data-mem="clear" aria-label="검색어 지우기" title="지우기">×</button>' : ''}</div></div>
-      ${parts.filter(([, l]) => l.length).map(([t, l]) => `<section class="rm-group"><div class="rm-date"><b>${t}</b><small>${l.length}팩 · 펼치기와 사용 설정은 별개</small></div>${l.map(packHtml).join('')}</section>`).join('') || empty(q ? '검색어와 일치하는 자료 카드가 없어요.' : '자료집 팩이 없어요.')}`;
+      ${parts.filter(([, l]) => l.length).map(([t, l]) => `<section class="rm-group"><div class="rm-date"><b>${t}</b><small>${l.length}팩 · 펼치기와 사용 설정은 별개</small></div>${l.map(packHtml).join('')}</section>`).join('') || empty(q ? '검색어와 일치하는 자료 카드가 없어요.' : '자료집 팩이 없어요.')}${held.lore()}`;
   }
 
   function repaint() {
@@ -119,25 +119,7 @@
   }
 
   // ==================== 창 ====================
-  function sheet(title, desc, body, foot, save) {
-    app.openModal(
-      `<div class="modal-sheet wide rm-sheet"><div class="modal-header"><h2>${title}</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
-        <div class="modal-content">${desc ? `<div class="sub small">${desc}</div>` : ''}${body}</div>${foot ? `<div class="modal-footer">${foot}</div>` : ''}</div>`,
-      { key: 'rph-lore' }
-    );
-    const b = $('rmSave');
-    if (b && save) b.onclick = async () => {
-      if (b.disabled) return;
-      b.disabled = true;
-      try {
-        if ((await save()) === null) return void (b.disabled = false);
-        await app.closeModal({ force: true });
-      } catch (e) {
-        b.disabled = false;
-        app.toast(e.message, 'warn');
-      }
-    };
-  }
+  const sheet = (...a) => openSheet(app, 'rph-lore', ...a);
   const mark = () => JSON.stringify([ctx.room.lorebook, ctx.room.lorePacks, app.state.prefs.globalLorebook]);
   const guard = (was) => { if (mark() !== was) throw Error('편집 중 내용이 바뀌었습니다. 다시 열어 주세요.'); };
 
@@ -461,8 +443,12 @@
     if (busy) { const t = setInterval(async () => { if (!box.isConnected) return clearInterval(t); job = await TD.load(room); if (!TD.busy(room.id)) { busy = ''; resetCount(); clearInterval(t); } draw(); }, 1500); }
   }
 
+  // 보호 카드를 바꾸자는 제안은 인물 탭과 같은 목록으로 보여 준다
+  const held = global.DearestRphPeople.heldKit(() => ({ room: ctx.room, ui, app, cog: null, loreIds: new Set(packsNow().flatMap((p) => cardsIn(p).map((c) => String(c.id)))), commit, repaint }));
+
   // ==================== 누르기 ====================
   const ACT = {
+    ...held.ACT,
     fold(key) { if (ui.open.has(key)) ui.open.delete(key); else ui.open.add(key); repaint(); },
     clear() { ui.q = ''; repaint(); $('rphLoreFilter')?.focus(); },
     packNew: () => openPack(''),
@@ -490,6 +476,7 @@
     tidy: openTidy,
     enNew: (id) => openEntry(id),
     enEdit(arg) { const { p, c } = findCard(arg); if (c) openEntry(p.id, String(c.id)); },
+    async enDel(arg) { ACT.enEdit(arg); $('rmDel')?.click(); },
     async enFree(arg) {
       const { c } = findCard(arg);
       if (!c || !confirm('지금은 AI가 내용을 바꾸지 않아요. 풀면 AI가 다시 고치거나 지울 수 있어요.')) return;
@@ -516,7 +503,7 @@
 
   function html(next) {
     ctx = next;
-    if (ui?.roomId !== ctx.room.id) ui = { roomId: ctx.room.id, q: '', open: new Set([`lp-${LP.autoId(ctx.room)}`]) };
+    if (ui?.roomId !== ctx.room.id) ui = { roomId: ctx.room.id, q: '', open: new Set([`lp-${LP.autoId(ctx.room)}`]), limits: {} };
     return `<div class="rph-mem" id="rphLorePane">${inner()}</div>`;
   }
   function bind() {
@@ -532,5 +519,10 @@
     p.onchange = (e) => { const id = e.target.dataset?.packOn; if (id) setPackOn(id, e.target.checked).catch((err) => app.toast(err.message, 'warn')); };
     wireStatic();
   }
-  global.DearestRphLore = { use: (tools) => { app = tools; }, html, bind };
+  // 인물 탭에서 자료집 카드를 바로 연다
+  async function act(name, arg, jump) {
+    await jump('lore', '');
+    await ACT[name](arg);
+  }
+  global.DearestRphLore = { use: (tools) => { app = tools; }, html, bind, act };
 })(window);

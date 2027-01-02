@@ -128,12 +128,13 @@ test('인물 칸에서 나이를 고치면 다음 요청에 바로 들어가고 
   await page.evaluate(() => { const b = document.getElementById('btnRpHelperMonitor'); b.click(); });
   await page.locator('#qBtnOpenFullRph').click();
   await page.evaluate(() => document.querySelector('[data-rphtab="cognition"]').click());
-  const role = page.locator('[data-ract-role="0"]');
-  await expect(role).toBeVisible();
-  await role.fill('앞집 아이, 만 3세');
-  await role.press('Tab');
+  await page.locator('#rphPeoplePane [data-mem="acEdit"][data-arg="a"]').click();
+  await expect(page.locator('#rmWho')).toHaveValue(/앞집 아이, 다섯 살/);
+  await page.locator('#rmWho').fill('앞집 아이, 만 3세. 낯을 가린다.');
+  await page.locator('#rmSave').click();
+  await expect(page.locator('#rmSave')).toHaveCount(0);
   await page.evaluate(() => document.querySelector('.rph-sw-ticon[data-close-modal]').click());
-  await expect.poll(async () => (await storedRoom(page)).rpMemory.actors.map((a) => [a.role, Boolean(a.userEdited)])).toEqual([['앞집 아이, 만 3세', true], ['목수', false]]);
+  await expect.poll(async () => (await storedRoom(page)).rpMemory.actors.map((a) => [[a.role, a.profile].filter(Boolean).join(' '), Boolean(a.userEdited)])).toEqual([['앞집 아이, 만 3세. 낯을 가린다.', true], ['목수', false]]);
   const sent = await requestFor(page, api, '클로이와 놀았다.');
   expect(sent).toContain('앞집 아이, 만 3세');
   expect(sent).not.toContain('앞집 아이, 다섯 살');

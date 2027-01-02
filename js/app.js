@@ -863,6 +863,7 @@
   window.DearestRphGuides.use(() => state.prefs);
   window.DearestRphMemory.use({ state, S, openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), esc, uid: S.uid });
   window.DearestRphLore.use({ state, S, savePrefs: () => savePrefs(), openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), download: (...a) => downloadBlobFile(...a), backup: () => saveRphBackup(), openGuides: (id) => window.DearestRphSheets.openGuides('api', id) });
+  window.DearestRphPeople.use({ S, openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), download: (...a) => downloadBlobFile(...a), uid: S.uid });
   window.DearestRphSheets.use({ state, savePrefs: () => savePrefs(), openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), esc, uid: S.uid });
   async function reloadAllData() {
     const uidNow = S.currentUserId();
@@ -4118,6 +4119,8 @@
   // 자료 팩을 구분하지 못하던 때 가져온 방은 처음 열 때 한 번, 보관해 둔 원본에서 팩과 켜짐 상태를 찾아 넣는다
   const lorePacksDone = new Map();
   function upgradeLorePacks(room, snap = null) {
+    // 5.5.14의 자료집 정리는 보호 카드 변경 제안을 화면이 읽지 않는 곳에 적었다
+    if (room?.loreHeld?.length && room.rpMemory) { window.DearestRphCog.add(room.rpMemory, 'F', room.loreHeld); delete room.loreHeld; S.saveRoom(room).catch((e) => console.warn('[RP 도우미] 보류 제안 옮기기', e)); }
     if (!room?.sourceChatId) return null;
     if (!lorePacksDone.has(room.id)) {
       lorePacksDone.set(room.id, (async () => {
@@ -4127,7 +4130,7 @@
         await relink();
       })().catch((e) => { lorePacksDone.delete(room.id); console.warn('[RP 도우미] 자료 팩 나누기', e); }));
     }
-    return lorePacksDone.get(room.id).then(() => { if (snap && room.lorePacks) Object.assign(snap, { lorebook: room.lorebook, lorePacks: room.lorePacks }); });
+    return lorePacksDone.get(room.id).then(() => { if (!snap) return; if (room.lorePacks) Object.assign(snap, { lorebook: room.lorebook, lorePacks: room.lorePacks }); Object.assign(snap, { characterSlots: room.characterSlots, rpFlags: room.rpFlags }); if (snap.rpMemory && room.rpMemory?.factPick) snap.rpMemory.factPick = room.rpMemory.factPick; });
   }
 
   function renderActiveChatRoom({ scrollToBottom = false } = {}) {
@@ -5128,6 +5131,8 @@
         isContinue,
       });
       if (payloadRoomSnap._rpFullBase) room._rpFullBase = payloadRoomSnap._rpFullBase;
+      const factPick = payload.memoryCarrierMeta?.metrics?.factPick;
+      if (factPick) window.DearestRphCog.keepFresh(room, factPick.turn, factPick.fresh);
       // 앱이 닫혀도 돌아와서 받을 수 있게 답변 번호를 방에 적어 둔다
       if (relayResumeId) repObj.relayJob = relayResumeId;
       Object.assign(payload, {
@@ -6356,7 +6361,7 @@
         return;
       }
       try {
-        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births, refs, userName, lorebook: window.DearestLorePacks.writable(room) });
+        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births, refs, userName, cutoff: RP.cutoffAt(room, totalTurns), lorebook: window.DearestLorePacks.writable(room) });
         await RT.saveCheckpoint(room, prevMem, nextMem, 'paste');
         room.rpMemory = nextMem;
         RP.settleLore(room);
@@ -7632,16 +7637,13 @@
     const GDS = window.DearestRphGuides;
     let curTab = legacyTabAlias[initialTab] || initialTab || 'check';
     let memSub = 'state'; // 기억 탭은 항상 '현재 상황'(state)으로 기본 진입!
-    let cogSub = 'people'; // people | speech | relationships | chars
-    let factEditId = ''; // 누가 아는지 고치고 있는 사실
-let cogViewMode = 'list'; // list | dossier | graph
+    let cogSub = 'people'; // people | speech | relationships | chars | review
     let bridgeSub = 'tuning'; // tuning | notes | rewrite | prev
     let setSub = initialTab === 'settings_adv' ? 'adv' : 'link'; // link | auto | send | memo | adv
     let runScopeMenuOpen = false;
     let rphWinPos = null; // PC 전용 창 드래그/리사이즈 좌표 (모바일에서는 미적용)
     let threadFilter = 'open'; // open | closed | all
     let threadTextMode = false;
-    let loreSearchQ = '';
     let oocFilterCat = '전체';
     let oocSearchQ = '';
     let cardSearchQ = '';
@@ -7925,65 +7927,6 @@ let cogViewMode = 'list'; // list | dossier | graph
         }`;
     };
 
-    const renderRelationshipGraphSvg = (rels, centerName) => {
-      const active = (rels || []).filter((r) => r && (r.from || r.to));
-      if (!active.length) {
-        return `<div class="sw-sub" style="padding:18px;text-align:center">아직 표시할 인물 관계 데이터가 없습니다.</div>`;
-      }
-      const names = new Set([centerName]);
-      active.forEach((r) => {
-        if (r.from) names.add(r.from.trim());
-        if (r.to) names.add(r.to.trim());
-      });
-      const others = [...names].filter((n) => n && n !== centerName).slice(0, 10);
-      const W = 540;
-      const H = 320;
-      const cx = W / 2;
-      const cy = H / 2;
-      const rx = 185;
-      const ry = 112;
-      const posMap = new Map([[centerName, { x: cx, y: cy, isCenter: true }]]);
-      others.forEach((nm, i) => {
-        const ang = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, others.length);
-        posMap.set(nm, { x: Math.round(cx + rx * Math.cos(ang)), y: Math.round(cy + ry * Math.sin(ang)), isCenter: false });
-      });
-
-      const edgesSvg = active
-        .map((r) => {
-          const p1 = posMap.get((r.from || '').trim());
-          const p2 = posMap.get((r.to || centerName).trim());
-          if (!p1 || !p2 || p1 === p2) return '';
-          const mx = Math.round((p1.x + p2.x) / 2);
-          const my = Math.round((p1.y + p2.y) / 2);
-          const shortLbl = String(r.speech || r.relation || '').slice(0, 14);
-          return `
-            <line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" stroke="var(--win-border)" stroke-width="1.6" />
-            ${
-              shortLbl
-                ? `<rect x="${mx - 44}" y="${my - 10}" width="88" height="19" rx="6" fill="var(--panel-2)" stroke="var(--border-subtle)" />
-                   <text x="${mx}" y="${my + 3}" text-anchor="middle" font-size="10.5" fill="var(--label-2)">${esc(shortLbl)}</text>`
-                : ''
-            }`;
-        })
-        .join('');
-
-      const nodesSvg = [...posMap.entries()]
-        .map(
-          ([nm, p]) => `
-          <g>
-            <rect x="${p.x - 46}" y="${p.y - 16}" width="92" height="32" rx="16" fill="${
-            p.isCenter ? 'var(--cta-bg)' : 'var(--panel)'
-          }" stroke="${p.isCenter ? 'var(--win-frame)' : 'var(--win-border)'}" stroke-width="1.6" />
-            <text x="${p.x}" y="${p.y + 4}" text-anchor="middle" font-size="12" font-weight="700" fill="${
-            p.isCenter ? 'var(--cta-ink)' : 'var(--label)'
-          }">${esc(nm.slice(0, 8))}</text>
-          </g>`
-        )
-        .join('');
-
-      return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:540px;height:auto;display:block;font-family:var(--ds-font-ui)">${edgesSvg}${nodesSvg}</svg>`;
-    };
-
     let sentListView = '';
     let rphShown = false;
     // 저장하는 사이에 더 적은 글과 커서는 화면을 다시 그려도 그대로 옮겨 준다
@@ -8031,6 +7974,47 @@ let cogViewMode = 'list'; // list | dossier | graph
         };
       },
     });
+    const peoplePane = (stats) => ({
+      room,
+      story,
+      persona,
+      flags: RP.normalizeRpFlags(room),
+      masterOn: stats.masterOn,
+      roster: stats.rosterOn,
+      sub: cogSub,
+      // 지금 장면은 마지막 답변과 쓰고 있는 글이다
+      scene: () => {
+        const t = [...(room.turns || [])].reverse().find((x) => x?.replies?.length);
+        return { scene: t?.replies?.[t.activeIdx || 0]?.content || '', draft: $('chatInput')?.value || '' };
+      },
+      save: async () => {
+        room.rpMemory.updatedAt = Date.now();
+        await S.saveRoom(room);
+        if (state.nav === 'chatroom') renderActiveChatRoom();
+      },
+      setSub: (sub) => { cogSub = sub; paintRph(); },
+      setRoster: async (on) => {
+        state.prefs.rpRosterOff = !on;
+        await savePrefs();
+        renderActiveChatRoom();
+        paintRph();
+      },
+      jump: async (tab, sub) => {
+        curTab = tab;
+        if (tab === 'memory') memSub = sub;
+        if (tab === 'cognition') cogSub = sub;
+        if (tab === 'settings') setSub = sub;
+        paintRph();
+      },
+      run: () => runSummaryNow('rphBtnRunCogNow', 'cognition', { scope: 'observe' }),
+      fill: () => openProfileFillModal({ room, story, onReturn: () => paintRph() }),
+      presets: () => window.DearestRphSheets.openPresets('character', room, async (applied) => {
+        if (!applied) return;
+        await S.saveRoom(room);
+        renderActiveChatRoom();
+        paintRph();
+      }),
+    });
     const memoryPane = (stats, cap) => ({
       room,
       sub: memSub,
@@ -8047,7 +8031,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       jump: async (tab, sub) => {
         curTab = tab;
         if (tab === 'memory') memSub = sub;
-        if (tab === 'cognition') { cogViewMode = 'list'; cogSub = sub; }
+        if (tab === 'cognition') cogSub = sub;
         paintRph();
       },
       latestDiff: async () => {
@@ -8209,13 +8193,13 @@ let cogViewMode = 'list'; // list | dossier | graph
               ].join('\n') || '(저장된 호칭 / 말투가 없습니다.)'
             );
           }
+          if (k === 'roster') return (mem.actors || []).filter((a) => a?.name && !a.isPlayer && (a.role || a.profile)).map((a) => `• ${a.name}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`).join('\n') || '(저장된 인물 프로필이 없습니다.)';
           if (k === 'facts') {
             return (
               [
-                ...(mem.actors || []).filter((a) => a?.name && !a.isPlayer && (a.role || a.profile)).map((a) => `• ${a.name}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`),
                 ...(mem.facts || []).filter((f) => f?.statement && f.enabled !== false).map((f) => `• ${f.title ? `${f.title}: ` : ''}${f.statement}${window.DearestOrganizer.factKnow(f)}`),
                 ...(mem.relations || []).filter((r) => r?.knows || r?.secrets).map((r) => `• ${r.from}${r.knows ? ` 아는 것: ${r.knows}` : ''}${r.secrets ? ` 모르는 것: ${r.secrets}` : ''}`),
-              ].join('\n') || '(저장된 인물 / 아는 사실이 없습니다.)'
+              ].join('\n') || '(저장된 아는 사실이 없습니다.)'
             );
           }
           if (k === 'timeline') return RP.formatTimelineToText(mem.timelineList) || String(mem.timeline || '').trim() || '(저장된 연표가 없습니다.)';
@@ -8509,11 +8493,22 @@ let cogViewMode = 'list'; // list | dossier | graph
             ${renderCatRow({
               key: 'facts',
               dotVar: 'var(--sw-b3)',
-              title: `인물 / 아는 사실 (${stats.actorsCount + stats.factsCount}건)`,
-              desc: '인물 정보와 누가 무엇을 알고 모르는지',
+              title: `아는 것 · 모르는 것 (${stats.factsCount}건)`,
+              desc: '누가 무엇을 아는지',
               chars: stats.factChars,
               active: stats.masterOn && flags.useRelations && flags.useFacts,
               swId: 'rphSwFacts',
+              jumpTab: 'cognition',
+              jumpSub: 'people',
+            })}
+            ${renderCatRow({
+              key: 'roster',
+              dotVar: 'var(--sw-b3)',
+              title: `등장인물 프로필 (${stats.actorsCount}명)`,
+              desc: '이름 · 가족 · 외모 한 줄씩 · 매 턴 고정',
+              chars: stats.rosterChars,
+              active: stats.masterOn && stats.rosterOn,
+              swId: 'rphSwRoster',
               jumpTab: 'cognition',
               jumpSub: 'people',
             })}
@@ -8723,299 +8718,9 @@ let cogViewMode = 'list'; // list | dossier | graph
         bodyHtml = window.DearestRphLore.html(lorePane(stats));
       }
 
-      // 4) 인물 / 관계 (원본 vCog 1:1 — 인물/아는 사실 | 호칭/말투 | 관계/감정선 | 캐릭터 + 인물별 모아보기 & 관계도)
+      // 4) 인물
       else if (curTab === 'cognition') {
-        const rels = mem.relations || [];
-        const actors = mem.actors || [];
-        const speechRows = mem.speechRows || [];
-        const charSlots = room.characterSlots || [];
-        const saidPairs = new Set(speechRows.map((s) => `${s?.from}→${s?.to}`));
-        const loneSpeech = (r) => Boolean(r?.speech) && !saidPairs.has(`${r.from}→${r.to}`);
-
-        // 인물별 모아보기 집계
-        const buildDossierList = () => {
-          const byName = new Map();
-          const ensure = (nm) => {
-            const k = String(nm || '').trim();
-            if (!k || k === persona.name) return null;
-            if (!byName.has(k)) byName.set(k, { name: k, role: '', profile: '', rels: [], speeches: [], knows: [], secrets: [] });
-            return byName.get(k);
-          };
-          actors.forEach((a) => {
-            if (a?.isPlayer) return;
-            const d = ensure(a?.name);
-            if (d) {
-              d.role = a.role || d.role;
-              d.profile = a.profile || d.profile;
-            }
-          });
-          rels.forEach((r) => {
-            const d = ensure(r?.from);
-            if (!d) return;
-            if (r.relation || r.trajectory || r.unresolved) {
-              d.rels.push(
-                `→ ${r.to || persona.name}: ${[r.relation, r.trajectory ? `전환(${r.trajectory})` : '', r.unresolved ? `쟁점(${r.unresolved})` : '']
-                  .filter(Boolean)
-                  .join(' / ')}`
-              );
-            }
-            if (r.speech) d.speeches.push(`→ ${r.to || persona.name}: ${r.speech}`);
-            if (r.knows) d.knows.push(r.knows);
-            if (r.secrets) d.secrets.push(r.secrets);
-          });
-          speechRows.forEach((sp) => {
-            const d = ensure(sp?.from);
-            if (d && (sp.address || sp.reg || sp.note)) {
-              const line = `→ ${sp.to || persona.name}: ${[sp.address, sp.reg, sp.note].filter(Boolean).join(' / ')}`;
-              if (!d.speeches.includes(line)) d.speeches.push(line);
-            }
-          });
-          const FACT_KNOW = { knows: '', doesNotKnow: '' };
-          (mem.facts || []).forEach((f) => {
-            if (!f?.statement || f.enabled === false) return;
-            for (const [k, label] of window.DearestOrganizer.KNOW) {
-              for (const row of f[k] || []) {
-                const d = ensure(row?.who || row);
-                if (d) (k === 'doesNotKnow' ? d.secrets : d.knows).push(`${f.title || f.statement}${k in FACT_KNOW ? '' : ` (${label})`}`);
-              }
-            }
-          });
-          return [...byName.values()];
-        };
-        // 아는 것 · 모르는 것: 사실마다 누가 어디까지 아는지 보여 주고 고친다
-        const renderFactRow = (f, idx) => {
-          const KNOW = window.DearestOrganizer.KNOW;
-          const NOTED = ['misbelieves', 'knowsPart']; // 무엇을 잘못 아는지, 어디까지 아는지 적는 상태
-          const names = [...new Set([persona.name, ...actors.map((a) => a?.name), ...KNOW.flatMap(([k]) => (f[k] || []).map((x) => x?.who || x))].map((n) => String(n || '').trim()).filter(Boolean))];
-          const open = factEditId && factEditId === f.id;
-          const at = (nm) => KNOW.find(([k]) => (f[k] || []).some((x) => (x?.who || x) === nm))?.[0] || '';
-          const noteOf = (nm) => { const row = [...(f.misbelieves || []), ...(f.knowsPart || [])].find((x) => x?.who === nm); return row?.believes || row?.part || ''; };
-          const opts = names.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`).join('');
-          const know = window.DearestOrganizer.factKnow(f).trim().slice(1, -1);
-          return `
-            <div class="sw-row sw-stack">
-              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                <input type="checkbox" class="sw-sw" data-rfact-on="${idx}" ${f.enabled !== false ? 'checked' : ''}>
-                <input class="sw-inp" data-rfact-title="${idx}" value="${esc(f.title || '')}" placeholder="정보 이름" style="flex:1;min-width:130px;font-weight:700">
-                <button type="button" class="sw-btn" data-rfact-edit="${idx}">${open ? '닫기' : '아는 사람 편집'}</button>
-                <button type="button" class="sw-btn danger" data-rfact-del="${idx}">삭제</button>
-              </div>
-              <textarea class="sw-inp sw-fit" data-rfact-body="${idx}" rows="1" placeholder="실제 사실">${esc(f.statement || '')}</textarea>
-              ${open
-                ? `${names.map((n) => `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                    <span class="sw-sub" style="min-width:90px">${esc(n)}</span>
-                    <select class="sw-inp" data-rfk="${esc(n)}" style="flex:1;min-width:110px;max-width:170px"><option value="">확인 안 됨</option>${KNOW.map(([k, label]) => `<option value="${k}" ${at(n) === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
-                    <input class="sw-inp" data-rfn="${esc(n)}" ${NOTED.includes(at(n)) ? '' : 'hidden'} value="${esc(noteOf(n))}" placeholder="오해한 내용 / 아는 부분" style="flex:1;min-width:120px">
-                  </div>`).join('')}
-                  ${(f.concealments || []).map((c, ci) => `<div style="display:flex;gap:6px;align-items:center"><span class="sw-sub" style="flex:1">${esc(c?.hider || '?')} → ${esc(c?.target || '상대')}에게 숨김${c?.scope ? ` · ${esc(c.scope)}` : ''}</span><button type="button" class="sw-btn" data-rfc-del="${ci}">숨김 해제</button></div>`).join('')}
-                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><select class="sw-inp" id="rphFactHider" style="flex:1;min-width:90px;max-width:170px">${opts}</select><span class="sw-sub">→</span><select class="sw-inp" id="rphFactTarget" style="flex:1;min-width:90px;max-width:170px">${opts}</select><button type="button" class="sw-btn" id="rphBtnFactHide">숨김 추가</button></div>`
-                : know ? `<div class="sw-sub">${esc(know)}</div>` : ''}
-            </div>`;
-        };
-
-        bodyHtml = `
-          <div class="sw-sec-h" style="flex-wrap:wrap;gap:8px">
-            <span>인물 / 관계 (${Math.max(rels.length, actors.length)}건)</span>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-              <div class="sw-seg">
-                <button type="button" class="${cogViewMode === 'list' ? 'on' : ''}" data-cog-view="list">목록 편집</button>
-                <button type="button" class="${cogViewMode === 'dossier' ? 'on' : ''}" data-cog-view="dossier">인물별 모아보기</button>
-                <button type="button" class="${cogViewMode === 'graph' ? 'on' : ''}" data-cog-view="graph">관계도</button>
-              </div>
-              <button type="button" class="sw-btn" id="rphBtnProfileFill">인물 신상 채우기</button>
-              <button type="button" class="sw-btn pri" id="rphBtnRunCogNow">인물 지금 정리</button>
-            </div>
-          </div>
-
-          ${
-            cogViewMode === 'graph'
-              ? `<div class="rph-rel-graph-box">
-                  ${renderRelationshipGraphSvg(rels, persona.name || '유저')}
-                  <div class="sw-sub">중심 캐릭터(${esc(persona.name || '유저')})와 주변 인물의 현재 관계·호칭 연결도입니다.</div>
-                </div>`
-              : cogViewMode === 'dossier'
-              ? (() => {
-                  const dossiers = buildDossierList();
-                  return !dossiers.length
-                    ? `<div class="sw-grp"><div class="sw-row"><div class="sw-sub">아직 모아서 볼 인물 기록이 없습니다. <b>[인물 지금 정리]</b>를 누르거나 목록 편집에서 추가해 보세요.</div></div></div>`
-                    : `<div class="rph-dossier-grid">
-                        ${dossiers
-                          .map(
-                            (d) => `
-                          <div class="rph-dossier-card">
-                            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
-                              <strong style="font-size:14px">${esc(d.name)}</strong>
-                              ${d.role ? `<span class="tag accent">${esc(d.role)}</span>` : ''}
-                            </div>
-                            ${d.profile ? `<div class="sw-sub">${esc(d.profile)}</div>` : ''}
-                            ${d.rels.length ? `<div class="sw-sub"><b>관계:</b> ${esc(d.rels.join(' | '))}</div>` : ''}
-                            ${d.speeches.length ? `<div class="sw-sub"><b>호칭/말투:</b> ${esc(d.speeches.join(' | '))}</div>` : ''}
-                            ${d.knows.length ? `<div class="sw-sub"><b>아는 사실:</b> ${esc(d.knows.join('; '))}</div>` : ''}
-                            ${d.secrets.length ? `<div class="sw-sub"><b>모르는 비밀:</b> ${esc(d.secrets.join('; '))}</div>` : ''}
-                          </div>`
-                          )
-                          .join('')}
-                      </div>`;
-                })()
-              : `
-                ${renderSubTabs(
-                  [
-                    ['people', '인물 / 아는 사실'],
-                    ['speech', `호칭 / 말투 (${speechRows.length + rels.filter(loneSpeech).length})`],
-                    ['relationships', `관계 / 감정선 (${rels.length})`],
-                    ['chars', `캐릭터 (${charSlots.length})`],
-                  ],
-                  cogSub,
-                  'rph-cogsub'
-                )}
-                ${
-                  cogSub === 'chars'
-                    ? `<div class="sw-sec-h">
-                        <span>방 전용 캐릭터 슬롯 (${charSlots.length}개)</span>
-                        <div style="display:flex;gap:6px">
-                       <button type="button" class="sw-btn" data-rph-presets="character">기본 프리셋</button>
-                       <button type="button" class="sw-btn pri" id="rphBtnAddCharSlot">+ 캐릭터 슬롯 추가</button>
-                     </div>
-                      </div>
-                      <div class="sw-grp">
-                        ${
-                          !charSlots.length
-                            ? `<div class="sw-row"><div class="sw-sub">이 방에서 새로 등장한 조연이나 추가 캐릭터 시트를 등록해 두면 상시 또는 이름 등장 시 자동 반영됩니다.</div></div>`
-                            : charSlots
-                                .map(
-                                  (cs, idx) => `
-                                <div class="sw-row sw-stack">
-                                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                    <input type="checkbox" class="sw-sw" data-cslot-on="${idx}" ${cs.enabled !== false ? 'checked' : ''}>
-                                    <input class="sw-inp" data-cslot-title="${idx}" value="${esc(cs.title || '')}" placeholder="캐릭터 이름" style="max-width:160px;font-weight:700">
-                                    <select class="sw-inp" data-cslot-mode="${idx}" style="width:118px;height:28px;padding:2px 6px">
-                                      <option value="1" ${cs.alwaysOn !== false ? 'selected' : ''}>항상 포함</option>
-                                      <option value="0" ${cs.alwaysOn === false ? 'selected' : ''}>키워드 등장 시</option>
-                                    </select>
-                                    <input class="sw-inp" data-cslot-kw="${idx}" value="${esc((cs.keywords || []).join(', '))}" placeholder="호출 이름 / 별칭 (쉼표 구분)" style="flex:1;min-width:130px">
-                                    <button type="button" class="sw-btn danger" data-cslot-del="${idx}">삭제</button>
-                                  </div>
-                                  <textarea class="sw-inp" data-cslot-body="${idx}" rows="3" placeholder="외형, 성격, 말투, 주인공과의 배경 설정">${esc(
-                                    cs.content || ''
-                                  )}</textarea>
-                                </div>`
-                                )
-                                .join('')
-                        }
-                      </div>`
-                    : `<div class="sw-grp">
-                        <div class="sw-row">
-                          <div class="sw-rm">
-                            <div class="sw-t">${
-                              cogSub === 'people'
-                                ? '등장인물 프로필과 아는 사실 / 모르는 비밀 (독심 차단)'
-                                : cogSub === 'speech'
-                                ? '화자 → 상대별 호칭과 높임 / 말투 규칙'
-                                : '현재 태도 / 핵심 전환 / 남은 쟁점'
-                            }</div>
-                            <div class="sw-sub">오른쪽 스위치를 끄면 기록은 보존한 채 인물 / 관계 전달만 잠시 멈춥니다</div>
-                          </div>
-                          <div style="display:flex;align-items:center;gap:8px">
-                            <button type="button" class="sw-btn" id="rphBtnAddRel">+ 인물 행 추가</button>
-                            <input type="checkbox" class="sw-sw" id="rphCogMasterToggle" ${flags.useRelations ? 'checked' : ''}>
-                          </div>
-                        </div>
-                        ${
-                          cogSub === 'speech' && speechRows.length
-                            ? speechRows
-                                .map(
-                                  (s, idx) => `
-                                <div class="sw-row sw-stack">
-                                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                    <input class="sw-inp" data-rsp-from="${idx}" value="${esc(s.from || '')}" placeholder="화자" style="max-width:155px;font-weight:700">
-                                    <span class="sw-sub">→</span>
-                                    <input class="sw-inp" data-rsp-to="${idx}" value="${esc(s.to || persona.name)}" placeholder="상대" style="max-width:145px">
-                                    <select class="sw-inp" data-rsp-reg="${idx}" aria-label="높임" style="width:118px;height:28px;padding:2px 6px">
-                                      ${['존댓말', '반말', '상황별 혼용', ''].map((v) => `<option value="${v}" ${window.DearestOrganizer.registerLabel(s.reg) === v || (!v && !['존댓말', '반말', '상황별 혼용'].includes(window.DearestOrganizer.registerLabel(s.reg))) ? 'selected' : ''}>${v || '정하지 않음'}</option>`).join('')}
-                                    </select>
-                                    <button type="button" class="sw-btn danger" data-rsp-del="${idx}" style="margin-left:auto">삭제</button>
-                                  </div>
-                                  <textarea class="sw-inp sw-fit" data-rsp-address="${idx}" rows="1" placeholder="부르는 호칭">${esc(s.address || '')}</textarea>
-                                  <textarea class="sw-inp sw-fit" data-rsp-note="${idx}" rows="1" placeholder="말투 메모 (선택)">${esc(s.note || '')}</textarea>
-                                </div>`
-                                )
-                                .join('')
-                            : ''
-                        }
-                        ${
-                          cogSub === 'speech' && speechRows.length && !rels.some(loneSpeech)
-                            ? ''
-                            : !rels.length
-                            ? `<div class="sw-row"><div class="sw-sub">아직 인물 기록이 없습니다. <b>[인물 지금 정리]</b>를 누르거나 <b>[+ 인물 행 추가]</b>로 직접 적어 보세요.</div></div>`
-                            : rels
-                                .map(
-                                  (r, idx) => cogSub === 'speech' && speechRows.length && !loneSpeech(r) ? '' : `
-                                <div class="sw-row sw-stack">
-                                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                    ${cogSub === 'relationships' ? `<input type="checkbox" class="sw-sw" data-rrel-on="${idx}" ${r.enabled !== false ? 'checked' : ''} aria-label="이 관계 전달">` : ''}
-                                    <input class="sw-inp" data-rrel-from="${idx}" value="${esc(r.from || '')}" placeholder="화자 / 인물 이름" style="max-width:155px;font-weight:700">
-                                    <span class="sw-sub">→</span>
-                                    <input class="sw-inp" data-rrel-to="${idx}" value="${esc(r.to || persona.name)}" placeholder="상대 이름" style="max-width:145px">
-                                    <button type="button" class="ltm-pin-btn ${r.pinned ? 'is-pinned' : ''}" data-rrel-pin="${idx}" style="margin-left:auto">${
-                                    r.pinned ? '★ 고정됨' : '☆ 고정'
-                                  }</button>
-                                    <button type="button" class="sw-btn danger" data-rrel-del="${idx}">삭제</button>
-                                  </div>
-                                  ${
-                                    cogSub === 'people'
-                                      ? `<textarea class="sw-inp sw-fit" data-rrel-knows="${idx}" rows="1" placeholder="아는 사실: 직접 보거나 들어서 아는 것">${esc(r.knows || '')}</textarea>
-                                         <textarea class="sw-inp sw-fit" data-rrel-sec="${idx}" rows="1" placeholder="모르는 비밀 / 은폐: 아직 몰라서 알아채면 안 되는 것">${esc(r.secrets || '')}</textarea>`
-                                      : cogSub === 'speech'
-                                      ? `<textarea class="sw-inp sw-fit" data-rrel-sp="${idx}" rows="1" placeholder="부르는 호칭 / 높임 / 말투 (예: 선배라고 부름 / 공손한 존댓말)">${esc(r.speech || '')}</textarea>`
-                                      : `<textarea class="sw-inp" data-rrel-desc="${idx}" rows="2" placeholder="현재 태도와 관계 요약">${esc(
-                                          r.relation || ''
-                                        )}</textarea>
-                                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-                                           <textarea class="sw-inp sw-fit" data-rrel-traj="${idx}" rows="1" placeholder="핵심 감정 전환 (선택)">${esc(r.trajectory || '')}</textarea>
-                                           <textarea class="sw-inp sw-fit" data-rrel-unres="${idx}" rows="1" placeholder="남은 갈등 / 쟁점 (선택)">${esc(r.unresolved || '')}</textarea>
-                                         </div>`
-                                  }
-                                </div>`
-                                )
-                                .join('')
-                        }
-                      </div>
-                      ${
-                        cogSub === 'people'
-                          ? `<div class="sw-sec-h">
-                              <span>등장인물 프로필 (${actors.length}명)</span>
-                              <button type="button" class="sw-btn" id="rphBtnAddActor">+ 프로필 추가</button>
-                            </div>
-                            <div class="sw-grp">
-                              ${
-                                !actors.length
-                                  ? `<div class="sw-row"><div class="sw-sub">크랙 RP 도우미 백업의 등장인물 로스터가 있거나 직접 프로필을 추가하면 여기에 표시됩니다.</div></div>`
-                                  : actors
-                                      .map(
-                                        (a, aIdx) => `
-                                      <div class="sw-row sw-stack">
-                                        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
-                                          <input class="sw-inp" data-ract-name="${aIdx}" value="${esc(a.name || '')}" placeholder="이름" style="max-width:150px;font-weight:700">
-                                          <textarea class="sw-inp sw-fit" data-ract-role="${aIdx}" rows="1" placeholder="역할 / 소속" style="max-width:150px">${esc(a.role || '')}</textarea>
-                                          <input class="sw-inp" data-ract-alias="${aIdx}" value="${esc((a.aliases || []).join(', '))}" placeholder="별칭 (쉼표 구분)" style="flex:1;min-width:120px">
-                                          <button type="button" class="sw-btn danger" data-ract-del="${aIdx}">삭제</button>
-                                        </div>
-                                        <textarea class="sw-inp sw-fit" data-ract-prof="${aIdx}" rows="1" placeholder="핵심 인물 메모">${esc(a.profile || '')}</textarea>
-                                      </div>`
-                                      )
-                                      .join('')
-                              }
-                            </div>
-                            <div class="sw-sec-h">
-                              <span>아는 것 · 모르는 것 (${(mem.facts || []).length}개)</span>
-                              <button type="button" class="sw-btn" id="rphBtnAddFact">+ 정보 추가</button>
-                            </div>
-                            <div class="sw-grp">${(mem.facts || []).map(renderFactRow).join('') || '<div class="sw-row"><div class="sw-sub">아직 적힌 정보가 없습니다.</div></div>'}</div>`
-                          : ''
-                      }`
-                }
-              `
-          }`;
+        bodyHtml = window.DearestRphPeople.html(peoplePane(stats));
       }
 
       // 5) 복선 / 약속 (원본 mThreads 1:1 — 구조형 카드 + 잠금 보호 + 회수 처리)
@@ -10615,6 +10320,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           for (const [id, flag] of [['rphSwCards', 'useSummaryCards'], ['rphSwSit', 'useSituation'], ['rphSwRecentBridge', 'useRecentBridge'], ['rphSwRel', 'useFeelings'], ['rphSwSpeech', 'useSpeech'], ['rphSwFacts', 'useFacts'], ['rphSwThreads', 'useThreads'], ['rphSwTimeline', 'useTimeline'], ['rphSwChars', 'useCharacterSlots'], ['rphSwExtra', 'useExtraRules'], ['rphSwLore', 'useLorebook']]) {
             if (touched(id)) RP.setRpFlag(room, flag, $(id).checked);
           }
+          if (touched('rphSwRoster')) state.prefs.rpRosterOff = !$('rphSwRoster').checked;
           if (touched('rphSwNote')) {
             room.rpFlags.useUserNote = $('rphSwNote').checked;
             room._userNoteExplicitlyMuted = !$('rphSwNote').checked;
@@ -10684,95 +10390,6 @@ let cogViewMode = 'list'; // list | dossier | graph
           }
         } else if (curTab === 'lore') {
           if ($('rphLoreMasterToggle')) room.rpFlags.useLorebook = $('rphLoreMasterToggle').checked;
-        } else if (curTab === 'cognition') {
-          const cogAll = $('rphCogMasterToggle');
-          if (cogAll && cogAll.checked !== cogAll.defaultChecked) {
-            RP.setRpFlag(room, 'useRelations', cogAll.checked);
-            cogAll.defaultChecked = cogAll.checked;
-          }
-          if (cogSub === 'chars') {
-            (room.characterSlots || []).forEach((cs, idx) => {
-              const onEl = document.querySelector(`[data-cslot-on="${idx}"]`);
-              const tEl = document.querySelector(`[data-cslot-title="${idx}"]`);
-              const mEl = document.querySelector(`[data-cslot-mode="${idx}"]`);
-              const kwEl = document.querySelector(`[data-cslot-kw="${idx}"]`);
-              const bEl = document.querySelector(`[data-cslot-body="${idx}"]`);
-              if (onEl) cs.enabled = onEl.checked;
-              if (tEl) cs.title = tEl.value.trim();
-              if (mEl) cs.alwaysOn = mEl.value !== '0';
-              if (kwEl) cs.keywords = kwEl.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
-              if (bEl) cs.content = bEl.value;
-            });
-          } else {
-            mem.relations.forEach((r, idx) => {
-              const fEl = document.querySelector(`[data-rrel-from="${idx}"]`);
-              const toEl = document.querySelector(`[data-rrel-to="${idx}"]`);
-              const spEl = document.querySelector(`[data-rrel-sp="${idx}"]`);
-              const descEl = document.querySelector(`[data-rrel-desc="${idx}"]`);
-              const trEl = document.querySelector(`[data-rrel-traj="${idx}"]`);
-              const unEl = document.querySelector(`[data-rrel-unres="${idx}"]`);
-              const knEl = document.querySelector(`[data-rrel-knows="${idx}"]`);
-              const secEl = document.querySelector(`[data-rrel-sec="${idx}"]`);
-              let touched = false;
-              const onEl = document.querySelector(`[data-rrel-on="${idx}"]`);
-              if (onEl && onEl.checked !== (r.enabled !== false)) r.enabled = onEl.checked;
-              if (fEl && fEl.value.trim() !== (r.from || '')) { r.from = fEl.value.trim(); touched = true; }
-              if (toEl && toEl.value.trim() !== (r.to || '')) { r.to = toEl.value.trim(); touched = true; }
-              if (spEl && spEl.value.trim() !== (r.speech || '')) { r.speech = spEl.value.trim(); touched = true; }
-              if (descEl && descEl.value.trim() !== (r.relation || '')) { r.relation = descEl.value.trim(); touched = true; }
-              if (trEl && trEl.value.trim() !== (r.trajectory || '')) { r.trajectory = trEl.value.trim(); touched = true; }
-              if (unEl && unEl.value.trim() !== (r.unresolved || '')) { r.unresolved = unEl.value.trim(); touched = true; }
-              if (knEl && knEl.value.trim() !== (r.knows || '')) { r.knows = knEl.value.trim(); touched = true; }
-              if (secEl && secEl.value.trim() !== (r.secrets || '')) { r.secrets = secEl.value.trim(); touched = true; }
-              if (touched) r.userEdited = true;
-            });
-            (mem.speechRows || []).forEach((s, idx) => {
-              const at = (k) => document.querySelector(`[data-rsp-${k}="${idx}"]`);
-              if (!at('from')) return;
-              const was = { ...s };
-              for (const k of ['from', 'to', 'address', 'note']) if (at(k).value.trim() !== String(s[k] || '').trim()) s[k] = at(k).value.trim();
-              const reg = at('reg');
-              if (reg.value !== [...reg.options].find((o) => o.defaultSelected)?.value) s.reg = reg.value;
-              if (!['from', 'to', 'address', 'note', 'reg'].some((k) => was[k] !== s[k])) return;
-              s.userEdited = true;
-              s.updatedAt = Date.now();
-              for (const r of mem.relations) if (r?.speech && r.from === was.from && r.to === was.to) r.speech = [s.address, s.reg, s.note].filter(Boolean).join(' / ');
-              for (const o of reg.options) o.defaultSelected = o.value === reg.value;
-            });
-            (mem.actors || []).forEach((a, aIdx) => {
-              const nEl = document.querySelector(`[data-ract-name="${aIdx}"]`);
-              const rEl = document.querySelector(`[data-ract-role="${aIdx}"]`);
-              const alEl = document.querySelector(`[data-ract-alias="${aIdx}"]`);
-              const pEl = document.querySelector(`[data-ract-prof="${aIdx}"]`);
-              // 직접 고친 프로필은 표시해 두어 자동 정리가 덮어쓰지 않게 한다
-              const before = JSON.stringify([a.name || '', a.role || '', a.profile || '']);
-              if (nEl) a.name = nEl.value.trim();
-              if (rEl) a.role = rEl.value.trim();
-              if (alEl) a.aliases = alEl.value.split(/[,，]/).map((x) => x.trim()).filter(Boolean);
-              if (pEl) a.profile = pEl.value.trim();
-              if (JSON.stringify([a.name || '', a.role || '', a.profile || '']) !== before) a.userEdited = true;
-            });
-            (mem.facts || []).forEach((f, idx) => {
-              const onEl = document.querySelector(`[data-rfact-on="${idx}"]`);
-              const tEl = document.querySelector(`[data-rfact-title="${idx}"]`);
-              const bEl = document.querySelector(`[data-rfact-body="${idx}"]`);
-              if (!bEl) return;
-              f.enabled = onEl.checked;
-              const before = `${f.title || ''}|${f.statement || ''}`;
-              if (tEl.value.trim() !== (f.title || '')) f.title = tEl.value.trim();
-              if (bEl.value.trim() !== (f.statement || '').trim()) f.statement = bEl.value.trim();
-              if (`${f.title || ''}|${f.statement || ''}` !== before) f.userEdited = true;
-              if (!factEditId || f.id !== factEditId) return;
-              const next = {};
-              document.querySelectorAll('[data-rfk]').forEach((el) => {
-                if (!el.value) return;
-                const who = el.dataset.rfk;
-                const note = [...document.querySelectorAll('[data-rfn]')].find((x) => x.dataset.rfn === who)?.value.trim() || '';
-                (next[el.value] ||= []).push(el.value === 'misbelieves' ? { who, believes: note } : el.value === 'knowsPart' ? { who, part: note } : who);
-              });
-              if (document.querySelector('[data-rfk]')) for (const [k] of window.DearestOrganizer.KNOW) f[k] = next[k] || [];
-            });
-}
         } else if (curTab === 'threads') {
           syncThreadsDraftFromDom();
         } else if (curTab === 'bridge') {
@@ -10928,7 +10545,6 @@ let cogViewMode = 'list'; // list | dossier | graph
           mobMoreOpen = false;
           if (hit.tab === 'relations') {
             curTab = 'cognition';
-            cogViewMode = 'list';
             cogSub = hit.subtab === 'speech' ? 'speech' : hit.subtab === 'feeling' ? 'relationships' : hit.subtab === 'chars' ? 'chars' : 'people';
           } else if (hit.tab === 'memory') {
             curTab = 'memory';
@@ -11112,20 +10728,6 @@ let cogViewMode = 'list'; // list | dossier | graph
           paintRph();
         };
       });
-      document.querySelectorAll('[data-rph-cogsub]').forEach((b) => {
-        b.onclick = async () => {
-          await collectRphDraft();
-          cogSub = b.dataset.rphCogsub;
-          paintRph();
-        };
-      });
-      document.querySelectorAll('[data-cog-view]').forEach((b) => {
-        b.onclick = async () => {
-          await collectRphDraft();
-          cogViewMode = b.dataset.cogView;
-          paintRph();
-        };
-      });
       document.querySelectorAll('[data-rph-bridgesub]').forEach((b) => {
         b.onclick = async () => {
           await collectRphDraft();
@@ -11222,7 +10824,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       };
 
       if (curTab === 'check') {
-        ['rphSwMaster', 'rphSwCards', 'rphSwSit', 'rphSwRecentBridge', 'rphSwRel', 'rphSwSpeech', 'rphSwFacts', 'rphSwThreads', 'rphSwTimeline', 'rphSwChars', 'rphSwExtra', 'rphSwLore', 'rphSwNote', 'rphSwCommonRules', 'rphSwRoomAuto'].forEach(
+        ['rphSwMaster', 'rphSwCards', 'rphSwSit', 'rphSwRecentBridge', 'rphSwRel', 'rphSwSpeech', 'rphSwFacts', 'rphSwRoster', 'rphSwThreads', 'rphSwTimeline', 'rphSwChars', 'rphSwExtra', 'rphSwLore', 'rphSwNote', 'rphSwCommonRules', 'rphSwRoomAuto'].forEach(
           (swId) => {
             $(swId)?.addEventListener('change', async () => {
               await collectRphDraft({ updateRoomUi: true });
@@ -11391,143 +10993,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       }
 
       if (curTab === 'cognition') {
-        $('rphCogMasterToggle')?.addEventListener('change', async () => {
-          await collectRphDraft({ updateRoomUi: true });
-          paintRph();
-        });
-        $('rphBtnProfileFill')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          openProfileFillModal({ room, story, onReturn: () => paintRph() });
-        });
-        $('rphBtnRunCogNow')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          await runSummaryNow('rphBtnRunCogNow', 'cognition', { scope: 'observe' });
-        });
-        $('rphBtnAddRel')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          if (cogSub === 'speech') {
-            mem.speechRows.push({ id: S.uid('speech'), from: '', to: persona.name, address: '', reg: '', note: '', userEdited: true });
-            await S.saveRoom(room);
-            paintRph();
-            return;
-          }
-          mem.relations.push({
-            id: S.uid('rel'),
-            from: '',
-            to: persona.name,
-            relation: '',
-            trajectory: '',
-            unresolved: '',
-            speech: '',
-            knows: '',
-            secrets: '',
-            userEdited: true,
-          });
-          await S.saveRoom(room);
-          paintRph();
-        });
-        $('rphBtnAddFact')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          factEditId = S.uid('fact');
-          mem.facts.push({ id: factEditId, title: '', statement: '', knows: [], doesNotKnow: [], concealments: [], enabled: true, userEdited: true });
-          await S.saveRoom(room);
-          paintRph();
-        });
-        const factAction = (sel, run) =>
-          document.querySelectorAll(sel).forEach((b) => {
-            b.onclick = async () => {
-              await collectRphDraft();
-              run(b);
-              await S.saveRoom(room);
-              paintRph();
-            };
-          });
-        const factOpen = () => mem.facts.find((f) => f.id === factEditId);
-        document.querySelectorAll('[data-rfk]').forEach((el) => {
-            el.onchange = () => { el.nextElementSibling.hidden = !['misbelieves', 'knowsPart'].includes(el.value); };
-          });
-          factAction('[data-rfact-edit]', (b) => {
-          const f = mem.facts[Number(b.dataset.rfactEdit)];
-          if (!f.id) f.id = S.uid('fact');
-          factEditId = factEditId === f.id ? '' : f.id;
-        });
-        factAction('[data-rfact-del]', (b) => mem.facts.splice(Number(b.dataset.rfactDel), 1));
-        factAction('[data-rfc-del]', (b) => factOpen()?.concealments.splice(Number(b.dataset.rfcDel), 1));
-        factAction('#rphBtnFactHide', () => {
-          const f = factOpen();
-          const hider = $('rphFactHider').value;
-          const target = $('rphFactTarget').value;
-          if (f && hider && target && hider !== target) f.concealments = [...(f.concealments || []), { hider, target, strategy: '숨김', scope: '', active: true }];
-        });
-        $('rphBtnAddActor')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          mem.actors.push({ id: S.uid('act'), name: '', role: '', aliases: [], profile: '', isPlayer: false, userEdited: true });
-          await S.saveRoom(room);
-          paintRph();
-        });
-        document.querySelectorAll('[data-ract-del]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            mem.actors.splice(Number(b.dataset.ractDel), 1);
-            await S.saveRoom(room);
-            paintRph();
-          };
-        });
-        $('rphBtnAddCharSlot')?.addEventListener('click', async () => {
-          await collectRphDraft();
-          room.characterSlots.push({ id: S.uid('cs'), title: '', keywords: [], content: '', alwaysOn: true, enabled: true });
-          await S.saveRoom(room);
-          paintRph();
-        });
-        document.querySelectorAll('[data-cslot-on], [data-cslot-mode]').forEach((el) => {
-          el.onchange = async () => {
-            await collectRphDraft({ updateRoomUi: true });
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-cslot-del]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            room.characterSlots.splice(Number(b.dataset.cslotDel), 1);
-            await S.saveRoom(room);
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-rrel-pin]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            const targetRel = mem.relations[Number(b.dataset.rrelPin)];
-            if (!targetRel) return;
-            targetRel.pinned = !targetRel.pinned;
-            await S.saveRoom(room);
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-rrel-on]').forEach((chk) => {
-          chk.onchange = async () => {
-            await collectRphDraft({ updateRoomUi: true });
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-rsp-del]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            const [gone] = mem.speechRows.splice(Number(b.dataset.rspDel), 1);
-            for (const r of mem.relations) if (r?.speech && r.from === gone?.from && r.to === gone?.to) r.speech = '';
-            await S.saveRoom(room);
-            renderActiveChatRoom();
-            paintRph();
-          };
-        });
-        document.querySelectorAll('[data-rrel-del]').forEach((b) => {
-          b.onclick = async () => {
-            await collectRphDraft();
-            mem.relations.splice(Number(b.dataset.rrelDel), 1);
-            await S.saveRoom(room);
-            renderActiveChatRoom();
-            paintRph();
-          };
-        });
+        window.DearestRphPeople.bind();
       }
 
       if (curTab === 'threads') {
@@ -18316,7 +17782,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.14')
+        .register('./sw.js?v=5.5.15')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

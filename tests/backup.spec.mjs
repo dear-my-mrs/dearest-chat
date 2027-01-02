@@ -91,9 +91,9 @@ test('고치지 않은 백업은 가져와서 다시 내보내도 바이트까�
   expect(await exported(page)).toBe(text);
 
   // 모든 탭을 열었다 닫고 새로고침해도 그대로다
-  for (const [t, attr, subs] of [['memory', 'memsub', ['state', 'log', 'threads', 'timeline', 'extra', 'cards']], ['cognition', 'cogsub', ['people', 'speech', 'relationships', 'chars']], ['lore', '', []], ['threads', '', []], ['check', '', []], ['tools', '', []]]) {
+  for (const [t, attr, subs] of [['memory', 'memsub', ['state', 'log', 'threads', 'timeline', 'extra', 'cards']], ['cognition', 'cogsub', ['people', 'speech', 'relationships', 'chars', 'review']], ['lore', '', []], ['threads', '', []], ['check', '', []], ['tools', '', []]]) {
     await press(page, `[data-rphtab="${t}"]`);
-    for (const k of subs) await press(page, `[data-rph-${attr}="${k}"]`);
+    for (const k of subs) await press(page, attr === 'cogsub' ? `#rphPeoplePane [data-mem="tab"][data-arg="${k}"]` : `[data-rph-${attr}="${k}"]`);
   }
   await page.reload();
   await page.waitForFunction(() => window.__dearestPainterBridge?.state?.rooms?.length > 0);
@@ -125,10 +125,19 @@ test('하나를 고치면 그 자리와 저장 시각만 달라진다', async ({
 
   // 관계를 켜고, 호칭을 고치고, 전달 스위치를 바꾼다
   await press(page, '[data-rphtab="cognition"]');
-  await press(page, '[data-rph-cogsub="relationships"]');
-  await press(page, '[data-rrel-on="1"]');
-  await press(page, '[data-rph-cogsub="speech"]');
-  await page.locator('[data-rsp-address="0"]').fill('아씨');
+  await press(page, '#rphPeoplePane [data-mem="tab"][data-arg="relationships"]');
+  const second = (await storedRoom(page)).rpMemory.relations[1];
+  await press(page, `#rphPeoplePane .rm-card [data-arg*="${second.id}"]`);
+  await press(page, `#rphPeoplePane [data-mem="relEdit"][data-arg="${second.id}"]`);
+  await press(page, '#rmOn');
+  await press(page, '#rmSave');
+  await expect(page.locator('#rmSave')).toHaveCount(0);
+  await press(page, '#rphPeoplePane [data-mem="tab"][data-arg="speech"]');
+  await press(page, '#rphPeoplePane [data-mem="spEdit"]');
+  await page.locator('#rmAddress').fill('아씨');
+  await page.waitForTimeout(450);
+  await press(page, '#rmSave');
+  await expect(page.locator('#rmSave')).toHaveCount(0);
   await press(page, '[data-rphtab="check"]');
   await press(page, '#rphSwSpeech');
   await expect.poll(async () => (await storedRoom(page)).rpFlags.useSpeech).toBe(true);

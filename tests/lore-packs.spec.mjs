@@ -196,7 +196,7 @@ test('자료집 지금 정리: 읽고 나누는 동안은 부르지 않고, 적�
   const r = await storedRoom(page);
   expect(r.lorebook.filter((c) => c.packId === AUTO).map((c) => [c.title, c.body, Boolean(c.auto)]).sort()).toEqual([['놋쇠 열쇠', '새로 쓴 열쇠 설명', true], ['등대 지하실', '축축하고 어둡다.', false]].sort());
   expect(r.lorebook).toHaveLength(5);
-  expect(r.loreHeld.length).toBeGreaterThan(0);
+  expect(r.rpMemory.loreHeld.map((h) => h.target.protectedTitle)).toContain('등대 지하실');
 
   // 읽은 뒤 자료가 바뀌면 덮어쓰지 않는다
   await go('read').click();

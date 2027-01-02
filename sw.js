@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v5.5.14';
+const CACHE_NAME = 'dearest-chat-v5.5.15';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
@@ -39,6 +39,8 @@ const STATIC_ASSETS = [
   './js/rph-sheets.js',
   './js/rph-memory.js',
   './js/lore-tidy.js',
+  './js/rph-cog.js',
+  './js/rph-people.js',
   './js/rph-lore.js',
   './js/rph-backup.js',
   './js/organizer-guides.js',

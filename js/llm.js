@@ -806,9 +806,13 @@
     // 2) 스캔 텍스트로 키워드북(크랙 규격 상위 3슬롯) & 방 자료집 카드(고정 anchor 제외) & 조건부 캐릭터 슬롯 활성화
     const scanText = sliced.slice(-4).map((m) => m.content).join('\n');
     const activeStoryKeywords = findTriggeredKeywords(scanText, story?.keywordBook || []).slice(0, 3);
+    // 캐릭터 자동 감지: 최근 장면에 이름이 나온 캐릭터를 모두 넣는다
+    const sceneChars = global.DearestRphCog?.charactersFor(room, sliced.slice(-8).map((m) => m.content).join('\n\n').slice(-12000));
     const activeDynamicCharSlots =
       room?.rpFlags?.useCharacterSlots === false
         ? []
+        : sceneChars?.auto
+        ? sceneChars.found.map((cs) => ({ title: cs.title, keywords: cs.keywords, body: cs.content, enabled: true }))
         : findTriggeredKeywords(
             scanText,
             (room?.characterSlots || [])
@@ -1150,9 +1154,7 @@
       // D(hybrid_d)에서는 변하지 않는 방 고정 슬롯/규칙/고정 자료집을 systemSemiStatic으로 분리해 100% 캐시 할인 적용
       if (injMode === 'hybrid_d') {
         if (rpFlags.useCharacterSlots !== false && Array.isArray(room?.characterSlots) && room.characterSlots.length) {
-          const fixedSlots = room.characterSlots.filter(
-            (cs) => cs && cs.enabled !== false && cs.content?.trim() && (cs.alwaysOn !== false || !cs.keywords?.length)
-          );
+          const fixedSlots = global.DearestRphCog.charactersFor(room).fixed;
           if (fixedSlots.length) {
             const blk = `<room_character_profiles>\n${fixedSlots
               .map((cs) => `[${cs.title || '캐릭터'}]\n${R.applyMacros(cs.content.trim(), ctx)}`)

@@ -949,3 +949,892 @@ const formatStandardHeader = (blk, yr = null, mo = null, dy = null) => {
 const dateBadgeOf = blk => (blk.isUnknown ? '날짜 미상' : (blk.fullDate || `${blk.month}월 ${blk.day}일`));
 o.chronicle = { parse: parseBracketedInner, header: buildHeaderLine, standard: formatStandardHeader, badge: dateBadgeOf };
 })(window.DearestRphOriginals);
+// 인물 기록의 보류, 검토, 골라 보내기, 관계도를 다루는 원본 함수
+(function (o) {
+o.people = (() => {
+const clone = (v) => JSON.parse(JSON.stringify(v));
+const copy = clone;
+const RLOG = { fail() {}, tag: (e) => e };
+const CrSpeechNorm = {};
+    const foldActorName = v => String(v || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+CrSpeechNorm.foldActorName = foldActorName;
+const CrTextUtil = {};
+    const toLf = v => {
+      const s = String(v ?? '');
+      return s.indexOf('\r') < 0 ? s : s.replace(/\r\n?/g, '\n');
+    };
+CrTextUtil.toLf = toLf;
+const SecondaryRebuild = { cognitionProjector: () => (f) => String(f.content ?? '') };
+const CrStudioRelationships = (() => {
+const key = (a, b) => foldActorName(a) + '→' + foldActorName(b);
+        function heldRow(e,rows){return rows.find(r=>r.speakerActorId&&r.speakerActorId===e.target?.speakerActorId&&r.targetActorId===e.target?.targetActorId)||rows.find(r=>key(r.speaker,r.target)===key(e.target?.speaker,e.target?.target));}
+    function heldResolved(e,row){
+      if(!row||row.manual)return false;const c=e.checked||{};
+      const ms=!c.milestone||String(row.trajectory||'').split(/\n| → /).map(s=>s.trim()).includes(c.milestone);
+      if(e.kind==='trajectory')return ms;
+      return e.kind==='change'&&row.current===c.current&&ms&&(c.unresolvedAction==='keep'||c.unresolvedAction==='clear'&&row.unresolved===''||c.unresolvedAction==='replace'&&row.unresolved===c.unresolved);
+    }
+    function settleHeld(e,row,resolution){
+      if(!row)return;const c=e.checked||{},record={at:Date.now(),cutoff:e.sourceMessageId,milestone:c.milestone,unresolvedAction:c.unresolvedAction,evidence:structuredClone(c.evidence||[]),heldId:e.id,heldResolution:resolution};
+      const token=x=>JSON.stringify([x.cutoff,x.milestone,x.unresolvedAction,x.evidence]);
+      if([...(row.evidenceArchive||[]),...(row.evidenceHistory||[])].some(x=>token(x)===token(record)))return;
+      (row.evidenceHistory||=[]).push(record);
+      if(row.evidenceHistory.length>2000)row.evidenceArchive=[...(row.evidenceArchive||[]),...row.evidenceHistory.splice(0,row.evidenceHistory.length-2000)];
+    }
+    function mergeHeld(held,rows,resolvedIds=[]){
+      const settled=[],ids=new Set(resolvedIds);
+      return {held:(held||[]).filter(e=>{const row=heldRow(e,rows),resolution=ids.has(e.id)?'applied':heldResolved(e,row)?'auto-matched':'';if(!resolution)return true;settleHeld(e,row,resolution);settled.push(e);return false;}),settled};
+    }
+return { heldRow, heldResolved, settleHeld, mergeHeld };
+})();
+  const CrStudioHeld = (() => {
+    const HELD_JOB_MAX=500,HELD_TOTAL_MAX=2000,HELD_BYTES_MAX=4000000,HELD_RESOLVED_MAX=3000;
+    const domains=['A','C','F'],validSig=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
+    const object=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+    function stableJson(value){
+      const sort=v=>Array.isArray(v)?v.map(sort):object(v)?Object.fromEntries(Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>[k,sort(v[k])])):v;
+      return JSON.stringify(sort(value));
+    }
+    function bodyKey(v){return String(v??'').normalize('NFC').replace(/\s+/gu,' ').trim();}
+    function trimStrings(v){return typeof v==='string'?v.trim():Array.isArray(v)?v.map(trimStrings):object(v)?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,trimStrings(x)])):v;}
+    function targetKey(domain,rec){
+      if(domain==='A'){
+        const t=rec.target||{};
+        return t.speakerActorId&&t.targetActorId?['actor',String(t.speakerActorId),String(t.targetActorId)]:['name',CrSpeechNorm.foldActorName(t.speaker),CrSpeechNorm.foldActorName(t.target)];
+      }
+      if(domain==='C'){
+        const p=rec.payload||{};
+        return {fact_id:p.fact_id??p.target_fact_id,actor_id:p.actor_id,holder_id:p.holder_id,target_id:p.target_id,after:p.after??p.after_active,after_kind:p.after_kind,after_note:p.after_note||undefined,scope:p.scope,speaker:p.speaker,target:p.target};
+      }
+      if(domain==='F')return (rec.target?.protectedIds||[]).map(String).sort();
+      throw Error('알 수 없는 보류 제안 종류입니다.');
+    }
+    function keyJson(domain,rec){
+      let proposal=rec.proposal||{};
+      if(domain==='A'){const {speaker_ref,target_ref,...rest}=proposal;proposal=trimStrings(rest);}
+      else if(domain==='C')proposal=rec.kind==='speech'?{address:proposal.address,register:proposal.register,note:proposal.note}:{title:proposal.title,content:bodyKey(proposal.content)};
+      else if(domain==='F')proposal={...proposal,...(/^NEW_REF_/.test(String(proposal.ref||''))?{ref:'NEW_REF'}:{})};
+      return stableJson([rec.kind,rec.reason,targetKey(domain,rec),proposal]);
+    }
+    async function seal(domain,recs){
+      for(const rec of recs||[])if(!validSig(rec.sig))rec.sig=await crSha256Hex(new TextEncoder().encode(keyJson(domain,rec)));
+      return recs;
+    }
+    async function sealStaged(staged){
+      await seal('A',staged.relationshipHeldAdds||[]);await seal('C',staged.cognitionHeldAdds||[]);await seal('F',staged.heldProtected||[]);return staged;
+    }
+    function same(domain,a,b){return !!a&&!!b&&validSig(a.sig)&&a.sig===b.sig&&keyJson(domain,a)===keyJson(domain,b);}
+    function isHeld(domain,rec){return !!rec&&(domain==='A'||domain==='F'||domain==='C'&&typeof rec.sig==='string');}
+    function uniq(domain,list){const keys=new Set();return (list||[]).filter(rec=>{const key=keyJson(domain,rec);if(keys.has(key))return false;keys.add(key);return true;});}
+    function restSig(x){return JSON.stringify({...x,rev:undefined,updated:undefined,heldResolved:undefined,selectMode:undefined,reviews:(x?.reviews||[]).filter(r=>!isHeld('C',r))});}
+    function capacityReason(live,adds){
+      if(!adds.length)return 'ok';
+      const size=JSON.stringify(live).length,extra=JSON.stringify(adds).length;
+      if(adds.length>HELD_TOTAL_MAX||extra>HELD_BYTES_MAX)return 'adds-too-large';
+      if(live.length>=HELD_TOTAL_MAX||size>=HELD_BYTES_MAX)return 'live-full';
+      return live.length+adds.length>HELD_TOTAL_MAX||size+extra-2+(live.length&&adds.length?1:0)>HELD_BYTES_MAX?'combined':'ok';
+    }
+    function classify(domain,live,adds,resolved,queue){
+      const existing=domain==='C'?(live||[]).filter(r=>isHeld('C',r)):[...(live||[])];
+      const duplicate=[],suppressed=[],pending=[],bySig=new Map(),trajectory=new Set(),collisions=new Set(),resolvedAt=new Map();
+      const keyCache=new WeakMap(),key=rec=>{if(!keyCache.has(rec))keyCache.set(rec,keyJson(domain,rec));return keyCache.get(rec);};
+      const milestoneKey=rec=>domain==='A'&&rec.kind==='trajectory'&&rec.checked?.milestone?stableJson([targetKey('A',rec),String(rec.checked.milestone).trim()]):'';
+      const index=rec=>{if(!validSig(rec.sig))return;const bucket=bySig.get(rec.sig)||[];bucket.push(rec);bySig.set(rec.sig,bucket);};
+      for(const rec of existing){index(rec);const k=milestoneKey(rec);if(k)trajectory.add(k);}
+      for(const rec of queue||[])index(rec);
+      for(const rec of resolved||[])if(validSig(rec?.sig)&&Number.isFinite(rec.resolvedAt))resolvedAt.set(rec.sig,Math.max(resolvedAt.get(rec.sig)??-Infinity,rec.resolvedAt));
+      for(const rec of adds||[]){
+        if(validSig(rec.sig)&&Number.isFinite(rec.at)&&(resolvedAt.get(rec.sig)??-Infinity)>=rec.at){suppressed.push(rec);continue;}
+        let repeated=false;
+        for(const old of validSig(rec.sig)?bySig.get(rec.sig)||[]:[]){
+          if(same(domain,old,rec)){repeated=true;break;}
+          const pair=stableJson([rec.sig,...[key(old),key(rec)].sort()]);
+          if(!collisions.has(pair)){collisions.add(pair);try{RLOG.fail('held-sig-collision','보류 서명이 같지만 제안 내용이 달라 둘 다 보존했습니다.',{level:'warn',sig:rec.sig});}catch{}}
+        }
+        const ms=milestoneKey(rec);
+        if(repeated||(ms&&trajectory.has(ms))){duplicate.push(rec);continue;}
+        pending.push(rec);index(rec);if(ms)trajectory.add(ms);
+      }
+      return {existing,pending,duplicate,suppressed};
+    }
+    function estimate(domain,live,adds,resolved=[],queue=[]){const p=classify(domain,live,adds,resolved,queue);return capacityReason(p.existing,p.pending.map(stripQueue));}
+    function stripQueue(rec){if(!('queuedAt' in rec)&&!('queueReason' in rec))return rec;const {queuedAt,queueReason,...plain}=rec;return plain;}
+    function partition(domain,live,adds,resolved=[],queue=[],opts={}){
+      const p=classify(domain,live,adds,resolved,queue),settled=[];
+      const settle=rec=>{
+        if(domain!=='A'||!Array.isArray(opts.rows))return false;
+        const row=CrStudioRelationships.heldRow(rec,opts.rows);
+        if(!CrStudioRelationships.heldResolved(rec,row))return false;
+        CrStudioRelationships.settleHeld(rec,row,'auto-matched');settled.push(rec);return true;
+      };
+      const ledger=p.existing.filter(rec=>!settle(rec)),pending=p.pending.filter(rec=>!settle(rec)).map(stripQueue);
+      const reason=capacityReason(ledger,pending),queued=[];let size=JSON.stringify(ledger).length,overflow=false;
+      for(const rec of pending){
+        const extra=JSON.stringify(rec).length+(ledger.length?1:0);
+        if(overflow||ledger.length+1>HELD_TOTAL_MAX||size+extra>HELD_BYTES_MAX){overflow=true;queued.push({...rec,queuedAt:Date.now(),queueReason:reason});}
+        else{ledger.push(rec);size+=extra;}
+      }
+      return {ledger,queued,duplicate:p.duplicate,suppressed:p.suppressed,settled};
+    }
+    function resolve(resolved,recs,resolution,now=Date.now(),jobCreatedAt){
+      if(!['applied','dismissed','auto-matched'].includes(resolution))throw Error('알 수 없는 보류 처리입니다.');
+      const records=new Map();
+      for(const rec of resolved||[])if(validSig(rec?.sig)&&Number.isFinite(rec.resolvedAt)){const old=records.get(rec.sig);if(!old||old.resolvedAt<=rec.resolvedAt)records.set(rec.sig,{...rec});}
+      for(const rec of recs||[])if(validSig(rec?.sig)){
+        const next={sig:rec.sig,resolvedAt:now,resolution,...(jobCreatedAt!==undefined?{jobCreatedAt}:{})},old=records.get(rec.sig);
+        if(!old||old.resolvedAt<=now)records.set(rec.sig,next);
+      }
+      return [...records.values()].sort((a,b)=>a.resolvedAt-b.resolvedAt).slice(-HELD_RESOLVED_MAX);
+    }
+    function blankSidecar(room){const chatId=String(room?.chatId||'');if(!chatId)throw Error('보류 목록을 읽을 방이 없습니다.');return {id:CrVaultDb.runtimeKey('rph-held-sidecar',room),kind:'rph-held-sidecar',chatId,version:1,rev:0,queue:{A:[],C:[],F:[]},updatedAt:CrTextUtil.isoTimestamp()};}
+    function validSidecar(rec){return object(rec)&&rec.kind==='rph-held-sidecar'&&object(rec.queue)&&domains.every(d=>Array.isArray(rec.queue[d]));}
+    function txSidecar(tx,room,onValue){
+      const fresh=blankSidecar(room),store=tx.objectStore(RPH_SPEC.storage.runtime),req=store.get(fresh.id);
+      req.onsuccess=()=>{
+        try{
+          const raw=req.result;
+          if(raw==null){onValue(fresh,{recovered:false});return;}
+          if(validSidecar(raw)){onValue(structuredClone(raw),{recovered:false});return;}
+          
+          store.put({id:fresh.id+':corrupt:'+Date.now()+':'+crypto.randomUUID(),kind:'rph-held-sidecar-corrupt',chatId:fresh.chatId,corruptOriginal:structuredClone(raw),updatedAt:CrTextUtil.isoTimestamp()});
+          store.delete(fresh.id);onValue(fresh,{recovered:true});
+        }catch(error){try{tx.abort();}catch{}}
+      };
+      req.onerror=()=>{try{tx.abort();}catch{}};return req;
+    }
+    async function readSidecar(room){
+      let value;
+      await new Promise((resolve,reject)=>{
+        const tx=state.db.transaction(RPH_SPEC.storage.runtime,'readwrite');
+        txSidecar(tx,room,record=>{value=record;});
+        tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(tx.error||Error('보류 대기열 읽기 실패'));
+      });
+      return value;
+    }
+    async function updateSidecar(room,change){
+      let value,issue;
+      await new Promise((resolve,reject)=>{
+        const tx=state.db.transaction(RPH_SPEC.storage.runtime,'readwrite');
+        txSidecar(tx,room,record=>{
+          try{
+            const draft=structuredClone(record),changed=change(draft);if(changed&&typeof changed.then==='function')throw Error('보류 대기열 변경은 동기 처리여야 합니다.');
+            value=changed===undefined?draft:changed;if(!validSidecar(value))throw Error('보류 대기열 형식이 잘못되었습니다.');
+            value={...value,id:record.id,chatId:record.chatId,version:1,rev:Math.max(0,Number(record.rev)||0)+1,updatedAt:CrTextUtil.isoTimestamp()};
+            const store=tx.objectStore(RPH_SPEC.storage.runtime);if(domains.every(d=>value.queue[d].length===0))store.delete(value.id);else store.put(value);
+          }catch(error){issue=error;tx.abort();}
+        });
+        tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>reject(issue||tx.error||RLOG.tag(Error('보류 대기열 저장 실패'),'STORE_TX_FAIL'));
+      });
+      return value;
+    }
+    function heldView(domain,rec){
+      const reasons={'trajectory-limit':'핵심 전환 이력 길이 상한','context-missing':'요청에 기존 관계 전문 없음','manual-fact-body-mismatch':'수동 인지와 다른 본문','manual-speech-protected':'수동 호칭 보호','auto-fact-rewrite':'AI가 다른 내용으로 고쳐 쓰려 한 인지','auto-fact-same-title':'제목이 같은 새 인지','protected-id':'보호 자료 ID와 충돌','protected-title':'보호 자료 제목과 충돌'};
+      const source=rec.source||{},sourceLabel=String(source.bundle||'')+(source.segmentIndex!=null&&source.segmentCount!=null?' · 구간 '+source.segmentIndex+'/'+source.segmentCount:'');
+      const target=domain==='C'?rec.payload||{}:rec.target||{},targetText=domain==='A'?[target.speaker,target.target].filter(Boolean).join(' → '):domain==='F'?String(target.protectedTitle||target.protectedIds?.join(', ')||''):target.speaker||target.target?[target.speaker,target.target].filter(Boolean).join(' → '):String(target.fact_title||target.fact_id||target.target_fact_id||rec.proposal?.title||'');
+      return {id:rec.id,domain,reason:rec.reason,reasonLabel:reasons[rec.reason]||String(rec.reason||'보류 제안'),at:rec.at,sourceLabel,sourceMessageId:String(rec.sourceMessageId||''),targetText,target:structuredClone(target),proposal:structuredClone(rec.proposal||{}),checked:rec.checked?structuredClone(rec.checked):undefined,sig:rec.sig};
+    }
+    return {HELD_JOB_MAX,HELD_TOTAL_MAX,HELD_BYTES_MAX,keyJson,seal,sealStaged,same,isHeld,estimate,partition,resolve,readSidecar,updateSidecar,txSidecar,heldView,uniq,restSig};
+  })();
+  const HELD_QUEUE_WHY=Object.freeze({'live-full':'기존 보류를 정리하면 옮길 수 있습니다','adds-too-large':'이번 결과만으로 장부 용량을 넘습니다. 필요 없는 제안을 제외하거나 내보내 주세요','combined':'일부를 정리한 뒤 옮기기를 누르세요'});
+const CrStudioKnow=(()=>{
+  const DETAIL_KINDS=['suspects','denies','misbelieves','knowsPart','forgot','heardOnly'];
+  const STATES=['unverified','unaware','aware',...DETAIL_KINDS];
+  const COARSE={knowsPart:'unverified',suspects:'unverified',heardOnly:'unverified',denies:'unaware',misbelieves:'unaware',forgot:'unaware'};
+  const NOTE_KEY={misbelieves:'believes',knowsPart:'part'};
+  const plain=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+  const cell=(s,a,f)=>{const d=s?.knowledgeDetail?.[a]?.[f];return plain(d)&&Object.hasOwn(COARSE,d.kind)&&COARSE[d.kind]===s?.knowledge?.[a]?.[f]?d:null;};
+  const of=(s,a,f)=>cell(s,a,f)?.kind||s?.knowledge?.[a]?.[f]||'unverified';
+  const note=(s,a,f)=>{const d=cell(s,a,f);return d&&NOTE_KEY[d.kind]&&typeof d.note==='string'?d.note:'';};
+  const known=(s,a,f)=>{const k=of(s,a,f);return k==='aware'||k==='unaware'||DETAIL_KINDS.includes(k);};
+  function drop(s,a,f){const m=s.knowledgeDetail;if(!plain(m))return;if(plain(m[a])){delete m[a][f];if(!Object.keys(m[a]).length)delete m[a];}if(!Object.keys(m).length)delete s.knowledgeDetail;}
+  function set(s,a,f,value,text=''){
+    if(!STATES.includes(value))throw new Error('인지 상태 형식 오류');
+    (s.knowledge[a]||={})[f]=COARSE[value]||value;
+    if(!COARSE[value]){if(s.knowledgeDetail!==undefined)drop(s,a,f);return;}
+    const n=NOTE_KEY[value]?String(text??'').trim().slice(0,300):'';
+    if(!plain(s.knowledgeDetail))s.knowledgeDetail={};
+    if(!plain(s.knowledgeDetail[a]))s.knowledgeDetail[a]={};
+    s.knowledgeDetail[a][f]=n?{kind:value,note:n}:{kind:value};
+  }
+  function normalize(s){
+    if(!plain(s)||s.knowledgeDetail===undefined)return s;
+    const m=s.knowledgeDetail;if(!plain(m)){delete s.knowledgeDetail;return s;}
+    for(const a of Object.keys(m)){const row=m[a];if(!plain(row)){delete m[a];continue;}
+      for(const f of Object.keys(row)){const d=cell(s,a,f);if(!d){delete row[f];continue;}if(Object.hasOwn(d,'note')&&!(NOTE_KEY[d.kind]&&typeof d.note==='string'&&d.note.trim()))delete d.note;}
+      if(!Object.keys(row).length)delete m[a];}
+    if(!Object.keys(m).length)delete s.knowledgeDetail;
+    return s;
+  }
+  return Object.freeze({STATES,COARSE,DETAIL_KINDS,NOTE_KEY,of,note,known,set,normalize});
+})();
+  function crCutAtSentenceEnd(text, keep) {
+    let end = 0;
+    for (const m of text.slice(0, keep + 1).matchAll(/(?:(?<=[^\s\d.])\.|(?<=\S)[!?。！？])["'”’」』)\]]*(?=\s)/g)) end = m.index + m[0].length;
+    return end && end * 2 >= keep ? text.slice(0, end) + '…' : '';
+  }
+    function crsHoldManualFactRows(next,heldFacts,heldSpeech,cutoff,holdCtx,notices,bodyKey,cogHeld,cleanups=[]){
+    const source={bundle:holdCtx.bundle||'unified',jobCreatedAt:holdCtx.jobCreatedAt??null,segmentIndex:holdCtx.segmentIndex??null,segmentCount:holdCtx.segmentCount??null};
+    const keys=new Set(cogHeld.map(r=>CrStudioHeld.keyJson('C',r)));
+    const add=(kind,reason,payload,proposal,group)=>{const item={id:'hold_'+crypto.randomUUID(),kind,reason,source:{...source},sourceMessageId:String(cutoff||''),at:Date.now(),...(group?{group}:{}),payload,proposal:copy(proposal)},key=CrStudioHeld.keyJson('C',item);if(keys.has(key))return false;keys.add(key);cogHeld.push(item);return true;};
+    for(const [factId,item] of heldFacts){
+      const {fact,proposal:f,knows,does,detail=[],conceal}=item,group='hold_'+crypto.randomUUID(),reason='manual-fact-body-mismatch';let count=0,kn=0,cn=0;
+      const body=String(f.content||'');
+      if(bodyKey(body))count+=Number(add('candidate',reason,{kind:'fact',description:body,title:String(f.title||''),target_fact_id:factId},f,group));
+      
+      for(const [actor_id,kind,note] of [...knows.map(id=>[id,'aware','']),...does.map(id=>[id,'unaware','']),...detail]){if((holdCtx.bundle==='external-rebuild'||holdCtx.bundle==='import-people')&&next.state.knowledge[actor_id]?.[factId]===kind)continue;const now=CrStudioKnow.of(next.state,actor_id,factId),before=CrStudioKnow.DETAIL_KINDS.includes(now)?now:next.state.knowledge[actor_id]?.[factId]||'',before_note=CrStudioKnow.note(next.state,actor_id,factId),after=CrStudioKnow.COARSE[kind]||kind;if((before!==kind||before_note!==note)&&add('knowledge',reason,{actor_id,fact_id:factId,before,...(before_note?{before_note}:{}),after,...(after!==kind?{after_kind:kind}:{}),...(note?{after_note:note}:{}),description:'AI 제안 본문: '+body.slice(0,300)},f,group)){count++;kn++;}}
+      for(const {h,t,row} of conceal){const old=next.state.concealments.find(c=>c.holderId===h&&c.targetId===t&&c.factId===factId);if(row.active===false&&!old)continue;if(add('concealment',reason,{holder_id:h,target_id:t,fact_id:factId,before_active:old?.active===true,after_active:row.active===true,scope:String(row.scope||'')},f,group)){count++;cn++;}}
+      if(count)notices.push('수동 인지 「'+String(fact.label||factId)+'」: AI가 같은 ID에 다른 본문(「'+body.slice(0,120)+'」)을 냈습니다. 다른 사실을 가리켰을 수 있어 이 인지의 앎/모름 '+kn+'건·은폐 '+cn+'건을 적용하지 않고 [인지 > 검토]에 보류했습니다. 같은 사실이면 반영, 다른 사실이면 제외 후 새 인지로 등록해 주세요.');
+    }
+    
+    
+    for(const {operation,fact,other} of cleanups){
+      const retire=operation==='retire',payload=retire?{operation,fact_id:fact.id,before_content:fact.content,fact_title:String(fact.label||''),new_fact_id:other.id,new_title:String(other.label||'')}:{operation,fact_id:fact.id,target_fact_id:other.id,before_content:fact.content,fact_title:String(fact.label||''),target_title:String(other.label||'')};
+      add('fact-maintenance',retire?'auto-fact-rewrite':'auto-fact-same-title',payload,{title:String(fact.label||''),content:fact.content});
+    }
+    for(const {speaker,target,proposal:r} of heldSpeech){const description='수동 호칭 '+speaker+' → '+target+': AI 제안 호칭 「'+String(r.address||'')+'」·말투 '+String(r.register||'')+'·설명 '+String(r.note||'').slice(0,200);if(add('speech','manual-speech-protected',{speaker,target,description},r))notices.push('수동 호칭 '+speaker+' → '+target+': 자동 변경 제안을 적용하지 않고 [인지 > 검토]에 보관했습니다');}
+  }
+  function crCsReviewLabel(r){
+    const map={'fact-maintenance':'정보 내용 확인',conflict:'아는 경로 확인',knowledge:'인지 변화',concealment:'비밀 유지 변화',scene:'현장 인물 변화',candidate:'새 중요 정보'};
+    return map[r?.kind]||'확인 필요';
+  }
+  function crCsKnowledgeStateText(value) {
+    const key=String(value||'unverified');
+    return ({aware:'알고 있음',unaware:'모름',knowsPart:'일부만 앎',suspects:'의심',heardOnly:'전해 들음',denies:'부정',misbelieves:'오해',forgot:'잊음'})[key]||'아는지 확인 안 됨';
+  }
+  function crCsKnowledgeChangeText(before,after) {
+    const from=String(before||'unverified'),to=String(after||'unverified');
+    if(from===to)return crCsKnowledgeStateText(to);
+    if(to==='aware')return from==='unaware'?'모르던 정보 → 새로 알게 됨':'새로 알게 됨';
+    if(to==='unaware')return from==='aware'?'알고 있던 정보 → 모르는 것으로 수정':'모르는 것으로 확인';
+    if(to==='unverified')return '아는지 다시 확인 필요';
+    return `${crCsKnowledgeStateText(from)} → ${crCsKnowledgeStateText(to)}`;
+  }
+  function crCsReviewDescription(r,cog){
+    const p=r?.payload||{},heldNote=r?.reason==='manual-fact-body-mismatch'?' · AI 제안 본문: '+String(r.proposal?.content||'').slice(0,120):'';
+    const actors=new Map((cog?.actors||[]).map(a=>[a.id,a.name]));
+    const facts=new Map((cog?.facts||[]).map(f=>[f.id,f.label||f.content]));
+    
+    
+    if(r?.reason==='auto-fact-rewrite'){
+      const old=facts.get(p.fact_id)||p.fact_title||'정보',made=facts.get(p.new_fact_id)||p.new_title||'정보';
+      if(Array.isArray(cog?.facts)&&!(cog.facts||[]).some(f=>f.id===p.new_fact_id&&!f.archived))return `AI가 「${old}」 인지를 다른 내용으로 고쳐 쓰려 해서 따로 저장했던 새 인지(「${made}」)가 지금은 없어요. 옛 인지는 그대로 두고 이 후보는 제외하세요.`;
+      return `AI가 「${old}」 인지를 다른 내용으로 고쳐 쓰려 해서, 새 내용은 새 인지(「${made}」)로 따로 저장했어요. 옛 인지가 더 필요 없으면 반영해서 추적을 끝내고, 둘 다 두려면 제외하세요. 추적을 끝내면 옛 인지와 그 앎·숨김 기록은 더 쓰이지 않아요.`;
+    }
+    if(r?.reason==='auto-fact-same-title'){
+      const made=facts.get(p.fact_id)||p.fact_title||'정보',other=facts.get(p.target_fact_id)||p.target_title||'정보';
+      return `AI가 새 인지에 「${other}」 인지와 같은 제목을 붙여서, 구분하려고 새 인지 제목 뒤에 번호를 붙였어요(「${made}」). 같은 사실이면 반영해서 합치고, 다른 사실이면 제외하세요. 합치면 새 인지 본문은 보관되고 「${other}」 인지 본문만 남아요. 새 인지를 아는 인물은 「${other}」 인지도 아는 것으로 바뀌어요.`;
+    }
+    if(r?.kind==='fact-maintenance')return `${facts.get(p.fact_id)||'정보'} · ${{correct:'내용이 바뀌었는지 확인',merge:'같은 정보끼리 합치기',retire:'더 이상 추적하지 않기'}[p.operation]||'내용 확인'}${p.content?' → '+p.content:p.target_fact_id?' → '+(facts.get(p.target_fact_id)||'다른 정보'):''}${p.reason?' · '+p.reason:''}`;
+    if(r?.kind==='knowledge')return `${actors.get(p.actor_id)||'인물'} · ${facts.get(p.fact_id)||p.description||'정보'} · ${crCsKnowledgeChangeText(p.before,p.after_kind||p.after)}${heldNote}`;
+    if(r?.kind==='conflict')return `${actors.get(p.actor_id)||'인물'} · ${facts.get(p.fact_id)||p.description||'정보'} · 어떻게 알게 됐는지 확인 필요`;
+    if(r?.kind==='concealment')return `${actors.get(p.holder_id)||'인물'}가 ${actors.get(p.target_id)||'대상'}에게 숨기는 정보가 바뀜 · ${facts.get(p.fact_id)||'정보'}${heldNote}`;
+    if(r?.kind==='scene')return `${actors.get(p.actor_id)||'인물'} · ${{arrived:'현장에 들어옴',left:'현장에서 나감',audience_changed:'누가 들었는지 확인 필요'}[p.change]||'현장 상태가 바뀜'}`;
+    return String(p.description||r?.reason||'자동으로 확정하기 어려워 확인을 기다리고 있습니다.');
+  }
+  function crCsReviewAcceptText(r,cog){
+    const p=r?.payload||{},facts=new Map((cog?.facts||[]).map(f=>[f.id,f.label||f.content]));
+    if(r?.reason==='auto-fact-rewrite')return {ask:`옛 인지(「${facts.get(p.fact_id)||p.fact_title||'정보'}」)의 추적을 끝낼까요? 새 인지(「${facts.get(p.new_fact_id)||p.new_title||'정보'}」)는 그대로 남아요.`,done:'옛 인지 추적을 끝냈어요.'};
+    if(r?.reason==='auto-fact-same-title'){const other=facts.get(p.target_fact_id)||p.target_title||'정보';return {ask:`새 인지(「${facts.get(p.fact_id)||p.fact_title||'정보'}」)를 「${other}」 인지로 합칠까요? 새 인지 본문은 보관되고, 새 인지를 아는 인물은 「${other}」 인지도 아는 것으로 바뀌어요.`,done:'두 인지를 합쳤어요.'};}
+    return {ask:'이 내용을 인지 기록에 반영할까요?',done:'인지 기록에 반영했습니다.'};
+  }
+  function crCsEvidenceQuote(r){
+    const ev=r?.payload?.evidence;
+    return Array.isArray(ev)&&ev[0]?.quote?String(ev[0].quote):'';
+  }
+  function crCsReviewAction(r,cog){
+    const p=r?.payload||{}, actors=(cog?.actors||[]).filter(a=>!a.archived), facts=(cog?.facts||[]).filter(f=>!f.archived);
+    const hasActor=id=>!!id&&actors.some(a=>String(a.id)===String(id));
+    const hasFact=id=>!!id&&facts.some(f=>String(f.id)===String(id));
+    if(r?.kind==='fact-maintenance'&&[p.fact_id,p.target_fact_id,p.new_fact_id].filter(Boolean).every(hasFact))return {mode:'accept',label:p.operation==='correct'?'내용 수정 반영':p.operation==='merge'?'정보 합치기':p.operation==='retire'?'추적 종료':'반영'};
+    if(r?.kind==='knowledge'&&hasActor(p.actor_id)&&hasFact(p.fact_id))return {mode:'accept',label:'이대로 반영'};
+    if(r?.kind==='conflict'&&p.code==='possible_unearned_knowledge'&&hasActor(p.actor_id)&&hasFact(p.fact_id))return {mode:'accept',label:'알고 있음으로 반영'};
+    if(r?.kind==='concealment'&&hasActor(p.holder_id)&&hasActor(p.target_id)&&hasFact(p.fact_id))return {mode:'accept',label:'숨김 상태 반영'};
+    if(r?.kind==='scene'&&hasActor(p.actor_id)&&['arrived','left'].includes(p.change))return {mode:'accept',label:'현장 상태 반영'};
+    return {mode:'inspect',label:'확인하기'};
+  }
+  const CrPersonaScanner = (() => {
+    const IDENT_CHAR_RE = /[\p{L}\p{N}_]/u;
+    const KO_SYLLABLE_RE = /[가-힣]/;
+    const NAME_DELIM_RE = /[\s/·|｜,()【】\[\]{}]+/;
+    const NAME_LABEL_SET = new Set(['이름', '성명', '본명', '영문명', '영어명', '영문이름', 'name', 'fullname', 'englishname']);
+    const EMPTY_VALUE_SET = new Set(['미상', '미정', '불명', '없음', 'unknown', 'none', 'null', 'tbd', 'n/a']);
+    const NOBILIARY_STOP = new Set(['of', 'the', 'de', 'la', 'le', 'van', 'von', 'der', 'el', 'al']);
+    const TIER_WEIGHT = Object.freeze({ pinned: 100, title: 95, profile: 90, alias: 85 });
+
+    const isBoundaryClean = (src, at, len) => {
+      const prevCh = at > 0 ? src[at - 1] : '';
+      const nextCh = at + len < src.length ? src[at + len] : '';
+      return (!prevCh || !IDENT_CHAR_RE.test(prevCh)) && (!nextCh || !IDENT_CHAR_RE.test(nextCh));
+    };
+
+    const hasBoundaryMatch = (haystack, term) => {
+      const text = String(haystack || '');
+      const needle = String(term || '').trim();
+      if (needle.length < 2 || !text) return false;
+      if (KO_SYLLABLE_RE.test(needle)) return text.includes(needle);
+      const lowText = text.toLowerCase();
+      const lowNeedle = needle.toLowerCase();
+      for (let pos = lowText.indexOf(lowNeedle); pos >= 0; pos = lowText.indexOf(lowNeedle, pos + 1)) {
+        if (isBoundaryClean(text, pos, lowNeedle.length)) return true;
+      }
+      return false;
+    };
+
+    const expandNameTokens = rawText => {
+      const phrase = String(rawText || '').trim().replace(/\s+/g, ' ');
+      if (phrase.length < 2) return [];
+      const tokens = [phrase];
+      for (const seg of phrase.split(NAME_DELIM_RE)) {
+        const clean = seg.trim();
+        if (clean.length >= 2 && !NOBILIARY_STOP.has(clean.toLowerCase())) tokens.push(clean);
+      }
+      return tokens;
+    };
+
+    const readProfileHeaderNames = contentText => {
+      const out = [];
+      const lines = CrTextUtil.toLf(contentText).split('\n');
+      const limit = Math.min(80, lines.length);
+      for (let i = 0; i < limit; i++) {
+        const stripped = lines[i].replace(/^[\s#*+\-•·>]+/, '').trim();
+        const colonAt = stripped.search(/[:=｜|]/);
+        if (colonAt <= 0 || colonAt > 22) continue;
+        const labelKey = stripped.slice(0, colonAt).replace(/[\s*_`\[\]]+/g, '').toLowerCase();
+        if (!NAME_LABEL_SET.has(labelKey)) continue;
+        const valPart = stripped.slice(colonAt + 1).split(/[(\[|｜/\n]/)[0].replace(/[*_`]/g, '').trim();
+        if (!valPart || valPart.length > 60 || EMPTY_VALUE_SET.has(valPart.replace(/\.+$/, '').toLowerCase())) continue;
+        if (KO_SYLLABLE_RE.test(valPart) || /[A-Z][A-Za-z'’.-]+/.test(valPart)) {
+          out.push(...expandNameTokens(valPart));
+        }
+      }
+      return out;
+    };
+
+    const buildCardTermEntries = card => {
+      const map = new Map();
+      const register = (raw, tier) => {
+        const surface = String(raw || '').trim().replace(/\s+/g, ' ');
+        if (surface.length < 2) return;
+        const fold = surface.toLowerCase();
+        if (!map.has(fold)) map.set(fold, { surface, lower: fold, hangul: KO_SYLLABLE_RE.test(surface), tier });
+      };
+      for (const t of expandNameTokens(card?.title)) register(t, 'title');
+      for (const t of readProfileHeaderNames(card?.content)) register(t, 'profile');
+      if (Array.isArray(card?.aliases)) {
+        for (const al of card.aliases) register(al, 'alias');
+      }
+      return [...map.values()].sort((a, b) => b.surface.length - a.surface.length);
+    };
+
+    const extractFormalNames = card =>
+      buildCardTermEntries(card).filter(e => e.tier !== 'alias').map(e => e.surface);
+
+    const gatherAllTerms = card =>
+      buildCardTermEntries(card).map(e => e.surface);
+
+    // Inverted first-character prefix index across all active descriptors for single-pass text scanning
+    const compilePrefixLexicon = descriptors => {
+      const buckets = new Map();
+      for (const desc of descriptors) {
+        for (const entry of desc.terms) {
+          const leadCode = entry.lower.charCodeAt(0);
+          let arr = buckets.get(leadCode);
+          if (!arr) { arr = []; buckets.set(leadCode, arr); }
+          arr.push({ ...entry, ownerKey: desc.key, len: entry.lower.length });
+        }
+      }
+      for (const arr of buckets.values()) arr.sort((a, b) => b.len - a.len);
+      return buckets;
+    };
+
+    const scanDialogueOnce = (rawDialogue, lexicon) => {
+      const text = String(rawDialogue || '');
+      const hitsByOwner = new Map();
+      if (!text || !lexicon.size) return hitsByOwner;
+      const lower = text.toLowerCase();
+      const n = lower.length;
+      for (let pos = 0; pos < n; pos++) {
+        const candidates = lexicon.get(lower.charCodeAt(pos));
+        if (!candidates) continue;
+        for (const cand of candidates) {
+          if (pos + cand.len > n) continue;
+          if (!lower.startsWith(cand.lower, pos)) continue;
+          if (!cand.hangul && !isBoundaryClean(text, pos, cand.len)) continue;
+          const prev = hitsByOwner.get(cand.ownerKey);
+          const weight = TIER_WEIGHT[cand.tier] || 85;
+          if (!prev || cand.len > prev.len || (cand.len === prev.len && weight > prev.weight)) {
+            hitsByOwner.set(cand.ownerKey, {
+              matched: cand.surface,
+              len: cand.len,
+              weight,
+              reason: `본문 호명 (${cand.surface})`,
+            });
+          }
+        }
+      }
+      return hitsByOwner;
+    };
+
+    const locateMention = (rpCorpus, card) => {
+      const terms = buildCardTermEntries(card);
+      if (!terms.length) return { accepted: false, confidence: 0, matched: '', reason: '호명 어휘 없음' };
+      const lex = compilePrefixLexicon([{ key: 'single', terms }]);
+      const hit = scanDialogueOnce(rpCorpus, lex).get('single');
+      if (!hit) return { accepted: false, confidence: 0, matched: '', reason: '본문 미등장' };
+      return { accepted: true, confidence: hit.weight, matched: hit.matched, reason: hit.reason };
+    };
+
+    const sliceUnscanned = (room, messageList) => {
+      const pairs = [];
+      for (const m of (messageList || [])) {
+        const role = CrCrackRoute.roleOfMsg(m);
+        if (role === 'user' || role === 'assistant') pairs.push(m);
+      }
+      if (!pairs.length) return [];
+      const cursorId = String(room.autoScanLastMessageId || '');
+      const cursorAt = cursorId ? pairs.findIndex(m => String(CrCrackRoute.idOfMsg(m) || '') === cursorId) : -1;
+      const cap = !cursorId ? RPH_SPEC.cadence.scanWindowMessages : (cursorAt >= 0 ? cursorAt : 4);
+      room.autoScanLastMessageId = String(CrCrackRoute.idOfMsg(pairs[0]) || cursorId || '');
+      return pairs.slice(0, Math.min(cap, pairs.length));
+    };
+
+    const assembleRosterCatalog = (room, libraryDoc) => {
+      const suppressedKeys = new Set(room.deletedCharacterKeys || []);
+      const catalog = new Map();
+      for (const slot of (room.slots || [])) {
+        if (slot.group !== 'character') continue;
+        const key = CrCrackHttp.slotTitleKey(slot);
+        if (!key) continue;
+        catalog.set(key, { key, slot, template: null, pinned: Boolean(slot.autoPinned), excluded: Boolean(slot.autoExcluded) });
+      }
+      for (const tpl of (libraryDoc?.characters || [])) {
+        const key = CrCrackHttp.slotTitleKey(tpl);
+        if (!key || suppressedKeys.has(key)) continue;
+        const cur = catalog.get(key);
+        if (cur) cur.template = tpl;
+        else catalog.set(key, { key, slot: null, template: tpl, pinned: false, excluded: false });
+      }
+      const activeDescriptors = [];
+      for (const rec of catalog.values()) {
+        if (rec.excluded && !rec.pinned) continue;
+        const sourceCard = rec.template || rec.slot;
+        activeDescriptors.push({ ...rec, terms: buildCardTermEntries(sourceCard) });
+      }
+      return activeDescriptors;
+    };
+
+    const syncPendingRosterBatch = (room, activations, overwriteExisting) => {
+      if (!room.pending) return 0;
+      const queue = Array.isArray(room.pending.items) ? room.pending.items : (room.pending.items = []);
+      const indexBySlotId = new Map(queue.map((it, idx) => [it.slotId, idx]));
+      let refreshedCount = 0;
+      for (const act of activations) {
+        const item = Object.assign(CrQuickQueue.slotToItem(act.slot), {
+          autoType: 'character',
+          matchedAlias: act.matched,
+          autoConfidence: act.confidence,
+          autoDetectionReason: act.reason,
+          recallReason: act.pinnedOnly ? '사용자 고정' : `${act.reason} · ${act.confidence}%`,
+        });
+        const pos = indexBySlotId.get(act.slot.id);
+        if (pos === undefined) {
+          indexBySlotId.set(act.slot.id, queue.length);
+          queue.push(item);
+        } else if (overwriteExisting || act.pinnedOnly) {
+          queue[pos] = item;
+          if (!act.pinnedOnly) refreshedCount++;
+        }
+      }
+      return refreshedCount;
+    };
+
+    const activateProfiles = async (room, unscannedMsgs) => {
+      if (!room.autoCharacterDetection) return { detected: [], added: 0, reset: 0 };
+      const libraryDoc = room.autoCharacterLibraryId ? await CrVaultDb.readLibrary(room.autoCharacterLibraryId) : null;
+      const descriptors = assembleRosterCatalog(room, libraryDoc);
+      if (!descriptors.length) return { detected: [], added: 0, reset: 0 };
+
+      const dialogueBatch = (unscannedMsgs || [])
+        .map(m => CrHudCleaner.scrubRpText(CrCrackRoute.bodyOfMsg(m), true))
+        .filter(Boolean)
+        .join('\n\n');
+      const mentionMap = dialogueBatch ? scanDialogueOnce(dialogueBatch, compilePrefixLexicon(descriptors)) : new Map();
+
+      const activations = [];
+      const detected = [];
+      let added = 0;
+      const stampNow = Date.now();
+
+      for (const desc of descriptors) {
+        const hit = mentionMap.get(desc.key);
+        if (!hit && !desc.pinned) continue;
+        let slot = desc.slot;
+        if (!slot && desc.template) {
+          slot = Object.assign(CrPresetVault.createSlotRecord('character', String(desc.template.title || '캐릭터')), {
+            aliases: Array.isArray(desc.template.aliases) ? [...desc.template.aliases] : [],
+            content: String(desc.template.content || ''),
+            retentionTurns: 0,
+          });
+          room.slots.push(slot);
+          added++;
+        } else if (slot && desc.template) {
+          if (!String(slot.content || '').trim()) slot.content = String(desc.template.content || '');
+          if (!Array.isArray(slot.aliases) || !slot.aliases.length) {
+            slot.aliases = Array.isArray(desc.template.aliases) ? [...desc.template.aliases] : [];
+          }
+        }
+        if (!slot) continue;
+        slot.enabled = true;
+        const pinnedOnly = !hit && desc.pinned;
+        const matched = pinnedOnly ? '사용자 고정' : hit.matched;
+        const confidence = pinnedOnly ? TIER_WEIGHT.pinned : hit.weight;
+        const reason = pinnedOnly ? '사용자 고정' : hit.reason;
+        slot.lastAutoMatch = matched;
+        if (!pinnedOnly) {
+          slot.lastAutoConfidence = confidence;
+          slot.lastAutoReason = reason;
+          slot.lastAutoDetectedAt = stampNow;
+          detected.push({ slot, matched, confidence, reason });
+        }
+        activations.push({ slot, matched, confidence, reason, pinnedOnly });
+      }
+
+      const reset = syncPendingRosterBatch(room, activations, Boolean(room.autoCharacterResetOnReappear));
+      CrRoomSchema.ensureRoomFields(room);
+      return { detected, added, reset };
+    };
+
+    return { hasBoundaryMatch, extractFormalNames, gatherAllTerms, locateMention, sliceUnscanned, activateProfiles };
+  })();
+  const emptyState = () => ({ knowledge: {}, concealments: [], present: [] });
+  const COGNITION_CONTEXT_MODES = ['smart','all'];
+  const normalizeCognitionContextMode = value => COGNITION_CONTEXT_MODES.includes(String(value)) ? String(value) : 'smart';
+  const COGNITION_FACT_INJECTION_MODES = ['auto','always','exclude'];
+  function normalizeCognitionFactInjectionMode(factOrValue, legacyPinned = false) {
+    const raw = typeof factOrValue === 'object' && factOrValue ? factOrValue.injectionMode : factOrValue;
+    if (COGNITION_FACT_INJECTION_MODES.includes(String(raw))) return String(raw);
+    const pinned = typeof factOrValue === 'object' && factOrValue ? !!factOrValue.pinned : !!legacyPinned;
+    return pinned ? 'always' : 'auto';
+  }
+  function normalizeCognitionContextOverrides(value = {}) {
+    const include=[...new Set((Array.isArray(value?.include)?value.include:[]).map(String).filter(Boolean))];
+    const exclude=[...new Set((Array.isArray(value?.exclude)?value.exclude:[]).map(String).filter(Boolean))].filter(id=>!include.includes(id));
+    return {include,exclude};
+  }
+  const know = (s, a, f) => CrStudioKnow.of(s, a, f);
+  function setKnow(s, a, f, value, note = '') {
+    CrStudioKnow.set(s, a, f, value, note);
+  }
+  function roomAt(value, state = value.state) {
+    const withEvidence = item => item.automatic ? {...item,evidence:state.evidence?.[item.id] || item.evidence || []} : item;
+    return { ...value, state,
+      actors: value.actors.filter(a => !a.automatic || state.catalog?.actors?.includes(a.id)).map(withEvidence),
+      facts: value.facts.filter(f => !f.automatic || state.catalog?.facts?.includes(f.id)).map(withEvidence) };
+  }
+  const COGNITION_QUERY_STOPWORDS = new Set(['그리고','하지만','그래서','그런데','이제','지금','오늘','여기','저기','사람','인물','정보','사실','정도','그냥','정말','조금','아직','이미','모든','이번','현재','상황','대화','말을','하는','했다','한다','있다','없다','에게','에서','으로','하다','what','that','this','with','from','have','just','then','there','here']);
+  function cognitionQueryTerms(text) {
+    const raw=String(text||'').normalize('NFKC').toLocaleLowerCase();
+    const terms=(raw.match(/[\p{L}\p{N}_-]+/gu)||[]).map(x=>x.trim()).filter(Boolean);
+    return [...new Set(terms.filter(t=>{
+      if(COGNITION_QUERY_STOPWORDS.has(t))return false;
+      if(/^[a-z0-9_-]+$/i.test(t))return t.length>=3;
+      return t.length>=2;
+    }))];
+  }
+  function cognitionFactQuerySignal(f,userText) {
+    const q=String(userText||'').normalize('NFKC').toLocaleLowerCase();
+    if(!q.trim())return {strong:false,matches:[]};
+    const label=String(f?.label||'').normalize('NFKC').toLocaleLowerCase().trim();
+    if(label.length>=2 && q.includes(label))return {strong:true,matches:[label]};
+    const terms=[...cognitionQueryTerms(f?.label||''),...cognitionQueryTerms(f?.content||'')];
+    const unique=[...new Set(terms)].slice(0,80);
+    const matches=unique.filter(t=>q.includes(t));
+    const strong=matches.some(t=>t.length>=4)||matches.length>=2;
+    return {strong,matches:matches.slice(0,5)};
+  }
+  function cognitionRecentFactIds(value,limit=3) {
+    const out=new Set(), actors=(value.actors||[]).filter(a=>!a.archived), facts=(value.facts||[]).filter(f=>!f.archived);
+    const snaps=Object.values(value.snapshots||{}).filter(s=>s?.before&&s?.after).sort((a,b)=>Number(b.at||0)-Number(a.at||0)).slice(0,Math.max(1,limit));
+    const concealSig=(state,fid)=>JSON.stringify((state?.concealments||[]).filter(c=>c.factId===fid).map(c=>[c.holderId,c.targetId,!!c.active,c.scope||'',c.publicName||'']).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+    for(const snap of snaps){
+      const before=snap.before||emptyState(),after=snap.after||emptyState();
+      const beforeCatalog=new Set(before.catalog?.facts||[]),afterCatalog=new Set(after.catalog?.facts||[]);
+      for(const f of facts){
+        if(beforeCatalog.has(f.id)!==afterCatalog.has(f.id)){out.add(f.id);continue;}
+        let changed=false;
+        for(const a of actors){if(know(before,a.id,f.id)!==know(after,a.id,f.id)){changed=true;break;}}
+        if(changed||concealSig(before,f.id)!==concealSig(after,f.id))out.add(f.id);
+      }
+    }
+    return out;
+  }
+  function cognitionReviewFacts(value) {
+    const out=new Map();
+    for(const r of value.reviews||[]){if(CrStudioHeld.isHeld('C',r))continue;
+      const fid=String(r?.payload?.fact_id||'');if(!fid)continue;
+      if(!out.has(fid))out.set(fid,[]);
+      out.get(fid).push(r);
+    }
+    return out;
+  }
+  function cognitionFocusActorIds(actors,state,userText) {
+    const query=String(userText||'').normalize('NFKC').toLocaleLowerCase();
+    const present=new Set((state.present||[]).filter(id=>actors.some(a=>a.id===id)));
+    const mentioned=new Set(actors.filter(a=>[a.name,...(a.aliases||[])].some(n=>{
+      const key=String(n||'').normalize('NFKC').toLocaleLowerCase().trim();
+      return key.length>=2&&query.includes(key);
+    })).map(a=>a.id));
+    const focus=new Set([...present,...mentioned]);
+    
+    if(!present.size)for(const a of actors)if(a.isPlayer)focus.add(a.id);
+    return {focus,present,mentioned};
+  }
+  function buildContext(room, state, userText, budget = 1000, pendingTurns = 0, contextOverrides = {}, pick = null) {
+    const value=room, mode=normalizeCognitionContextMode(value.contextMode),expression=SecondaryRebuild.cognitionProjector(value.id);
+    const overrides=normalizeCognitionContextOverrides(contextOverrides), includeOnce=new Set(overrides.include), excludeOnce=new Set(overrides.exclude);
+    room = roomAt(room,state);
+    const actors = room.actors.filter(a => a.name && !a.archived);
+    const facts = room.facts.filter(f => !f.archived);
+    const name = aid => actors.find(a => a.id === aid)?.name || '';
+    const knownIds = new Set(actors.map(a => a.id));
+    const {focus,present,mentioned}=cognitionFocusActorIds(actors,state,userText);
+    
+    
+    const shown=pick?cognitionFocusActorIds(actors,state,pick.draft||'').focus:focus;
+    const recentFacts=cognitionRecentFactIds(value,3), reviewFacts=cognitionReviewFacts(value);
+    
+    
+    const footer = `### 인지 적용 규칙
+- 인물은 확인된 앎·믿음 범위에서만 언행하며(이 주석 열람≠극중 전달, 소문 청취≠사실 인지), 이후 RP에서 실제 전달·확인·회상될 때만 갱신한다.
+- 미기재 인물은 앎 여부 미정이므로 단정하지 않고, '(제목만)' 항목은 내용을 추측해 채우지 않는다.`;
+    const sections = [], suppressed=[];
+    for (const f of facts) {
+      const query=cognitionFactQuerySignal(f,userText), permanentMode=normalizeCognitionFactInjectionMode(f), includeThisTurn=includeOnce.has(String(f.id)), excludeThisTurn=excludeOnce.has(String(f.id));
+      const forceInclude=includeThisTurn||(!excludeThisTurn&&permanentMode==='always'), forceExclude=excludeThisTurn||(!includeThisTurn&&permanentMode==='exclude');
+      const pinned=forceInclude, recent=recentFacts.has(f.id), factReviews=reviewFacts.get(f.id)||[];
+      if(forceExclude){suppressed.push(f.id);continue;}
+      const focusActors=actors.filter(a=>focus.has(a.id));
+      const focusStates=focusActors.map(a=>know(state,a.id,f.id));
+      const stateKinds=new Set(focusStates);
+      const split=focusActors.length>=2&&stateKinds.size>=2;
+      const sensitive=['identity','secret','plan'].includes(String(f.type||'').toLowerCase());
+      const allConceals=state.concealments.filter(c=>c.factId===f.id&&c.active&&knownIds.has(c.holderId)&&knownIds.has(c.targetId));
+      const relevantConceals=allConceals.filter(c=>focus.has(c.holderId)||focus.has(c.targetId)||query.strong||pinned||recent||factReviews.length);
+      const reasons=[];let score=0;
+      const add=(cond,label,points)=>{if(cond){reasons.push(label);score+=points;}};
+      add(relevantConceals.length>0,'비밀·은폐 관계가 있음',120);
+      add(split,'현재 인물들의 앎이 서로 다름',110);
+      add(sensitive&&focusActors.some(a=>{const k=know(state,a.id,f.id);return k==='unaware'||CrStudioKnow.DETAIL_KINDS.includes(k);}),'현재 인물이 모른다고 확인된 중요 정보',95);
+      add(factReviews.length>0,'인지 확인이 필요한 후보가 있음',90);
+      add(query.strong,pick?'지금 장면과 직접 관련':'현재 입력과 직접 관련',85);
+      add(recent,'최근 인지 상태가 바뀜',70);
+      add(includeThisTurn,'이번 턴에 수동으로 포함',220);
+      add(!includeThisTurn&&permanentMode==='always','사용자가 항상 넣기로 설정',180);
+
+      if(mode==='all'){
+        
+        
+        if(!reasons.length)score=0;
+      }else if(!reasons.length){suppressed.push(f.id);continue;}
+
+      const displayIds=new Set();
+      if(mode==='all'&&shown.size===0)for(const a of actors)displayIds.add(a.id);else for(const id of new Set([...shown,...focus]))displayIds.add(id);
+      for(const c of relevantConceals){displayIds.add(c.holderId);displayIds.add(c.targetId);}
+      for(const r of factReviews){for(const id of [r?.payload?.actor_id,r?.payload?.source_actor_id,r?.payload?.holder_id,r?.payload?.target_id])if(id&&knownIds.has(id))displayIds.add(id);}
+      if(!displayIds.size&&(query.strong||pinned||recent||factReviews.length)){
+        for(const a of actors)if(know(state,a.id,f.id)!=='unverified')displayIds.add(a.id);
+      }
+      const displayActors=actors.filter(a=>displayIds.has(a.id));
+      const aware=displayActors.filter(a=>know(state,a.id,f.id)==='aware');
+      const unaware=displayActors.filter(a=>know(state,a.id,f.id)==='unaware');
+      const unverified=displayActors.filter(a=>know(state,a.id,f.id)==='unverified');
+      
+      
+      const detailRows=[];let detailCount=0;
+      for(const kind of ['knowsPart','suspects','heardOnly','denies','misbelieves','forgot']){
+        const byNote=new Map();
+        for(const a of displayActors)if(know(state,a.id,f.id)===kind){const said=CrStudioKnow.note(state,a.id,f.id).replace(/\s+/g,' ').trim(),n=said.length>200?crCutAtSentenceEnd(said,200)||said.slice(0,200).replace(/[\ud800-\udbff]$/,'')+'…':said;if(!byNote.has(n))byNote.set(n,[]);byNote.get(n).push(a.name);detailCount++;}
+        for(const [n,names] of byNote)detailRows.push('- '+names.join('·')+': '+({knowsPart:n?'일부만 앎(아는 부분: '+n+')':'일부만 앎(전체는 모름)',suspects:'의심(사실이라 여기지만 확인 못 함)',heardOnly:'전해 들음(남에게 들었을 뿐 확인 못 함, 믿는지는 모름)',denies:'부정(접했지만 사실이 아니라고 믿음)',misbelieves:n?'오해(대신 믿는 내용: '+n+')':'오해(사실과 다르게 믿음)',forgot:'잊음(알았지만 지금은 기억 못 함)'})[kind]);
+      }
+      const conceals=mode==='all'?allConceals:relevantConceals;
+      if(mode==='all'&&!displayActors.length&&!conceals.length&&!pinned){suppressed.push(f.id);continue;}
+      if(mode==='smart'&&!displayActors.length&&!conceals.length&&!pinned){suppressed.push(f.id);continue;}
+
+      const parts = ['정보: ' + expression(f)];
+      if (aware.length) parts.push('- ' + aware.map(a => a.name).join('·') + ': 알고 있음');
+      parts.push(...detailRows);
+      if (unaware.length) parts.push('- ' + unaware.map(a => a.name).join('·') + ': 아직 모름');
+      
+      
+      
+      const lite = [];
+      for (const c of conceals) { const scope = String(c.scope || '').replace(/\s+/g, ' ').trim(), holder = name(c.holderId), line = '- 은폐: ' + holder + (/[가-힣]$/.test(holder) && (holder.charCodeAt(holder.length - 1) - 0xAC00) % 28 ? '은' : '는') + ' ' + name(c.targetId) + '에게 이를 감춤'
+        + (c.publicName ? '; 이 상황에서 ' + c.publicName + ' 사용' : ''); lite.push(line);
+        parts.push(line + (scope && scope !== '지정 상대에게 비공개' ? '; 숨기는 범위: ' + (scope.length > 200 ? crCutAtSentenceEnd(scope, 200) || scope.slice(0, 200).replace(/[\ud800-\udbff]$/, '') + '…' : scope) : '')); }
+      const defaultScore=conceals.length*20+(unaware.length+detailCount)*8+unverified.length*3+(query.strong?18:0)+(includeThisTurn?300:0)+(permanentMode==='always'?220:0)+(recent?12:0)+(factReviews.length?16:0)+(split?18:0);
+      const compact=['정보: '+String(f.label||'제목 없음')+' (제목만)',...parts.slice(1,parts.length-lite.length),...lite].join('\n');
+      const stuck=!!pick&&!reasons.length&&Number(pick.sticky?.[f.id])>0, brief=!!pick&&!reasons.length&&!stuck;
+      if(stuck)reasons.push('최근 장면에서 자세히 넣음');
+      const text=brief?['정보: '+String(f.label||'제목 없음')+' (제목만)',...parts.slice(1,parts.length-lite.length),...lite].join('\n'):parts.join('\n');
+      sections.push({id:f.id,text,compact,score:mode==='all'?defaultScore:score,reason:reasons[0]||(brief?'지금 장면과 관련이 적음':'모든 인지 정보'),reasons,present:present.size,mentioned:mentioned.size,brief,fresh:!!pick&&!brief&&!stuck,keep:unaware.length>0||unverified.length>0||lite.length>0||forceInclude||detailCount>0,detail:detailCount>0});
+    }
+    sections.sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id));
+    const included=[],dropped=[],compacted=[],reasonMap={};
+    const renderBlock=(index,body)=>`${index}. ${body}`;
+    const footerBlock='\n\n'+footer+(sections.some(s=>s.detail)?'\n'+"- 세부 상태(일부만 앎·의심·전해 들음·부정·오해·잊음) 인물은 적힌 범위·믿음대로만 언행한다.":'');
+    let text='';const joined=block=>text?text+'\n\n'+block:block;
+    for(const s of sections){
+      reasonMap[s.id]=s.reasons?.length?s.reasons:[s.reason];
+      const index=included.length+1;
+      const fullBlock=renderBlock(index,s.text), compactBlock=renderBlock(index,s.compact);
+      if((joined(fullBlock)+footerBlock).length<=budget){text=joined(fullBlock);included.push(s.id);}
+      else if((joined(compactBlock)+footerBlock).length<=budget){text=joined(compactBlock);included.push(s.id);compacted.push(s.id);}
+      else dropped.push(s.id);
+    }
+    const out={text:included.length?text+footerBlock:'',included,dropped,compacted,suppressed,reasons:reasonMap,mode,selected:sections.map(s=>s.id)};
+    
+    
+    if(budget===Number.MAX_SAFE_INTEGER&&included.length){const kept=new Set(included);out.fit={head:'',foot:footerBlock,rows:sections.filter(s=>kept.has(s.id)).map(s=>({id:s.id,full:s.text,compact:s.brief?s.text:s.compact,keep:s.keep}))};}
+    
+    if(pick){const kept=new Set(included),of=test=>sections.filter(s=>kept.has(s.id)&&test(s)).map(s=>s.id);out.pick={full:of(s=>!s.brief),brief:of(s=>s.brief),fresh:of(s=>s.fresh)};}
+    return out;
+  }
+  function applyFactMaintenance(value,c) {
+    const f=value.facts.find(f=>f.id===c.fact_id&&!f.archived);
+    if(!f||f.content!==c.before_content)throw new Error('검토 이후 정보가 바뀌었습니다. 다시 분석해 주세요.');
+    const target=c.operation==='merge'?value.facts.find(x=>x.id===c.target_fact_id&&!x.archived):null;
+    if(c.operation==='merge') {
+      if(!target||target.id===f.id)throw new Error('통합 대상 정보가 없습니다.');
+      for(const actor of value.actors) {
+        const raw=fid=>value.state.knowledge[actor.id]?.[fid]||'unverified',old=raw(f.id),next=raw(target.id);
+        if(old!=='unverified'&&next!=='unverified'&&old!==next)throw new Error('두 정보의 인지 상태가 충돌합니다. 인물별 앎/모름을 직접 맞춘 뒤 통합해 주세요.');
+      }
+    }
+    (value.factHistory ||= []).push({at:Date.now(),fact:clone(f),operation:c.operation,evidence:clone(c.evidence||[])});
+    value.factHistory=value.factHistory.slice(-120);
+    if(c.operation==='correct') {
+      if(!String(c.content||'').trim()||c.content.length>5000)throw new Error('정정 내용이 올바르지 않습니다.');
+      f.content=c.content.trim();f.automatic=false;
+      
+      for(const actor of value.actors)setKnow(value.state,actor.id,f.id,'unverified');
+      value.state.concealments=value.state.concealments.filter(x=>x.factId!==f.id);
+    } else if(c.operation==='merge') {
+      for(const actor of value.actors)if(know(value.state,actor.id,target.id)==='unverified')setKnow(value.state,actor.id,target.id,know(value.state,actor.id,f.id),CrStudioKnow.note(value.state,actor.id,f.id));
+      for(const c of value.state.concealments.filter(x=>x.factId===f.id)) {
+        const existing=value.state.concealments.find(x=>x.factId===target.id&&x.holderId===c.holderId&&x.targetId===c.targetId);
+        if(existing&&existing.active!==c.active)throw new Error('두 정보의 은폐 상태가 충돌합니다. 직접 확인해 주세요.');
+        if(!existing)value.state.concealments.push({...c,factId:target.id});
+      }
+      f.archived=true;f.mergedInto=target.id;target.automatic=false;
+      value.state.concealments=value.state.concealments.filter(x=>x.factId!==f.id);
+    } else if(c.operation==='retire') {
+      f.archived=true;f.automatic=false;value.state.concealments=value.state.concealments.filter(x=>x.factId!==f.id);
+    } else throw new Error('알 수 없는 정보 유지보수 작업입니다.');
+  }
+    function graph(v){
+      const nodes=[],byId=new Map(),byName=new Map(),ambiguous=new Set(),pairs=new Map();
+      const nameKey=s=>String(s||'').trim().normalize('NFKC').toLocaleLowerCase();
+      const alias=(text,n)=>{const k=nameKey(text);if(!k)return;if(byName.has(k)&&byName.get(k)!==n){byName.delete(k);ambiguous.add(k);}else if(!ambiguous.has(k))byName.set(k,n);};
+      for(const a of v.cog.actors){const n={id:String(a.id),name:a.name,pc:a.pc};nodes.push(n);byId.set(n.id,n);for(const s of [a.name,...(a.aliases||[])])alias(s,n);}
+      const resolve=text=>{if(!text)return null;if(byId.has(String(text)))return byId.get(String(text));const k=nameKey(text);if(byName.has(k))return byName.get(k);const n={id:'name:'+k,name:String(text),pc:false};if(!byId.has(n.id)){nodes.push(n);byId.set(n.id,n);}return byId.get(n.id);};
+      function pair(a,b){if(!a||!b||a.id===b.id)return null;const k=JSON.stringify([a.id,b.id].sort());if(!pairs.has(k))pairs.set(k,{a:a.id,b:b.id,speech:[],relations:[],secrets:[]});return pairs.get(k);}
+      for(const r of v.speech.rows){const a=resolve(r.speaker),b=resolve(r.target);pair(a,b)?.speech.push({...r,a:a.id,b:b.id});}
+      for(const r of v.relationships.rows){const a=resolve(r.speaker),b=resolve(r.target);pair(a,b)?.relations.push({...r,a:a.id,b:b.id});}
+      for(const f of v.cog.facts)for(const c of f.con||[]){const a=byId.get(String(c.h)),b=byId.get(String(c.t));const p=pair(a,b);if(p)p.secrets.push({a:a.id,b:b.id,text:a.name+' → '+b.name+' · '+f.label+(c.scope?' · '+c.scope:'')});}
+      return {nodes,pairs:[...pairs.values()],facts:v.cog.facts};
+    }
+const map = (esc, localViewIcon, L) => {
+const localViewIcons = () => {};
+  function localMapView(ui,d){
+    localViewIcons(ui);ui.querySelector('.hd-ic').innerHTML=localViewIcon('relation');
+    const q=s=>ui.querySelector(s),{nodes,pairs,facts}=d.graph,det=q('[data-det]'),svg=q('[data-svg]');
+    const REG=(typeof L!=='undefined'&&L.reg)||{honorific:'존댓말',banmal:'반말',mixed:'상황별 혼용',other:'기타'};
+    const KN=(typeof L!=='undefined'&&L.know)||{aware:'알고 있음',unaware:'모름',unverified:'확인 안 됨'};
+    if(!nodes.length){q('.pane-l').innerHTML='<p class="empty">저장된 인물이 없어요. 인물 · 아는 사실을 먼저 정리해 주세요.</p>';det.innerHTML='';return;}
+    const center=nodes.find(n=>n.pc)||nodes[0],byId=new Map(nodes.map(n=>[n.id,n])),name=id=>byId.get(id)?.name||id;
+    let secretPair=null;d.draft.sel=byId.has(d.draft.sel)?d.draft.sel:center.id;
+    q('[data-count]').textContent=`등장 ${nodes.length}명 · 연결 ${pairs.length}`;
+    q('[data-key]').innerHTML=`<span><svg width="22" height="6"><path d="M1 3h20" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>관계·감정선 기록</span><span><svg width="22" height="6"><path d="M1 3h20" stroke="currentColor" stroke-width="1.3" stroke-dasharray="3 4" stroke-linecap="round"/></svg>호칭만 기록</span><span>${localViewIcon('lock')} 비밀</span><span class="hint">자물쇠를 누르면 비밀만 보기</span>`;
+    const deg=new Map(nodes.map(n=>[n.id,0]));pairs.forEach(p=>{deg.set(p.a,(deg.get(p.a)||0)+1);deg.set(p.b,(deg.get(p.b)||0)+1);});
+    
+    const EGO_MAX=24;let links=[],els=new Map(),shownIds=new Set();
+    function layout(){
+    const focus=byId.get(d.draft.sel)||center,mine=pairs.filter(p=>p.a===focus.id||p.b===focus.id),score=new Map();
+    mine.forEach(p=>{const o=p.a===focus.id?p.b:p.a;score.set(o,(p.relations.length?1000:0)+p.secrets.length*10+(deg.get(o)||0));});
+    const others=[...score.keys()].filter(id=>byId.has(id)).sort((a,b)=>score.get(b)-score.get(a)).slice(0,EGO_MAX).map(id=>byId.get(id));
+    const hidden=Math.max(0,score.size-others.length);shownIds=new Set([focus.id,...others.map(n=>n.id)]);
+    q('.map-more').textContent=hidden?`${focus.name}의 연결 ${score.size}명 중 가까운 ${others.length}명만 그렸어요 · 나머지도 목록에 다 있어요`:'';
+    const rings=[];for(let i=0,c=0;i<others.length;c++){const cap=[8,16][c]||16;rings.push(others.slice(i,i+cap));i+=cap;}
+    const W=440,H=[220,280,360][rings.length]||360,cx=W/2,cy=H/2,pos=new Map([[focus.id,[cx,cy]]]);
+    const ringRx=(ri,ry)=>Math.min(Math.max(W/2-48-(rings.length-1-ri)*12,24),ry*1.55);
+    rings.forEach((ring,ri)=>{const ry=(ri+1)*(H/2-30)/rings.length,rx=ringRx(ri,ry);ring.forEach((n,i)=>{const a=-Math.PI/2+(i+(ri%2?.5:0))*2*Math.PI/ring.length;pos.set(n.id,[cx+Math.cos(a)*rx,cy+Math.sin(a)*ry]);});});
+    svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+    const NS='http://www.w3.org/2000/svg',mk=(t,a)=>{const el=document.createElementNS(NS,t);for(const k in a)el.setAttribute(k,a[k]);return el;};
+    const gR=mk('g',{}),gE=mk('g',{}),gS=mk('g',{}),gL=mk('g',{}),gN=mk('g',{});svg.replaceChildren(gR,gE,gS,gL,gN);
+    rings.forEach((_,ri)=>{const ry=(ri+1)*(H/2-30)/rings.length;gR.append(mk('ellipse',{class:'ring',cx,cy,rx:ringRx(ri,ry),ry}));});
+    links=pairs.filter(p=>shownIds.has(p.a)&&shownIds.has(p.b)).map((p,i)=>{const [ax,ay]=pos.get(p.a),[bx,by]=pos.get(p.b),len=Math.hypot(bx-ax,by-ay)||1,near=Math.abs((bx-ax)*(ay-cy)-(ax-cx)*(by-ay))/len,bend=(p.a===focus.id||p.b===focus.id)?0:near<46?110:Math.min(26,len*.12),
+      qx=(ax+bx)/2-(by-ay)/len*bend,qy=(ay+by)/2+(bx-ax)/len*bend,dd=`M${ax} ${ay} Q${qx} ${qy} ${bx} ${by}`,rel=p.relations.length>0;
+      const e=mk('path',{class:'e '+(rel?'rel':'sp'),d:dd});e.style.setProperty('--len',Math.ceil(len*1.2));e.style.setProperty('--dl',(.25+Math.min(i,10)*.035)+'s');
+      if(!rel)e.addEventListener('animationend',()=>e.classList.add('done'),{once:true});
+      const s=mk('path',{class:'sweep',d:dd});gE.append(e);gS.append(s);
+      const o={p,e,s,rel};
+      if(p.secrets.length){const g=mk('g',{class:'lk',transform:`translate(${.25*ax+.5*qx+.25*bx} ${.25*ay+.5*qy+.25*by})`,tabindex:0,role:'button','aria-label':name(p.a)+'·'+name(p.b)+' 비밀 보기'});
+        g.append(mk('circle',{r:8.5}),mk('path',{d:'M-2.5 -.5v-2a2.5 2.5 0 0 1 5 0v2'}),mk('rect',{x:-3.6,y:-.8,width:7.2,height:5.2,rx:1.2}));
+        const open=()=>{secretPair=p;paint(false);};g.onclick=open;g.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();open();}};gL.append(g);o.lk=g;}
+      return o;});
+    const tw=s=>[...String(s)].reduce((w,ch)=>w+(/[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af\u4e00-\u9fff]/.test(ch)?12.5:7.2),0);
+    els=new Map();
+    [focus,...others].forEach((n,i)=>{const [x,y]=pos.get(n.id),label=String(n.name||'?').length>8?String(n.name).slice(0,7)+'…':String(n.name||'?'),pc=n===center,h=pc?32:26,w=Math.max(h+8,tw(label)+(pc?30:24));
+      const g=mk('g',{class:'node'+(pc?' pc':''),tabindex:0,role:'button','aria-label':n.name+' 관계 보기'}),pp=mk('g',{class:'pp'});pp.style.setProperty('--dl',(pc?0:.08+Math.min(i,10)*.03)+'s');
+      pp.append(mk('rect',{class:'halo',x:x-w/2,y:y-h/2,width:w,height:h,rx:h/2}),mk('rect',{class:'pill',x:x-w/2,y:y-h/2,width:w,height:h,rx:h/2}));
+      const t=mk('text',{x,y});t.textContent=label;pp.append(t);g.append(pp);
+      const pick=()=>select(n.id);g.onclick=pick;g.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick();}};
+      const ti=mk('title',{});ti.textContent=n.name;g.append(ti);els.set(n.id,g);gN.append(g);});
+    }
+    function select(id){secretPair=null;d.draft.sel=id;layout();paint(true);}
+    d.draft.f=d.draft.f||'all';
+    const pass=p=>d.draft.f==='all'||(d.draft.f==='rel'?p.relations.length>0:p.secrets.length>0);
+    q('[data-f]').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===d.draft.f)));
+    q('[data-f]').onclick=e=>{const b=e.target.closest('button');if(!b)return;d.draft.f=b.dataset.v;secretPair=null;q('[data-f]').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));paint(false);};
+    const qi=q('[data-q]');
+    qi.oninput=()=>{const k=qi.value.trim().toLowerCase();els.forEach((g,id)=>g.classList.toggle('hit',!!k&&String(name(id)).toLowerCase().includes(k)));};
+    qi.onkeydown=e=>{if(e.key!=='Enter')return;const k=qi.value.trim().toLowerCase(),hit=nodes.find(n=>k&&String(n.name).toLowerCase().includes(k));if(hit)select(hit.id);};
+    function paint(fx){
+      const sel=d.draft.sel,live=new Set([sel]);
+      links.forEach(o=>{const on=secretPair?o.p===secretPair:(pass(o.p)&&(o.p.a===sel||o.p.b===sel));
+        o.e.classList.toggle('dim',!on);o.e.classList.toggle('lit',on);o.lk?.classList.toggle('dim',!on);
+        if(on){live.add(o.p.a);live.add(o.p.b);if(fx){o.s.classList.remove('run');void o.s.getBBox();o.s.classList.add('run');}}});
+      els.forEach((g,id)=>{g.classList.toggle('sel',id===sel&&!secretPair);g.classList.toggle('link',live.has(id)&&id!==sel);g.classList.toggle('dim',!live.has(id));
+        if(fx&&id===sel){const h=g.querySelector('.halo');h.classList.remove('run');void h.getBBox();h.classList.add('run');}});
+      details();
+    }
+    const spTag=s=>s?`<span class="tg">${esc(s.address||'호칭 없음')}<em>${esc(REG[s.register||s.reg]||'')}</em></span>`:'';
+    const lock=localViewIcon('lock');
+    function pairBody(p,me){
+      const other=p.a===me?p.b:p.a,order=[me,other];
+      const sp=order.map(a=>p.speech.find(r=>r.a===a)).filter(Boolean);
+      const rl=order.flatMap(a=>p.relations.filter(r=>r.a===a));
+      const spLine=s=>`<span class="w">${esc(name(s.a))} → ${esc(name(s.b))}</span><span class="v">${s.address?`<q>${esc(s.address)}</q> · `:''}${esc(REG[s.register||s.reg]||'기타')}</span>`;
+      return `<div class="cat">호칭 · 말투</div>${sp.map(s=>s.note?`<details class="sp-row sp-fold"><summary>${spLine(s)}<span class="sp-more">말투 설명<span class="chev">${localViewIcon('chev')}</span></span></summary><div class="nt">${esc(s.note)}</div></details>`:`<div class="sp-row">${spLine(s)}</div>`).join('')||'<p class="muted" style="font-size:12px">기록 없음</p>'}
+        <div class="cat rel">관계 · 감정선</div>${rl.map(r=>`<div class="rl"><b>${esc(name(r.a))} → ${esc(name(r.b))}</b><p>${esc(r.current||'')}</p>${r.unresolved?`<div class="un">남은 쟁점 · ${esc(r.unresolved)}</div>`:''}${r.trajectory?`<details class="hist"><summary>${localViewIcon('clock')}<span>관계 이력</span><span class="chev">${localViewIcon('chev')}</span></summary><p>${esc(r.trajectory)}</p></details>`:''}</div>`).join('')||'<p class="muted" style="font-size:12px">기록 없음</p>'}
+        ${p.secrets.length?`<div class="cat sec">인지 · 비밀</div>${p.secrets.map(c=>`<div class="sc">${lock}<span>${esc(c.text)}</span></div>`).join('')}`:''}`;
+    }
+    function details(){
+      if(secretPair){const p=secretPair;det.innerHTML=`<div class="dh"><div class="s"><b style="font-size:15px;color:var(--cs-fg)">${esc(name(p.a))} ↔ ${esc(name(p.b))}</b><br>비밀 ${p.secrets.length}개</div><button class="chipb back" data-back>돌아가기</button></div>`+p.secrets.map(c=>`<div class="sc">${lock}<span>${esc(c.text)}</span></div>`).join('')+`<details class="rc" open style="--i:1;margin-top:10px"><summary><span class="rc-n">두 사람 관계 전체</span><span></span><span class="chev">${localViewIcon('chev')}</span></summary><div class="rc-b">${pairBody(p,p.a)}</div></details>`;
+        det.querySelector('[data-back]').onclick=()=>{secretPair=null;paint(false);};return;}
+      const sel=d.draft.sel,me=byId.get(sel),rel=pairs.filter(p=>(p.a===sel||p.b===sel)&&pass(p)).sort((a,b)=>(b.relations.length>0)-(a.relations.length>0)||b.secrets.length-a.secrets.length);
+      const secN=rel.reduce((n,p)=>n+p.secrets.length,0);
+      det.innerHTML=`<div class="dh"><span class="pl ${me===center?'pc':''}">${esc(me.name)}</span><div class="s">${rel.length}명과 연결${secN?` · 비밀 ${secN}개`:''}</div>${me!==center?`<button class="chipb back" data-back>${esc(center.name)}(으)로</button>`:''}</div>`+
+        (rel.map((p,i)=>{const o=p.a===sel?p.b:p.a,out=p.speech.find(r=>r.a===sel),inn=p.speech.find(r=>r.a===o),cur=(p.relations.find(r=>r.a===sel)||p.relations[0])?.current;
+          return `<details class="rc ${p.relations.length?'hasrel':''}" style="--i:${Math.min(i,10)}"><summary><span class="rc-n">${esc(name(o))}</span><span class="rc-tags">${spTag(out)}${out&&inn?'<span class="muted" style="font-size:10px">⇄</span>':''}${spTag(inn)}${p.secrets.length?`<span class="tg sec">비밀 ${p.secrets.length}</span>`:''}</span><span class="chev">${localViewIcon('chev')}</span><span class="rc-x">${esc(cur||'관계·감정선 기록 없음')}</span></summary><div class="rc-b">${pairBody(p,sel)}</div></details>`;}).join('')||'<p class="empty">이 조건에 맞는 연결이 없어요.</p>');
+      const kn=facts.filter(f=>f.know?.[sel]&&f.know[sel]!=='unverified');
+      if(kn.length)det.insertAdjacentHTML('beforeend',`<details class="box kn"><summary>${esc(me.name)}의 인지<span class="tg">알고 있음 ${kn.filter(f=>f.know[sel]==='aware').length}</span><span class="tg">모름 ${kn.filter(f=>f.know[sel]==='unaware').length}</span><span class="chev">${localViewIcon('chev')}</span></summary><div class="kn-in">${kn.map(f=>`<div class="kn-r"><span>${esc(f.label)}</span><small class="${f.know[sel]}">${esc(KN[f.know[sel]]||f.know[sel])}</small></div>`).join('')}</div></details>`);
+      det.querySelector('[data-back]')?.addEventListener('click',()=>select(center.id));
+    }
+    layout();paint(false);requestAnimationFrame(()=>svg.classList.add('go'));
+  }
+return localMapView;
+};
+return { held: CrStudioHeld, queueWhy: HELD_QUEUE_WHY, know: CrStudioKnow, rel: CrStudioRelationships, hold: crsHoldManualFactRows, review: { label: crCsReviewLabel, text: crCsReviewDescription, accept: crCsReviewAcceptText, quote: crCsEvidenceQuote, action: crCsReviewAction }, maintain: applyFactMaintenance, context: buildContext, graph, map, mention: CrPersonaScanner.locateMention, fold: foldActorName };
+})();
+})(window.DearestRphOriginals);

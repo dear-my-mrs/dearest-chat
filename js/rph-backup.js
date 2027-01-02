@@ -411,12 +411,12 @@
       ...(trim(room.roomSheet) ? [{ id: 'extra-sheet', title: '방 전용 시트', content: room.roomSheet, group: 'extra', enabled: true }] : []),
     ];
     const baseRest = [...arr(base?.characterSlots), ...arr(base?.extraRules), ...(trim(base?.roomSheet) ? [{ id: 'extra-sheet', title: '방 전용 시트', content: base.roomSheet, enabled: true }] : [])];
-    const make = (c) => ({ ...fixed(str(c.id) || `${c.group}-${uuid()}`, trim(c.title) || (c.group === 'character' ? '캐릭터' : '기타'), str(c.content)), group: c.group, enabled: c.enabled !== false, aliases: arr(c.keywords).map(str) });
+    const make = (c) => ({ ...fixed(str(c.id) || `${c.group}-${uuid()}`, trim(c.title) || (c.group === 'character' ? '캐릭터' : '기타'), str(c.content)), group: c.group, enabled: c.enabled !== false, aliases: arr(c.keywords).map(str), autoPinned: Boolean(c.autoPinned), autoExcluded: Boolean(c.autoExcluded) });
     const list = mergeList(src0, baseRest, rest, {
       strict,
       accept: (c) => Boolean(trim(c.content)),
       create: make,
-      change: (c, b) => pick([[differs(c.title, b.title), 'title', str(c.title)], [differs(c.content, b.content), 'content', str(c.content)], [(c.enabled !== false) !== (b.enabled !== false), 'enabled', c.enabled !== false], [listKey(c.keywords) !== listKey(b.keywords), 'aliases', arr(c.keywords).map(str)]]),
+      change: (c, b) => pick([[differs(c.title, b.title), 'title', str(c.title)], [differs(c.content, b.content), 'content', str(c.content)], [(c.enabled !== false) !== (b.enabled !== false), 'enabled', c.enabled !== false], [listKey(c.keywords) !== listKey(b.keywords), 'aliases', arr(c.keywords).map(str)], ...['autoPinned', 'autoExcluded'].map((k) => [Boolean(c[k]) !== Boolean(b[k]), k, Boolean(c[k])])]),
     });
     const put = (rows, id, title, content, at) => {
       const i = rows.findIndex((s) => s?.id === id);
@@ -447,22 +447,30 @@
   function cognitionOf(src, base, mem, apiId, strict) {
     const actorsNow = arr(mem.actors).filter((a) => trim(a?.name));
     const factsNow = arr(mem.facts).filter((f) => trim(f?.statement));
-    if (!src && !actorsNow.length && !factsNow.length) return null;
+    if (!src && !actorsNow.length && !factsNow.length && !arr(mem.reviews).length) return null;
     const c0 = src || { id: apiId, historyPolicy: 'stable-user-v1', rev: 0, editRev: 0, enabled: true, actors: [], facts: [], state: { knowledge: {}, concealments: [], present: [], catalog: { actors: [], facts: [] }, evidence: {} }, tip: '', snapshots: {}, reviews: [], events: [], journal: null, lastAnalysis: '', pending: [], scanJob: null, deliveries: [], automation: null, analysisPaused: false, autoEveryOverride: null, contextMode: 'smart', updated: Number(mem.updatedAt) || Date.now() };
     const gone = { actors: new Set(), facts: new Set() };
     const auto = { actors: [], facts: [] };
+    const lockedId = (a) => global.DearestRphCog.identityLocked(a);
+    // 검토에서 합치거나 추적을 끝낸 인지는 원본처럼 지우지 않고 보관 표시를 한다
+    const archived = new Map(arr(mem.factArchive).map((f) => [str(f.id), f]));
+    const putAway = (o) => { const a = archived.get(str(o.id)); return a && { ...o, archived: true, automatic: Boolean(a.automatic), ...(a.mergedInto ? { mergedInto: a.mergedInto } : {}) }; };
+    const release = (k, c) => { if (!c.userEdited && !arr(c0.state.catalog?.[k]).includes(str(c.id))) auto[k].push(str(c.id)); return !c.userEdited; };
     let actors = mergeList(c0.actors, base?.actors, actorsNow, {
       strict,
       drop: (o) => { gone.actors.add(o.id); return null; },
-      change: (c, b) => pick([[differs(c.name, b.name), 'name', trim(c.name)], [listKey(c.aliases) !== listKey(b.aliases), 'aliases', arr(c.aliases).map(str)], [differs(c.role, b.role) || differs(c.profile, b.profile), 'identity', [trim(c.role), trim(c.profile)].filter(Boolean).join(' / ')], [Boolean(c.isPlayer) !== Boolean(b.isPlayer), 'isPlayer', Boolean(c.isPlayer)], [c.userEdited && !b.userEdited, 'automatic', false]]),
-      create: (c) => { if (!c.userEdited && !c.isPlayer) auto.actors.push(str(c.id)); return { id: str(c.id) || `cg_${uuid()}`, name: trim(c.name), aliases: arr(c.aliases).map(str), isPlayer: Boolean(c.isPlayer), automatic: !c.userEdited && !c.isPlayer, archived: false, ...(trim(c.role) || trim(c.profile) ? { identity: [trim(c.role), trim(c.profile)].filter(Boolean).join(' / ') } : {}) }; },
+      change: (c, b) => pick([[differs(c.name, b.name), 'name', trim(c.name)], [listKey(c.aliases) !== listKey(b.aliases), 'aliases', arr(c.aliases).map(str)], [differs(c.role, b.role) || differs(c.profile, b.profile), 'identity', [trim(c.role), trim(c.profile)].filter(Boolean).join(' / ')], [Boolean(c.isPlayer) !== Boolean(b.isPlayer), 'isPlayer', Boolean(c.isPlayer)], [lockedId(c) !== lockedId(b), 'identityLocked', lockedId(c)], [Boolean(c.userEdited) !== Boolean(b.userEdited), 'automatic', release('actors', c)]]),
+      create: (c) => { if (!c.userEdited && !c.isPlayer) auto.actors.push(str(c.id)); return { id: str(c.id) || `cg_${uuid()}`, name: trim(c.name), aliases: arr(c.aliases).map(str), isPlayer: Boolean(c.isPlayer), automatic: !c.userEdited && !c.isPlayer, archived: false, ...(trim(c.role) || trim(c.profile) ? { identity: [trim(c.role), trim(c.profile)].filter(Boolean).join(' / ') } : {}), ...(lockedId(c) ? { identityLocked: true } : {}) }; },
     });
-    const facts = mergeList(c0.facts, base?.facts, factsNow, {
+    let facts = mergeList(c0.facts, base?.facts, factsNow, {
       strict,
-      drop: (o) => { gone.facts.add(o.id); return null; },
-      change: (c, b) => pick([[differs(c.title, b.title), 'label', trim(c.title)], [differs(c.statement, b.statement), 'content', trim(c.statement)], [Boolean(c.pinned) !== Boolean(b.pinned), 'pinned', Boolean(c.pinned)], [Boolean(c.pinned) !== Boolean(b.pinned) || (c.enabled === false) !== (b.enabled === false), 'injectionMode', c.enabled === false ? 'exclude' : c.pinned ? 'always' : 'auto'], [c.userEdited && !b.userEdited, 'automatic', false]]),
-      create: (c) => { if (!c.userEdited) auto.facts.push(str(c.id)); return { id: str(c.id) || `cg_${uuid()}`, label: trim(c.title) || trim(c.statement).slice(0, 40), content: trim(c.statement), type: 'other', automatic: !c.userEdited, archived: false, injectionMode: c.enabled === false ? 'exclude' : c.pinned ? 'always' : 'auto', pinned: Boolean(c.pinned) }; },
+      drop: (o) => { const kept = putAway(o); if (!kept) gone.facts.add(o.id); return kept || null; },
+      change: (c, b) => pick([[differs(c.title, b.title), 'label', trim(c.title)], [differs(c.statement, b.statement), 'content', trim(c.statement)], [Boolean(c.pinned) !== Boolean(b.pinned), 'pinned', Boolean(c.pinned)], [Boolean(c.pinned) !== Boolean(b.pinned) || (c.enabled === false) !== (b.enabled === false), 'injectionMode', c.enabled === false ? 'exclude' : c.pinned ? 'always' : 'auto'], [differs(c.type || 'other', b.type || 'other'), 'type', c.type || 'other'], [Boolean(c.userEdited) !== Boolean(b.userEdited), 'automatic', release('facts', c)]]),
+      create: (c) => { if (!c.userEdited) auto.facts.push(str(c.id)); return { id: str(c.id) || `cg_${uuid()}`, label: trim(c.title) || trim(c.statement).slice(0, 40), content: trim(c.statement), type: trim(c.type) || 'other', automatic: !c.userEdited, archived: false, injectionMode: c.enabled === false ? 'exclude' : c.pinned ? 'always' : 'auto', pinned: Boolean(c.pinned) }; },
     });
+
+    const away = [...archived.values()].filter((f) => trim(f.content) && !facts.some((x) => str(x.id) === str(f.id)));
+    if (away.length) facts = [...facts, ...away];
 
     // 누가 무엇을 아는지: 인물 이름을 원본의 번호로 되돌리고, 달라진 칸만 고친다
     const idOf = new Map();
@@ -512,11 +520,11 @@
       const hn = hides(f);
       for (const [k, v] of hn) {
         const o = hw.get(k);
-        if (o && scopeOf(o) === scopeOf(v)) continue;
+        if (o && scopeOf(o) === scopeOf(v) && trim(o.publicName) === trim(v.publicName)) continue;
         const [holderId, targetId] = [actorId(v.hider), actorId(v.target)];
         if (holderId === targetId) continue;
         const i = conceal.findIndex((x) => x.holderId === holderId && x.targetId === targetId && x.factId === fid);
-        conceal = i < 0 ? [...conceal, { holderId, targetId, factId: fid, active: true, scope: scopeOf(v), publicName: '' }] : conceal.map((x, n) => (n === i ? { ...x, active: true, scope: scopeOf(v) } : x));
+        conceal = i < 0 ? [...conceal, { holderId, targetId, factId: fid, active: true, scope: scopeOf(v), publicName: trim(v.publicName) }] : conceal.map((x, n) => (n === i ? { ...x, active: true, scope: scopeOf(v), publicName: trim(v.publicName) } : x));
       }
       for (const [k, v] of hw) if (!hn.has(k)) {
         const [h, t] = [idOf.get(fold(v.hider)), idOf.get(fold(v.target))];
@@ -531,16 +539,24 @@
       }
       conceal = conceal.filter((x) => !gone.actors.has(x.holderId) && !gone.actors.has(x.targetId) && !gone.facts.has(x.factId));
     }
-    if (actors === c0.actors && facts === c0.facts && !knowTouched && conceal === s0.concealments) return c0;
+    const extra = {};
+    for (const k of ['reviews', 'heldResolved', 'factHistory']) if (!same(arr(mem[k]), arr(base?.[k]))) extra[k] = arr(mem[k]);
+    const pickOf = (m) => (m?.factPick === 'pick' ? 'pick' : 'all');
+    if (pickOf(mem) !== pickOf(base)) extra.selectMode = pickOf(mem);
+    const wasHere = new Map(arr(base?.actors).map((a) => [str(a.id), Boolean(a.present)]));
+    let present = s0.present.filter((a) => !gone.actors.has(a));
+    for (const a of actorsNow) if (Boolean(a.present) !== Boolean(wasHere.get(str(a.id)))) present = a.present ? [...new Set([...present, str(a.id)])] : present.filter((x) => x !== str(a.id));
+    if (same(present, s0.present)) present = s0.present;
+    if (actors === c0.actors && facts === c0.facts && !knowTouched && conceal === s0.concealments && present === s0.present && !Object.keys(extra).length) return c0;
     const cat = plain(s0.catalog) ? s0.catalog : {};
     const catalog = { ...cat };
     for (const k of ['actors', 'facts']) {
       const next = [...arr(cat[k]).filter((x) => !gone[k].has(x)), ...auto[k]];
       if (!same(next, arr(cat[k]))) catalog[k] = next;
     }
-    const state = { ...s0, knowledge: knowTouched ? knowledge : s0.knowledge, concealments: conceal, present: s0.present.some((a) => gone.actors.has(a)) ? s0.present.filter((a) => !gone.actors.has(a)) : s0.present, catalog };
+    const state = { ...s0, knowledge: knowTouched ? knowledge : s0.knowledge, concealments: conceal, present, catalog };
     if (Object.keys(detail).length) state.knowledgeDetail = detail; else delete state.knowledgeDetail;
-    return { ...c0, actors, facts, state, updated: Number(mem.updatedAt) || Date.now() };
+    return { ...c0, ...extra, actors, facts, state, updated: Number(mem.updatedAt) || Date.now() };
   }
 
   // 자료집: 카드마다 제 자료집의 제자리에서 고친다
@@ -689,6 +705,9 @@
     for (const [k, v] of Object.entries({ threads, timeline, relationships, speechRelations: speech })) if (src ? v !== src[k] : arr(v).length) edits[k] = v || [];
     if (!same(lore.active, arr(src?.activeLorePackIds))) edits.activeLorePackIds = lore.active;
     Object.assign(edits, pinsOf(src, bm, mem, slots.find((s) => s.id === 'logSummary')?.content || ''));
+    for (const [k, v] of [['relationHeld', 'relationshipHeld'], ['relationHeldResolved', 'relationshipHeldResolved']]) if (!same(arr(mem[k]), arr(bm?.[k]))) edits[v] = arr(mem[k]);
+    const loreHeld = [['loreHeld', 'apiHeldProtected'], ['loreHeldResolved', 'apiHeldResolved']].filter(([k]) => !same(arr(mem[k]), arr(bm?.[k])));
+    if (loreHeld.length) edits.loreAutomation = { ...(src?.loreAutomation || {}), ...Object.fromEntries(loreHeld.map(([k, v]) => [v, arr(mem[k])])) };
     const settings = RP().roomSettingsToRph?.(room, src, b);
     if (settings) Object.assign(edits, settings);
     const cognition = cognitionOf(cog, bm, mem, api, strict);
@@ -737,7 +756,42 @@
     LP().joinPacks(room, item.lorePacks, null);
     LP().ensure(room);
   }
-  const needPacks = (l) => Boolean(l?.base && !Array.isArray(l.base.lorePacks));
+  // 검토 후보와 보류 기록, 인물과 인지의 세부 값을 읽지 않던 때 가져온 방에 그 값을 채운다
+  function addPeople(room, item, was) {
+    const inc = JSON.parse(JSON.stringify(item.rpMemory));
+    const mem = (room.rpMemory ||= {});
+    const byId = (list) => new Map(arr(list).map((x) => [str(x?.id), x]));
+    const old = was?.rpMemory || {};
+    for (const [k, fill] of [
+      ['actors', (c, n, b) => { const touched = b && (differs(c.role, b.role) || differs(c.profile, b.profile)); c.identityLocked = n.identityLocked || Boolean(touched && c.userEdited); if (n.present) c.present = true; }],
+      ['facts', (c, n) => { if (n.type) c.type = n.type; for (const h of arr(c.concealments)) { const o = arr(n.concealments).find((x) => fold(x.hider) === fold(h.hider) && fold(x.target) === fold(h.target)); if (o?.publicName) h.publicName = o.publicName; } }],
+      ['speechRows', () => {}],
+    ]) {
+      const [fresh, before] = [byId(inc[k]), byId(old[k])];
+      for (const c of arr(mem[k])) {
+        const n = fresh.get(str(c?.id));
+        if (!n) continue;
+        const b = before.get(str(c.id));
+        if (b && Boolean(c.userEdited) === Boolean(b.userEdited)) c.userEdited = n.userEdited;
+        fill(c, n, b);
+      }
+    }
+    for (const k of ['reviews', 'heldResolved', 'factHistory', 'relationHeld', 'relationHeldResolved', 'loreHeld', 'loreHeldResolved']) if (arr(inc[k]).length || k === 'reviews') mem[k] = [...arr(inc[k]), ...arr(mem[k])];
+    if (inc.factPick && !mem.factPick) mem.factPick = inc.factPick;
+    const slots = byId(item.characterSlots);
+    for (const c of arr(room.characterSlots)) { const n = slots.get(str(c?.id)); for (const k of ['autoPinned', 'autoExcluded']) if (n?.[k]) c[k] = true; }
+    if (item.rpFlags?.autoCharacters && room.rpFlags?.autoCharacters === undefined) room.rpFlags = { ...(room.rpFlags || {}), autoCharacters: true };
+    return room;
+  }
+  const needPacks = (l) => Boolean(l?.base && (!Array.isArray(l.base.lorePacks) || !Array.isArray(l.base.rpMemory?.reviews)));
+  // 방을 고치고, 처음 가져온 값(비교 기준)도 같은 모양으로 맞춰 돌려준다
+  function renew(room, item, base) {
+    const next = { ...base };
+    if (!Array.isArray(base.lorePacks)) { addPacks(room, item, base); Object.assign(next, { loreCards: item.loreCards, lorePacks: item.lorePacks }); }
+    if (Array.isArray(base.rpMemory?.reviews)) return next;
+    addPeople(room, item, base);
+    return addPeople(JSON.parse(JSON.stringify(next)), item, base);
+  }
   async function upgradeLore(room) {
     const l = room?.sourceChatId && (await links()).find((x) => x.roomId === room.id);
     if (!needPacks(l)) return false;
@@ -745,8 +799,8 @@
     const found = f && (await sourceOf(f, l.chatId));
     if (!found?.src) return false;
     const item = readRoom(f, found);
-    addPacks(room, item, l.base);
-    return () => link(room.id, l.file, l.chatId, { ...l.base, loreCards: item.loreCards, lorePacks: item.lorePacks });
+    const base = renew(room, item, l.base);
+    return () => link(room.id, l.file, l.chatId, base);
   }
   // 팩 하나를 원본과 같은 모양으로 꺼낸다
   async function packJson(room, packId) {
@@ -785,9 +839,8 @@
       let base = l?.base || (src ? readRoom(f, { src, cog, libs }) : null);
       if (src && needPacks(l)) {
         const item = readRoom(f, { src, cog, libs });
-        room = { ...room };
-        addPacks(room, item, base);
-        base = { ...base, loreCards: item.loreCards, lorePacks: item.lorePacks };
+        room = { ...room, rpMemory: JSON.parse(JSON.stringify(room.rpMemory || {})), characterSlots: arr(room.characterSlots).map((c) => ({ ...c })) };
+        base = renew(room, item, base);
       }
       const res = toOriginal(room, { src: src?.value || null, cog: cog?.value || null, libs: libs.map((x) => x.value), base, strict: Boolean(l), title: titleOf(room), chatId, userName: userOf(room) });
       if (!src || res.room !== src.value || f !== latest) put('rooms', chatId, src, res.room);

@@ -13,6 +13,8 @@
   const uniq = (list, limit = 60) => [...new Set(arr(list).map(flat).filter(Boolean))].slice(0, limit);
   const newId = (p) => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
   const locked = (x) => Boolean(x?.pinned || x?.userEdited);
+  const uuid = () => (global.crypto?.randomUUID ? global.crypto.randomUUID() : newId('u'));
+  const TRAJECTORY_MAX = 45000;
 
   const UNKNOWN = '날짜 미상';
   const EVENT_BUDGET = 60000;
@@ -168,7 +170,8 @@
   const NOTE = { misbelieves: 'believes', knowsPart: 'part' };
   const whoIn = (row) => str(typeof row === 'string' ? row : row?.who);
   const josa = (name) => (/[가-힣]$/.test(name) && (name.charCodeAt(name.length - 1) - 0xac00) % 28 ? '은' : '는');
-  function factKnow(f) {
+  // brief는 제목만 보내는 줄이다. 원본처럼 숨기는 범위는 뺀다
+  function factKnow(f, brief = false) {
     const parts = [];
     for (const [k, label] of KNOW) {
       const byNote = new Map();
@@ -183,7 +186,7 @@
     for (const c of arr(f?.concealments)) {
       if (!c || c.active === false || (!c.hider && !c.target)) continue;
       const scope = flat(c.scope || c.strategy);
-      parts.push(`은폐: ${c.hider || '?'}${josa(c.hider || '?')} ${c.target || '상대'}에게 이를 감춤${scope && !/^(은폐|숨김|지정 상대에게 비공개)$/.test(scope) ? `(${scope.slice(0, 200)})` : ''}`);
+      parts.push(`은폐: ${c.hider || '?'}${josa(c.hider || '?')} ${c.target || '상대'}에게 이를 감춤${c.publicName ? `; 이 상황에서 ${flat(c.publicName)} 사용` : ''}${!brief && scope && !/^(은폐|숨김|지정 상대에게 비공개)$/.test(scope) ? `(${scope.slice(0, 200)})` : ''}`);
     }
     return parts.length ? ` [${parts.join(' / ')}]` : '';
   }
@@ -413,22 +416,24 @@
       if (delta) data.state_delta_base_token = refs.token = newId('state');
     }
     if (observe) {
+      refs.correct = arr(mem.facts).map((f, i) => (isAge(f?.statement) ? keyOf(f, i) : null)).filter(Boolean);
       const facts = arr(mem.facts).map((f, i) => ({
         ref: `fact_${i}`,
         title: f?.title || '',
         content: f?.statement || '',
-        manual: locked(f),
+        manual: Boolean(f?.userEdited),
         ...Object.fromEntries(KNOW.map(([k]) => [k, arr(f?.[k]).map((row) => (NOTE[k] ? { who: personRef(whoIn(row)), [NOTE[k]]: row?.[NOTE[k]] || '' } : personRef(whoIn(row)))).filter((x) => (NOTE[k] ? x.who : x))]).filter(([, v]) => v.length)),
       }));
       const sentFacts = selectRows(facts, (f) => `${f.title} ${f.content}`, query, aliases, listBudget, (f) => isAge(f.content));
       data.observe = {
-        relationships: selectRows(arr(mem.relations).filter((r) => r && (r.from || r.to)).map((r) => ({ speaker_ref: personRef(r.from), target_ref: personRef(r.to), speaker: r.from, target: r.to, current: r.relation || '', trajectory: r.trajectory || '', unresolved: r.unresolved || '', manual: locked(r), ...(r.knows ? { knows_memo: r.knows } : {}), ...(r.secrets ? { unaware_memo: r.secrets } : {}) })), (r) => `${r.speaker} ${r.target} ${r.current}`, query, aliases, listBudget),
-        people: people.map((p, i) => ({ ref: `person_${i}`, name: p.name, aliases: p.aliases, isPlayer: p.isPlayer, ...(p.a?.role ? { identity: p.a.role } : {}), ...(p.a?.profile ? { memo: p.a.profile } : {}), ...(locked(p.a) ? { identity_fixed: true } : {}) })),
+        relationships: selectRows(arr(mem.relations).filter((r) => r && (r.from || r.to)).map((r) => ({ speaker_ref: personRef(r.from), target_ref: personRef(r.to), speaker: r.from, target: r.to, current: r.relation || '', trajectory: r.trajectory || '', unresolved: r.unresolved || '', manual: Boolean(r.userEdited), ...(r.knows ? { knows_memo: r.knows } : {}), ...(r.secrets ? { unaware_memo: r.secrets } : {}) })), (r) => `${r.speaker} ${r.target} ${r.current}`, query, aliases, listBudget),
+        people: people.map((p, i) => ({ ref: `person_${i}`, name: p.name, aliases: p.aliases, isPlayer: p.isPlayer, ...(p.a?.role ? { identity: p.a.role } : {}), ...(p.a?.profile ? { memo: p.a.profile } : {}), ...(global.DearestRphCog.identityLocked(p.a) ? { identity_fixed: true } : {}) })),
         facts: sentFacts,
         ...(sentFacts.length < facts.length ? { fact_index: facts.filter((f) => !sentFacts.includes(f)).map((f) => f.title || f.content.slice(0, 40)).slice(0, 200) } : {}),
         speech: arr(mem.speechRows).filter((s) => s?.from).map((s) => ({ speaker_ref: personRef(s.from), target_ref: personRef(s.to), speaker: s.from, target: s.to, address: s.address || '', register: regCode(s.reg), note: s.note || '', manual: locked(s) })),
         concealments: concealments.map(({ c, i }) => ({ holder_ref: personRef(c.hider), target_ref: personRef(c.target), fact_ref: `fact_${i}`, active: true, scope: c.scope || c.strategy || '' })),
       };
+      refs.pairs = data.observe.relationships.map((r) => `${fold(r.speaker)}>${fold(r.target)}`);
     }
     const EXTRA = { events: ['event_index', 'event_scope'], references: ['reference_index'], threads: ['thread_closed_index'], facts: ['fact_index'] };
     for (const [b, k] of refs.off) for (const x of [k, ...(EXTRA[k] || [])]) delete data[b][x];
@@ -528,7 +533,7 @@
     return t === UNKNOWN ? '' : t;
   };
 
-  function applyMemory(m, prev, { refs, turn = 0, from = 0, lorebook = [], saveEn = () => {} }) {
+  function applyMemory(m, prev, { refs, turn = 0, from = 0, cutoff = '', lorebook = [], held = [], saveEn = () => {} }) {
     const lockedText = prev.userLockedFields || {};
     const out = {};
 
@@ -685,7 +690,12 @@
       if (!title || !body) continue;
       const type = TYPE_IN[row.type] || (TYPE_OUT[row.type] ? row.type : 'other');
       const same = lore.find((c) => c.id && c.id === refs.references[num(row.ref, 'ref')]) || [...lore, ...pending.values()].find((c) => fold(c.title) === fold(title) && ((c.type || 'lore') === type || !loreEditable(c)));
-      if (same && !loreEditable(same)) continue;
+      // 보호한 카드는 고치지 않고 제안만 남긴다
+      if (same && !loreEditable(same)) {
+        const hits = lore.filter((c) => !loreEditable(c) && (c === same || fold(c.title) === fold(title)));
+        held.push({ id: `lh-${uuid()}`, kind: 'lore-protected', reason: same.id && same.id === refs.references[num(row.ref, 'ref')] ? 'protected-id' : 'protected-title', at: Date.now(), sourceMessageId: cutoff, target: { protectedIds: hits.map((c) => str(c.id)), protectedTitle: str(same.title) || title }, proposal: { ref: str(row.ref) || 'NEW_REF_1', type, title, aliases: uniq(row.aliases, 30), keywords: uniq(row.keywords), full: body, compact: str(row.compact) || body, micro: str(row.micro) || body, anchor: row.anchor === true } });
+        continue;
+      }
       const names = uniq([title, ...arr(row.aliases), ...arr(row.keywords)]).filter((k) => k.length >= 2);
       const card = { anchor: false, enabled: true, ...(same || { id: newId('lore') }), title, type, aliases: uniq(row.aliases, 30), keywords: names, body, auto: true };
       // 내용이 바뀌면 예전 내용으로 만든 요약과 한 줄은 맞지 않는다
@@ -698,7 +708,9 @@
     return out;
   }
 
-  function applyObserve(o, prev, { refs, turn = 0, keepDetail, birthOf, saveEn = () => {} }) {
+  const bodyKey = (v) => str(v).normalize('NFKC').replace(/\s+/g, ' ').replace(/[.。]+$/u, '');
+  function applyObserve(o, prev, { refs, turn = 0, cutoff = '', bundle = 'unified', held, keepDetail, birthOf, saveEn = () => {} }) {
+    const C = global.DearestRphCog;
     const actors = arr(prev.actors).map((a) => ({ ...a }));
     const facts = arr(prev.facts).map((f) => ({ ...f }));
     const speechRows = arr(prev.speechRows).map((s) => ({ ...s }));
@@ -721,9 +733,8 @@
         actors.push({ id: newId('act'), name, aliases, role: identity, profile: '', isPlayer: row.isPlayer === true, pinned: false, userEdited: false });
         continue;
       }
-      if (locked(hit)) continue;
       hit.aliases = uniq([...arr(hit.aliases), ...aliases]);
-      if (identity) {
+      if (identity && !C.identityLocked(hit)) {
         const born = birthOf(hit.role);
         hit.role = keepDetail(hit.role, identity);
         if (born && !birthOf(hit.role)) hit.role = `${hit.role}, ${born.text}`; // 새로 쓰면서 생일을 빠뜨린 경우
@@ -740,6 +751,29 @@
 
     const factRefs = new Map();
     let factsTouched = false;
+    // 직접 적은 인지와 다른 본문은 적용하지 않고 검토로 넘기고, 자동 인지는 덮어쓰지 않고 새 인지로 나눈다
+    const heldFacts = new Map();
+    const heldSpeech = [];
+    const cleanups = [];
+    const splitFrom = new Map();
+    const before = new Set(facts);
+    const answered = new Set(arr(o.facts_upsert).map((r) => refs.facts[num(r?.ref, 'fact')]).filter((k) => k !== undefined));
+    const reviewable = (f) => before.has(f) && (bundle === 'unified' || f.userEdited);
+    const newFact = (title, content, from = null) => {
+      const clash = title ? facts.filter((x) => bodyKey(C.titleOf(x)) === bodyKey(title)) : [];
+      let name = title;
+      if (clash.length) {
+        const m = /^(.*\S) \((\d+)\)$/.exec(title);
+        const counted = m && facts.some((x) => bodyKey(C.titleOf(x)) === bodyKey(m[1]));
+        for (let n = counted ? Number(m[2]) + 1 : 2; facts.some((x) => bodyKey(C.titleOf(x)) === bodyKey(name)); n++) name = `${counted ? m[1] : title} (${n})`;
+      }
+      const f = { id: newId('fact'), title: name, statement: content, knows: [], doesNotKnow: [], concealments: [], enabled: true, pinned: false, userEdited: false };
+      facts.push(f);
+      const other = clash.find((x) => x !== from && reviewable(x));
+      if (from && reviewable(from)) cleanups.push({ operation: 'retire', fact: from, other: f });
+      if (other) cleanups.push({ operation: 'merge', fact: f, other });
+      return f;
+    };
     const factAt = (ref) => {
       const key = refs.facts[num(ref, 'fact')];
       return key === undefined ? factRefs.get(str(ref).toUpperCase()) : facts.find((f, i) => keyOf(f, i) === key);
@@ -748,35 +782,49 @@
       const title = flat(row?.title);
       const content = str(row?.content);
       let f = factAt(row?.ref);
-      if (!f && content) f = facts.find((x) => sig(x.statement) === sig(content)) || (title ? facts.find((x) => fold(x.title) === fold(title)) : null);
+      if (!f && content) f = facts.find((x) => bodyKey(x.statement) === bodyKey(content));
+      const differs = f && content && bodyKey(f.statement) !== bodyKey(content);
+      let hold = false;
       if (!f) {
         if (!content) continue;
-        f = { id: newId('fact'), title, statement: content, knows: [], doesNotKnow: [], concealments: [], enabled: true, pinned: false, userEdited: false };
-        facts.push(f);
+        f = newFact(title, content);
         saveEn(content, row.en);
-      } else if (!locked(f)) {
-        if (content && content !== str(f.statement)) saveEn((f.statement = content), row.en);
-        if (title) f.title = title;
-      }
+      } else if (f.userEdited) hold = differs;
+      else if (differs && arr(refs.correct).includes(f.id)) saveEn((f.statement = content), row.en);
+      else if (differs) {
+        const from = f;
+        const used = new Set(factRefs.values());
+        f = facts.find((x) => x !== from && !x.userEdited && before.has(x) && !answered.has(x.id) && !used.has(x) && bodyKey(x.statement) === bodyKey(content));
+        if (f) { if (reviewable(from)) cleanups.push({ operation: 'retire', fact: from, other: f }); } else { f = newFact(title || from.title, content, from); saveEn(content, row.en); }
+        splitFrom.set(f, from);
+      } else if (title && !facts.some((x) => x !== f && bodyKey(C.titleOf(x)) === bodyKey(title))) f.title = title;
       factRefs.set(str(row.ref).toUpperCase(), f);
       factsTouched = true;
       const moved = new Set();
+      const cells = [];
       for (const [k] of KNOW) {
         for (const item of arr(row[k])) {
           const who = nameOf(item);
           if (!who || moved.has(fold(who))) continue;
           moved.add(fold(who));
-          for (const [other] of KNOW) if (arr(f[other]).length) f[other] = arr(f[other]).filter((x) => fold(whoIn(x)) !== fold(who));
-          f[k] = [...arr(f[k]), NOTE[k] ? { who, [NOTE[k]]: flat(item?.[NOTE[k]]).slice(0, 300) } : who];
+          cells.push([who, k, NOTE[k] ? flat(item?.[NOTE[k]]).slice(0, 300) : '']);
         }
+      }
+      if (hold) { heldFacts.set(f, { f, row: { ...row, title, content }, cells, conceal: [] }); continue; }
+      for (const [who, k, note] of cells) {
+        for (const [other] of KNOW) if (arr(f[other]).length) f[other] = arr(f[other]).filter((x) => fold(whoIn(x)) !== fold(who));
+        f[k] = [...arr(f[k]), NOTE[k] ? { who, [NOTE[k]]: note } : who];
       }
       f.updatedTurn = turn;
     }
     for (const row of arr(o.concealment_changes)) {
-      const f = factAt(row?.fact_ref) || facts.find((x) => fold(x.title) && fold(x.title) === fold(row?.fact_ref));
+      const f = factRefs.get(str(row?.fact_ref).toUpperCase()) || factAt(row?.fact_ref) || facts.find((x) => fold(x.title) && fold(x.title) === fold(row?.fact_ref));
       const hider = nameOf(row?.holder_ref);
       const target = nameOf(row?.target_ref);
-      if (!f || !hider || !target) continue;
+      if (!f || !hider || !target || fold(hider) === fold(target)) continue;
+      if (heldFacts.has(f)) { heldFacts.get(f).conceal.push({ hider, target, row }); continue; }
+      // 나눈 인지에서는 숨기는 사람이 그 내용을 안다고 적혀 있을 때만 숨김을 넣는다
+      if (splitFrom.has(f) && row.active !== false && !arr(f.knows).some((x) => fold(whoIn(x)) === fold(hider))) continue;
       const rest = arr(f.concealments).filter((c) => !(fold(c?.hider) === fold(hider) && fold(c?.target) === fold(target)));
       const scope = flat(row.scope);
       f.concealments = row.active === false ? rest : [...rest, { hider, target, strategy: scope || '숨김', scope, active: true }];
@@ -792,7 +840,10 @@
       const reg = REG_KO[regCode(row?.register)] || '';
       if (!from || !to || fold(from) === fold(to) || (!address && !note && !reg)) continue;
       const old = speechRows.find((s) => pair(s, from, to));
-      if (old && locked(old)) continue;
+      if (old && locked(old)) {
+        if ((address && address !== str(old.address)) || (note && note !== str(old.note)) || (reg && reg !== registerLabel(old.reg))) heldSpeech.push({ speaker: old.from, target: to, proposal: { ...row, address, note, register: regCode(row?.register) } });
+        continue;
+      }
       const next = { address: address || old?.address || '', reg: reg || registerLabel(old?.reg), note: note || old?.note || '' };
       if (old) Object.assign(old, next);
       else speechRows.push({ id: newId('sp'), from, to, ...next, pinned: false, userEdited: false });
@@ -808,15 +859,33 @@
       saveEn(current, row.en);
       const milestone = str(row.milestone);
       let r = relations.find((x) => pair(x, from, to));
-      if (r && locked(r)) continue;
+      if (r?.userEdited) continue;
+      const history = str(r?.trajectory);
+      const parts = history.split(/\n| → | \/ /).map((x) => x.trim());
+      const unresolved = str(row.unresolved);
+      const action = ['keep', 'replace', 'clear'].includes(row.unresolved_action) ? row.unresolved_action : unresolved ? 'replace' : 'keep';
+      const wait = (kind, reason) => {
+        const id = (n) => str(actorOf(n)?.id);
+        const evidence = typeof row.evidence === 'string' ? (str(row.evidence) ? [{ role: player && fold(player.name) === fold(from) ? 'user' : '', quote: str(row.evidence) }] : []) : arr(row.evidence).filter((e) => str(e?.quote));
+        held.A.push({ id: `rh-${uuid()}`, kind, reason, source: { bundle, jobCreatedAt: null, segmentIndex: null, segmentCount: null }, sourceMessageId: cutoff, at: Date.now(), target: { relationId: str(r.id), speaker: from, target: to, speakerActorId: id(from), targetActorId: id(to) }, proposal: { ...row }, checked: { current, milestone, unresolved, unresolvedAction: action, evidence } });
+      };
+      if (r && refs.pairs && !refs.pairs.includes(`${fold(r.from)}>${fold(r.to)}`)) { wait('change', 'context-missing'); continue; }
+      const shifted = r && r.updatedTurn !== turn && (str(r.relation) !== current || (action === 'replace' && str(r.unresolved) !== unresolved) || action === 'clear');
+      const added = milestone && (!parts.includes(milestone) || shifted);
+      const joined = added ? [history, milestone].filter(Boolean).join('\n') : history;
+      const long = added && joined.length > TRAJECTORY_MAX;
+      if (long && r) wait('trajectory', 'trajectory-limit');
       if (!r) relations.push((r = { id: newId('rel'), from, to, relation: '', trajectory: '', unresolved: '', speech: '', knows: '', secrets: '', pinned: false, userEdited: false }));
       r.relation = current;
-      if (milestone && !str(r.trajectory).includes(milestone)) r.trajectory = [str(r.trajectory), milestone].filter(Boolean).join(' / ');
-      if (row.unresolved_action === 'clear') r.unresolved = '';
-      else if (str(row.unresolved)) r.unresolved = str(row.unresolved);
+      if (added && !long) r.trajectory = joined;
+      if (action === 'clear') r.unresolved = '';
+      else if (unresolved) r.unresolved = unresolved;
       if (row.memo_moved === true && factsTouched) r.knows = r.secrets = '';
       r.updatedTurn = turn;
     }
+    const names = [...[...heldFacts.values()].flatMap((h) => [...h.cells.map((c) => c[0]), ...h.conceal.flatMap((c) => [c.hider, c.target])])];
+    for (const name of names) if (!actorOf(name)) actors.push({ id: newId('act'), name, aliases: [], role: '', profile: '', isPlayer: false, pinned: false, userEdited: false });
+    if (heldFacts.size || heldSpeech.length || cleanups.length) held.C.push(...C.holdPeople({ ...prev, actors, facts }, { facts: heldFacts, speech: heldSpeech, cleanups, cutoff, bundle }));
     return { actors, facts, speechRows, relations };
   }
 
@@ -825,9 +894,11 @@
     const refs = opts.refs || makeRefs(prev, opts);
     // 정리할 항목에서 뺀 것은 답에 적혀 있어도 받지 않는다
     for (const [b, , , , key] of refs.off || []) if (reply[b]) delete (reply[b] = { ...reply[b] })[key];
+    const held = { A: [], C: [], F: [] };
     return {
-      ...(opts.scope !== 'observe' && reply.memory ? applyMemory(reply.memory, prev, { ...opts, refs }) : {}),
-      ...(opts.scope !== 'memory' && reply.observe ? applyObserve(reply.observe, prev, { ...opts, refs }) : {}),
+      ...(opts.scope !== 'observe' && reply.memory ? applyMemory(reply.memory, prev, { ...opts, refs, held: held.F }) : {}),
+      ...(opts.scope !== 'memory' && reply.observe ? applyObserve(reply.observe, prev, { ...opts, refs, held }) : {}),
+      held,
     };
   }
 

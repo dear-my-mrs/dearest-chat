@@ -22,6 +22,8 @@ npx playwright test
 | `organize.spec.mjs` | 정리 답변이 잘리거나 형식이 틀려도 받은 내용을 살리는지 |
 | `cache.spec.mjs` | 카본 요청 앞부분 유지, 전체 전달 상한, 자동 정리 반복 방지 |
 | `original-parity.spec.mjs` | 전체 전달 기본값, 옮겨 온 RP 도우미 도구 |
+| `people-tab.spec.mjs`, `people.spec.mjs` | 인물 탭, 보류 제안, 골라서 보내기, 관계도 |
+| `backup.spec.mjs` | 원본 백업 왕복, 고친 곳만 바뀌는지 |
 | `ambient.spec.mjs` | 날씨·시간대·음악 창과 효과 |
 | `transcript.spec.mjs` | 로그 저장 범위, 형식, 파일 내용 |
 | `scenario.spec.mjs` | 29단계 통합 시나리오 |

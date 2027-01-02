@@ -23,24 +23,25 @@ test('폰의 RP 도우미 수정 칸은 글이 잘리지 않고, 고친 값이 �
   await page.locator('#btnRpHelperMonitor').click();
   await page.locator('#qBtnOpenFullRph').click();
   await press(page, '[data-rphtab="cognition"]');
-  await expect(page.locator('[data-ract-role="0"]')).toBeVisible();
-  expect(await cut(page)).toEqual([]);
-  expect((await page.locator('[data-ract-role="0"]').boundingBox()).width).toBeGreaterThan(300);
-
-  const prof = page.locator('[data-ract-prof="0"]');
-  const before = (await prof.boundingBox()).height;
-  await prof.focus();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.press('Enter');
-  await page.keyboard.type(' 요즘은 공룡 책을 좋아한다.'.repeat(4));
-  expect((await prof.boundingBox()).height).toBeGreaterThan(before);
-  expect(await cut(page)).toEqual([]);
-  await expect.poll(async () => (await storedRoom(page)).rpMemory.actors[0].profile).toBe(LONG + ' 요즘은 공룡 책을 좋아한다.'.repeat(4));
-
-  for (const sub of ['speech', 'relationships']) {
-    await page.evaluate((s) => [...document.querySelectorAll('.rph-sw-body button')].find((b) => Object.values(b.dataset).includes(s)).click(), sub);
-    await expect(page.locator(sub === 'speech' ? '[data-rsp-address="0"]' : '[data-rrel-traj="0"]')).toBeVisible();
-    expect(await cut(page)).toEqual([]);
+  // 편집 창은 화면 너비를 다 쓰고 글이 잘리지 않는다
+  const ADD = ' 요즘은 공룡 책을 좋아한다.'.repeat(4);
+  const fits = () => page.evaluate(() => [...document.querySelectorAll('.rm-sheet textarea')].every((e) => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().width > 300));
+  await press(page, '#rphPeoplePane [data-mem="acEdit"]');
+  const who = page.locator('#rmWho');
+  await expect(who).toBeVisible();
+  expect(await fits()).toBe(true);
+  await who.fill((await who.inputValue()) + ADD);
+  await press(page, '#rmSave');
+  await expect.poll(async () => { const a = (await storedRoom(page)).rpMemory.actors[0]; return [a.role, a.profile].join(' '); }).toContain(ADD.trim());
+  await expect(who).toHaveCount(0);
+  for (const [sub, act, id] of [['speech', 'spEdit', '#rmNote'], ['relationships', 'relEdit', '#rmPath']]) {
+    await press(page, `#rphPeoplePane [data-mem="tab"][data-arg="${sub}"]`);
+    if (sub === 'relationships') await press(page, '#rphPeoplePane .rm-card [data-mem="fold"]');
+    await press(page, `#rphPeoplePane [data-mem="${act}"]`);
+    await expect(page.locator(id)).toBeVisible();
+    expect(await fits()).toBe(true);
+    await press(page, '.rm-sheet [data-close-modal]');
+    await expect(page.locator(id)).toHaveCount(0);
   }
   await press(page, '[data-rphtab="threads"]');
   await expect(page.locator('[data-th-title="0"]')).toBeVisible();
@@ -65,7 +66,7 @@ test('폰의 RP 도우미 수정 칸은 글이 잘리지 않고, 고친 값이 �
   await expect.poll(async () => (await page.locator('#rphGlobalSearchInp').boundingBox()).width).toBeGreaterThan(200);
   await page.locator('#rphGlobalSearchInp').fill('공룡');
   await page.locator('.rph-search-hit').first().click();
-  await expect(page.locator('[data-ract-prof="0"]')).toBeVisible();
+  await expect(page.locator('#rphPeoplePane .rm-who').first()).toBeVisible();
 });
 
 test('폰에서 답변을 수정하면 글 전체가 펼쳐지고 저장이 늘 보인다', async ({ page }) => {

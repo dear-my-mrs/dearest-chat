@@ -2019,31 +2019,6 @@ html[data-color-mode="dark"] .poster-select-check {
 .rph-rw-lvbtn.is-on strong {
   color: var(--selected-ink);
 }
-.rph-dossier-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 10px;
-}
-.rph-dossier-card {
-  background: var(--panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--ds-r-md);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-.rph-rel-graph-box {
-  background: var(--panel);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--ds-r-md);
-  padding: 12px;
-  overflow-x: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
 
 /* 9-D. 모바일 RP 도우미 하단 6탭 바 & 더보기 2열 드로어 (원본 v3.1.12 모바일 구조 1:1) */
 .rph-bottomnav,

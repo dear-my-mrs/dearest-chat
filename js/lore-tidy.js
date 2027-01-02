@@ -229,9 +229,9 @@
       const fresh = j.cards.map((c) => { const o = old.get(`${titleKey(c)}|${quoteLine(c)}`); return { ...c, packId: pack.id, ...(o ? { enabled: o.enabled !== false, anchor: o.anchor === true } : {}) }; });
       const gone = new Set(current(room));
       room.lorebook = [...was.filter((c) => !gone.has(c)), ...fresh];
-      const heldWas = room.loreHeld;
-      if (j.held.length) room.loreHeld = [...arr(room.loreHeld), ...j.held];
-      try { await S().saveRoom(room); } catch (e) { room.lorebook = was; room.loreHeld = heldWas; throw e; }
+      const mem = room.rpMemory;
+      if (j.held.length) { room.rpMemory = JSON.parse(JSON.stringify(mem || {})); global.DearestRphCog.add(room.rpMemory, 'F', JSON.parse(JSON.stringify(j.held))); }
+      try { await S().saveRoom(room); } catch (e) { room.lorebook = was; room.rpMemory = mem; throw e; }
       j = await save(room, { ...j, status: 'applied', message: '적용 완료', cards: [], basis: '' });
       return j;
     });

@@ -299,18 +299,18 @@
   function records() {
     const m = mem();
     const out = [];
-    const add = (k, title, copy, tab, sub, key, aliases = []) => out.push({ k, title: trim(title), copy: String(copy || ''), tab, sub, key, aliases });
-    sections().forEach((s) => add('현재 상황', s.title, s.body, 'memory', 'state', `st-${s.title}`));
-    blocks().forEach((b) => add('사건 일지', `${b.isUnknown ? '' : b.date} ${b.title}`, b.body, 'memory', 'log', `lg-${b.id}`));
-    arr(m.threadsList).forEach((t) => t && add('복선 · 약속', `${t.status === 'closed' ? '[닫힘] ' : ''}${t.title || ''}`, [shownNames(t.who).join(' → '), t.detail, t.due].filter(Boolean).join('\n'), 'memory', 'threads', '', arr(t.who)));
-    chart.rows.forEach((c) => add('연표', `${c.when} · ${c.title}`, [c.round, lineOf(c), ...shownNames(c.names)].filter(Boolean).join('\n'), 'memory', 'timeline', `tl-${c.id}`));
-    arr(m.relations).forEach((r) => r && add('관계·감정선', `${r.from} → ${r.to}`, [r.relation, r.trajectory, r.unresolved].filter(Boolean).join('\n'), 'cognition', 'relationships', ''));
-    arr(m.speechRows).forEach((r) => r && add('호칭·말투', `${r.from} → ${r.to}`, [r.address, r.reg, r.note].filter(Boolean).join('\n'), 'cognition', 'speech', ''));
-    arr(m.actors).forEach((a) => a && add('인물', a.name, [a.role, a.profile].filter(Boolean).join('\n'), 'cognition', 'people', '', arr(a.aliases)));
-    arr(ctx.room.characterSlots).forEach((c) => c && add('캐릭터', c.title, c.content, 'cognition', 'chars', '', arr(c.keywords)));
-    arr(ctx.room.extraRules).forEach((x) => x && add('기타·OOC', x.title, x.content, 'memory', 'extra', ''));
-    global.DearestLorePacks.activeCards(ctx.room, app.state.prefs).forEach((e) => add('자료집', e.title, e.body, 'lore', '', '', arr(e.keywords)));
-    arr(m.facts).forEach((f) => f && add('인지', f.title || f.statement, f.statement, 'cognition', 'people', ''));
+    const add = (k, title, copy, tab, sub, key, aliases = [], id = '', who = []) => out.push({ k, title: trim(title), copy: String(copy || ''), tab, sub, key, aliases: aliases.map(String), id: String(id || ''), who });
+    sections().forEach((s) => add('현재 상황', s.title, s.body, 'memory', 'state', `st-${s.title}`, [], s.title));
+    blocks().forEach((b) => add('사건 일지', `${b.isUnknown ? '' : b.date} ${b.title}`, b.body, 'memory', 'log', `lg-${b.id}`, [], b.id));
+    arr(m.threadsList).forEach((t) => t && add('복선 · 약속', `${t.status === 'closed' ? '[닫힘] ' : ''}${t.title || ''}`, [shownNames(t.who).join(' → '), t.detail, t.due].filter(Boolean).join('\n'), 'threads', '', '', arr(t.who), t.id));
+    chart.rows.forEach((c) => add('연표', `${c.when} · ${c.title}`, [c.round, lineOf(c), ...shownNames(c.names)].filter(Boolean).join('\n'), 'memory', 'timeline', `tl-${c.id}`, c.names, c.id));
+    arr(m.relations).forEach((r) => r && add('관계·감정선', `${r.from} → ${r.to}`, [r.relation, r.trajectory, r.unresolved].filter(Boolean).join('\n'), 'cognition', 'relationships', '', [], r.id, [r.from, r.to]));
+    arr(m.speechRows).forEach((r) => r && add('호칭·말투', `${r.from} → ${r.to}`, [r.address, r.reg, r.note].filter(Boolean).join('\n'), 'cognition', 'speech', '', [], r.id, [r.from, r.to]));
+    arr(m.actors).forEach((a) => a && add('인물', a.name, [a.role, a.profile].filter(Boolean).join('\n'), 'cognition', 'people', '', arr(a.aliases), a.id));
+    arr(ctx.room.characterSlots).forEach((c) => c && add('캐릭터', c.title, c.content, 'cognition', 'chars', '', arr(c.keywords), c.id));
+    arr(ctx.room.extraRules).forEach((x) => x && add('기타·OOC', x.title, x.content, 'memory', 'extra', '', [], x.id));
+    global.DearestLorePacks.activeCards(ctx.room, app.state.prefs).forEach((e) => add('자료집', e.title, e.body, 'lore', '', '', arr(e.keywords), `${e.packId || global.DearestLorePacks.SHARED}|${e.id}`));
+    arr(m.facts).forEach((f) => f && add('인지', f.title || f.statement, f.statement, 'cognition', 'people', '', [], f.id));
     return out;
   }
   function related(c) {
@@ -645,27 +645,30 @@
   const FOOT = (save, left = '') => `${left}<span style="flex:1"></span><button type="button" class="btn" data-close-modal>취소</button><button type="button" class="btn primary" id="rmSave">${save}</button>`;
   const DEL = '<button type="button" class="btn danger" id="rmDel">삭제</button>';
   // 저장은 한 번만 하고, 안 되면 까닭을 알리고 창을 그대로 둔다
-  function sheet(title, desc, body, foot, save) {
-    app.openModal(
+  function openSheet(tools, key, title, desc, body, foot, save) {
+    tools.openModal(
       `<div class="modal-sheet wide rm-sheet"><div class="modal-header"><h2>${title}</h2><button type="button" class="tbtn icon" data-close-modal aria-label="닫기">✕</button></div>
         <div class="modal-content">${desc ? `<div class="sub small">${desc}</div>` : ''}${body}</div>${foot ? `<div class="modal-footer">${foot}</div>` : ''}</div>`,
-      { key: 'rph-memory' }
+      { key }
     );
     const b = $('rmSave');
-    if (b) b.onclick = async () => {
+    if (b && save) b.onclick = async () => {
       if (b.disabled) return;
       b.disabled = true;
       try {
-        const msg = save();
-        if (msg === null) return void (b.disabled = false);
-        await commit(msg || '저장했어요.');
-        await app.closeModal({ force: true });
+        if ((await save()) === null) return void (b.disabled = false);
+        await tools.closeModal({ force: true });
       } catch (e) {
         b.disabled = false;
-        app.toast(e.message, 'warn');
+        tools.toast(e.message, 'warn');
       }
     };
   }
+  const sheet = (title, desc, body, foot, save) => openSheet(app, 'rph-memory', title, desc, body, foot, async () => {
+    const msg = save();
+    if (msg === null) return null;
+    await commit(msg || '저장했어요.');
+  });
   const drop = (fn) => { $('rmDel').onclick = async () => { if (await fn()) await app.closeModal({ force: true }); }; };
   const changed = () => Error('편집 중 내용이 바뀌었습니다. 다시 열어 주세요.');
   const DROP_ASK = '이 기억 카드를 삭제할까요? 실제 RP 대화는 삭제하지 않습니다.';
@@ -1068,6 +1071,19 @@
     if (ctx.sub === 'timeline') { wireTimeline(p); afterTimeline(); }
     diffStrip().catch((e) => console.warn('[RP 도우미] 정리 전후 비교', e));
   }
-  const kit = { $, esc, trim, arr, fmt, CHEV, btn, tag, empty, match, sendSwitch, field, inp, ta, check, FOOT, DEL };
-  global.DearestRphMemory = { kit, use: (tools) => { app = tools; }, html, bind };
+  const kit = { $, esc, trim, arr, fmt, CHEV, btn, tag, empty, match, sendSwitch, field, inp, ta, check, FOOT, DEL, sheet: openSheet };
+  // 인물 모아보기가 쓴다. 이 탭이 열려 있지 않아도 방만 넘기면 읽는다
+  function recordsOf(room) {
+    const was = [ctx, chart];
+    ctx = { ...ctx, room };
+    try { chart = makeChart(); return records(); } finally { [ctx, chart] = was; }
+  }
+  async function openRecord(r, jump) {
+    const pack = r.k === '자료집';
+    if (pack) return global.DearestRphLore.act('enEdit', r.id, jump);
+    await jump(r.tab, r.sub);
+    const open = { '현재 상황': openState, '사건 일지': openLog, 연표: openTimeline }[r.k];
+    if (open) open(r.id);
+  }
+  global.DearestRphMemory = { kit, records: recordsOf, openRecord, use: (tools) => { app = tools; }, html, bind };
 })(window);
