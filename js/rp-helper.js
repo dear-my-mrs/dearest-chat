@@ -1517,6 +1517,7 @@
     }
     return { text: render(), modes: st.map((s) => (s.out || s.group?.out ? 'out' : s.group ? 'group' : s.full || !rows[s.i].line || !rows[s.i].title ? 'full' : 'title')) };
   }
+  const relationLine = (r, t, userName) => `- ${r.from || '?'} → ${r.to || userName || '상대'}: ${t.relText}${r.speech ? ` (호칭/말투: ${r.speech})` : ''}${t.knowsText ? ` | 아는 사실: ${t.knowsText}` : ''}${t.secretsText ? ` | 모르는 비밀/오해: ${t.secretsText}` : ''}`;
   const timelineRows = (mem) => (mem?.timelineList || []).filter((c) => c && c.enabled !== false && (c.title || c.line || c.summary)).map((c) => ({
     round: String(c.round || '').trim(),
     when: String(c.when || (typeof c.date === 'object' ? c.date?.display : c.date) || '').trim(),
@@ -1540,7 +1541,7 @@
         const t = resolveRelationTextsForApi(mem, r, useEnPack);
         if (t.packed) packed = true;
         const relKey = `${String(r.from || '').toLowerCase()}->${String(r.to || '').toLowerCase()}`;
-        add('rel', relKey, `- ${r.from || '?'} → ${r.to || userName || '상대'}: ${t.relText}${r.speech ? ` (호칭/말투: ${r.speech})` : ''}${t.knowsText ? ` | 아는 사실: ${t.knowsText}` : ''}${t.secretsText ? ` | 모르는 비밀/오해: ${t.secretsText}` : ''}`, { relKey, pin: r.pinned || r.userEdited, live: isLive(r.updatedTurn) });
+        add('rel', relKey, relationLine(r, t, userName), { relKey, pin: r.pinned || r.userEdited, live: isLive(r.updatedTurn) });
       }
       for (const f of mem.facts || []) {
         if (!f || f.enabled === false || !f.statement) continue;
@@ -1779,10 +1780,33 @@
       for (const f of mem.facts || []) if (f?.statement && f.enabled !== false) peopleLines.push({ id: `fact_${f.id || f.statement}`, text: `- ${withAge(resolveEnPackedText(mem, f.statement, useEnPack).text, today)}`, find: f.statement });
     }
     const peopleScores = peopleLines.length && recallInput && global.DearestRecall ? global.DearestRecall.search({ room: null, input: recallInput, docs: peopleLines.map((l) => ({ id: l.id, text: l.find || l.text })), isCompletedTurn }).docScores : new Map();
+    const RA = mem ? global.DearestRecallAi : null;
+    const picks = RA?.picksFor(room, prefs);
+    const aiPool = [];
+    if (picks && (RA.wants(prefs) || picks.cards.size)) {
+      const bareLine = (t) => String(t || '').replace(/^[-•]\s*/, '');
+      const relLines = flags.useRelations ? (mem.relations || []).filter((r) => r && (r.from || r.relation || r.knows)).map((r, i) => ({ id: `rel_${i}`, text: relationLine(r, resolveRelationTextsForApi(mem, r, useEnPack), ctx?.userName) })) : [];
+      for (const c of summaryCardList) aiPool.push({ kind: 'card', id: cardKey(c), into: recall.docScores, cardId: c.id || `idx_${(mem.summaryCards || []).indexOf(c)}`, text: `[${c.title || '기억'}] ${c.summary || ''}` });
+      for (const l of relLines) aiPool.push({ kind: 'relationship', id: l.id, into: peopleScores, text: bareLine(l.text) });
+      for (const l of peopleLines) aiPool.push({ kind: 'people', id: l.id, into: peopleScores, text: bareLine(l.text) });
+      for (const l of memoryLines) aiPool.push({ kind: l.kind, id: l.id, into: recall.docScores, text: bareLine(l.text) });
+      peopleLines.push(...relLines);
+      for (const x of aiPool) {
+        const rel = picks.ai.get(RA.itemKey(x.kind, x.text)) || 0;
+        if (rel && picks.order) x.into.set(x.id, 1000 + rel);
+        else if ((rel || picks.cards.has(x.cardId)) && !x.into.has(x.id)) x.into.set(x.id, 0.001 * (rel || 50));
+      }
+    }
+    const notePool = (sentText, sentCards, sentLines) => {
+      if (!RA?.wants(prefs)) return;
+      RA.notePool(room?.id, aiPool.filter((x) => (x.cardId ? !sentCards.has(x.cardId) : !sentLines.has(x.text) && !sentText.includes(x.text))).map(({ kind, text }) => ({ kind, text })));
+    };
+    const deep = currentInput ? RA?.deepScene(room) : null;
+    if (deep && deep.startTurn < windowStartTurn && !recall.episodes.some((e) => deep.startTurn >= e.startTurn && deep.startTurn <= e.endTurn)) recall.episodes.unshift(deep);
     const RECALL_HEADING = '[지금 장면과 이어질 수 있는 지난 일] 장면에 자연스러울 때만 반영하고 억지로 언급하지 않는다. 그 자리에 없었고 전해 듣지도 않은 인물은 이 일을 모른다. 서로 다르면 뒤 턴의 기록이 맞다.';
     // 대화 원문에서 찾은 장면을 먼저 담고, 남는 자리에 연표와 사건 일지를 담는다
     // 전체 전달에서는 이미 보낸 연표·일지 줄(sentLines)을 다시 넣지 않고, 상한에 밀려 빠진 줄만 찾는다
-    const FULL_RECALL_TOKENS = 900;
+    const FULL_RECALL_TOKENS = picks?.ai.size ? 1800 : 900;
     const bare = (t) => String(t || '').replace(/^[-•]\s*/, '');
     const buildRecallBlock = (capTok, sentLines = null, sentText = '') => {
       const headTok = estimateMemoryTokens(RECALL_HEADING) + 2;
@@ -1797,7 +1821,7 @@
         used += t;
         return true;
       };
-      for (const l of peopleLines.filter((x) => peopleScores.has(x.id) && !sentLines?.has(bare(x.text)) && !sentText.includes(bare(x.text))).sort((a, b) => peopleScores.get(b.id) - peopleScores.get(a.id)).slice(0, 4)) {
+      for (const l of peopleLines.filter((x) => peopleScores.has(x.id) && !sentLines?.has(bare(x.text)) && !sentText.includes(bare(x.text))).sort((a, b) => peopleScores.get(b.id) - peopleScores.get(a.id)).slice(0, picks?.ai.size ? 10 : 4)) {
         if (used - headTok + estimateMemoryTokens(l.text) < capTok * 0.4) add(l.text);
       }
       for (const e of recall.episodes) {
@@ -1808,7 +1832,7 @@
         registerAccepted(ep.sentences.join(' '));
       }
       const extra = memoryLines.filter((l) => recall.docScores.has(l.id) && !sentLines?.has(bare(l.text))).sort((a, b) => recall.docScores.get(b.id) - recall.docScores.get(a.id));
-      for (const l of extra.slice(0, 6)) {
+      for (const l of extra.slice(0, picks?.ai.size ? 14 : 6)) {
         if (isNearDuplicateMemoryText(l.text, acceptedTokenSets, acceptedRawStrings)) continue;
         if (add(l.text)) registerAccepted(l.text);
       }
@@ -2365,7 +2389,7 @@
       );
 
       const pickedDeltaCards = [];
-      let deltaCharsLeft = (cachedSnap?.charsLeft ?? Infinity) + (isSendAll ? Math.max(0, 1500 - recallBlock.text.length) : 0);
+      let deltaCharsLeft = (cachedSnap?.charsLeft ?? Infinity) + (isSendAll ? (picks?.ai.size ? 1500 - recallBlock.text.length : Math.max(0, 1500 - recallBlock.text.length)) : 0);
       for (const item of deltaCardPool) {
         if (!isSendAll && !item.isImp && !item.isPostMilestone && item.relScore <= 0) {
           continue;
@@ -2392,6 +2416,8 @@
         pickedDeltaCards.sort((a, b) => a.idx - b.idx);
         deltaParts.push(`[장면 관련 추가 기억 (${pickedDeltaCards.length}장)]\n${pickedDeltaCards.map((x) => x.line).join('\n')}`);
       }
+
+      notePool(`${baseText}\n${stableText}`, stableCardSet, new Set((full?.items || []).filter((x) => x.sent).map((x) => x.text)));
 
       const wrappedDeltaFull =
         deltaParts.length && remainingForDelta > 30
@@ -3000,6 +3026,7 @@
       recallCues: recall.cues,
     };
 
+    notePool(`${mainBlock}\n${subBlock}`, new Set(selectedCards.map((x) => x.c.id || `idx_${x.idx}`)), new Set());
     return { mainBlock, subBlock, stableBlock: '', deltaBlock: '', metrics };
   }
 
@@ -3891,6 +3918,7 @@
     channelPref = '',
     systemPrompt = '',
     userPrompt = '',
+    cacheHead = '', // userPrompt의 앞부분 가운데 다음에도 똑같이 보낼 글
     room = null,
     story = null,
     prefs = {},
@@ -3928,12 +3956,16 @@
         headers['HTTP-Referer'] = 'https://dear-my-mrs.github.io/dearest-chat/';
         headers['X-Title'] = 'Dearest Chat';
       }
+      const userContent =
+        cacheHead && isOr && /^~?anthropic\//.test(targetSpec.model) && userPrompt.startsWith(cacheHead)
+          ? [{ type: 'text', text: cacheHead, cache_control: { type: 'ephemeral' } }, { type: 'text', text: userPrompt.slice(cacheHead.length) }]
+          : userPrompt;
       const msgs = systemPrompt
         ? [
             { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
+            { role: 'user', content: userContent },
           ]
-        : [{ role: 'user', content: userPrompt }];
+        : [{ role: 'user', content: userContent }];
       const bodyObj = {
         ...(isOr ? L.openRouterModelFields(targetSpec.model) : { model: targetSpec.model }),
         max_tokens: maxTokens,

@@ -7,6 +7,7 @@
   const S = window.DearestStorage;
   const L = window.DearestLlm;
   const RP = window.DearestRpHelper;
+  const RA = window.DearestRecallAi;
   const RT = window.DearestRpTools;
   const FX = window.DearestFxPainter;
   const TUT = window.DearestTutorial;
@@ -356,6 +357,8 @@
     rpMainBudgetChars: 50000, // 기본 5만자, 최대 100,000자(10만자) 완벽 지원
     rpSubBudgetChars: 50000,
     rpSubCarrierEnabled: true,
+    rpRecallMode: 'local', // 분량이 넘칠 때 무엇을 먼저 보낼지: local | priority | semantic | both
+    rpDeepRecall: false, // 뜻이 비슷한 장면까지 찾기
     rpMemorySelectionMode: 'all', // all (원본처럼 상한까지 전부 전달) | smart (관련 기억만 선별, 직접 고른 경우에만)
     rpMemoryTokenBudget: 1850,
     rpBudgetOverflowPolicy: 'compress_fit', // compress_fit(예산 내 의미 압축) | strict_priority(우선순위 순 원문 선별) | all(전체 기억 전달)
@@ -5089,6 +5092,7 @@
     let streamErr = null;
     let cleanedReply = '';
     try {
+      await RA.prepare({ room: payloadRoomSnap, input: userText, prefs: state.prefs, secrets: state.secrets });
       const payload = L.assemblePromptPayload({
         story,
         room: payloadRoomSnap,
@@ -5219,6 +5223,9 @@
       console.warn('[RP 도우미] 답변 확인', e);
       RP.recordRpError?.('답변과 기억 맞춰 보기', e);
     });
+
+    RA.rank({ room, story, prefs: state.prefs, secrets: state.secrets });
+    RA.tend({ room, prefs: state.prefs, secrets: state.secrets, live: () => state.activeRoomId === room.id });
 
     const autoPlan = RP.planAutoOrganize ? RP.planAutoOrganize(room, state.prefs) : null;
     if (autoPlan?.due && autoPlan.scope !== 'none') {
@@ -9940,6 +9947,17 @@
                        <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode === 'smart' ? 'is-on' : ''}" data-rph-sel-mode="smart">관련 기억만 골라 보내기 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</button>
                      </div>
                    </div>
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <label class="sw-t" for="rphSelRecallMode">무엇을 먼저 보낼지</label>
+                       <div class="sw-sub">${
+                         { priority: '지금 장면 · 약속과 바로 이어지는 기억을 AI가 앞에 놓아요', semantic: '낱말이 달라도 지금 장면과 관련 있는지 AI가 살펴봐요', both: '관련 있는지 살펴보고 순서도 AI가 정해요' }[state.prefs.rpRecallMode] || '최근 기억과 검색으로 찾은 기억을 순서대로 넣어요'
+                       }${state.prefs.rpRecallMode && state.prefs.rpRecallMode !== 'local' ? '. 기억이 넘칠 때만 답변마다 요약 맡길 AI를 한 번 더 써요' : ''}</div>
+                     </div>
+                     <select class="sw-inp" id="rphSelRecallMode" style="width:190px">
+                       ${[['local', '검색 순서대로 (AI 안 씀)'], ['priority', 'AI가 순서 정하기'], ['semantic', 'AI가 관련 있는지 보기'], ['both', 'AI가 둘 다 보기']].map(([v, t]) => `<option value="${v}" ${(state.prefs.rpRecallMode || 'local') === v ? 'selected' : ''}>${t}</option>`).join('')}
+                     </select>
+                   </div>
                    ${
                      state.prefs.rpMemorySelectionMode === 'smart'
                        ? `<div class="sw-row sw-stack">
@@ -10019,6 +10037,13 @@
                        <div class="sw-sub">마지막 요약 이후 아직 정리되지 않은 최근 턴의 날짜·장소·상태 주석을 고정 프롬프트 캐시 무효화 없이 이어 줍니다</div>
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetRecentBridge" ${flags.useRecentBridge ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <label class="sw-t" for="rphSetDeepRecall">뜻이 비슷한 장면까지 찾기</label>
+                       <div class="sw-sub">낱말이 겹치지 않아도 뜻이 가까운 예전 장면을 찾아요<span id="rphDeepCost"></span></div>
+                     </div>
+                     <input type="checkbox" class="sw-sw" id="rphSetDeepRecall" ${state.prefs.rpDeepRecall === true ? 'checked' : ''}>
                    </div>
                  </div>
 
@@ -12281,6 +12306,24 @@
             paintRph();
           };
         });
+        $('rphSelRecallMode')?.addEventListener('change', async (e) => {
+          state.prefs.rpRecallMode = e.target.value;
+          await savePrefs();
+          paintRph();
+        });
+        $('rphSetDeepRecall')?.addEventListener('change', async (e) => {
+          state.prefs.rpDeepRecall = Boolean(e.target.checked);
+          await savePrefs();
+          paintRph();
+          if (room) RA.tend({ room, prefs: state.prefs, secrets: state.secrets, live: () => state.activeRoomId === room.id });
+        });
+        if ($('rphDeepCost') && room) {
+          RA.estimateBuild(room).then(({ items, usd }) => {
+            const el = $('rphDeepCost');
+            const won = Math.ceil(usd * (Number(state.prefs.usdToKrw) > 500 ? Number(state.prefs.usdToKrw) : 1450));
+            if (el && items > 20) el.textContent = `. 이 방의 지난 대화를 처음 읽을 때 약 ${won.toLocaleString()}원이 들어요`;
+          }).catch(() => {});
+        }
         $('rphSetSubCarrier')?.addEventListener('change', async (e) => {
           state.prefs.rpSubCarrierEnabled = Boolean(e.target.checked);
           await savePrefs();
@@ -17508,6 +17551,8 @@
       coach: 'RP상담',
       rewrite: '다시쓰기',
       enpack: '영문압축',
+      select: '기억고르기',
+      embed: '장면찾기',
     };
 
     const paintLedger = async () => {
