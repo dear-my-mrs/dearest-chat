@@ -14,6 +14,7 @@ npx playwright test
 |---|---|
 | `generation.spec.mjs` | 생성 실패, 재시도, 중간 끊김, 중복 요청 |
 | `delete-and-prefs.spec.mjs` | 삭제 범위, 즐겨찾기, 설정 저장 |
+| `reading.spec.mjs` | 생성 중과 생성 뒤에 읽던 자리와 이미지가 그대로인지 |
 | `chat-ui.spec.mjs` | 스크롤, 화면 폭 8종, 하단 액션, 형광펜 |
 | `memory.spec.mjs` | 20~500턴 전 회상, 전체 전달, 자동 정리, 대사 형식 |
 | `flows.spec.mjs` | 모든 창과 탭, 뒤로 가기, 테마 8종, 키보드 위치, 동기화 병합, 백업 |

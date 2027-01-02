@@ -4155,6 +4155,7 @@
     if (scrollToBottom || state._windowedRoomId !== room.id) state.chatStick = true;
     if (findQ) state.chatStick = false;
     // 아직 대화를 시작하지 않은 방은 프롤로그를 처음부터 읽도록 맨 위에서 연다 (크랙과 같음)
+    if ((state._enteringRoom || state._windowedRoomId !== room.id) && state.liveGenRoom !== room) state.readFrom = null;
     const openAtTop = (state._enteringRoom || state._windowedRoomId !== room.id) && !allTurns.some((t) => t.user);
     state._enteringRoom = false;
     if (openAtTop) state.chatStick = false;
@@ -4259,7 +4260,7 @@
     }
 
     const cvCutoffIdx = renderIndices.length > 8 ? renderIndices[renderIndices.length - 6] : -1;
-    const rowsHtml = renderIndices
+    const turnHtml = renderIndices
       .map((tIdx) => {
         const turn = allTurns[tIdx];
         if (!turn) return '';
@@ -4436,11 +4437,10 @@
             )
           );
         }
-        return parts.join('\n');
-      })
-      .join('\n');
+        return [tIdx, parts.join('\n')];
+      });
 
-    streamEl.innerHTML = [topWindowBarHtml, rowsHtml, bottomWindowBarHtml].filter(Boolean).join('\n');
+    paintChatRows(streamEl, room.id, [['top', topWindowBarHtml], ...turnHtml, ['bottom', bottomWindowBarHtml]]);
 
     const searchCntLbl = $('lblRoomSearchCnt');
     if (searchCntLbl) searchCntLbl.textContent = findQ ? `${hitCnt}건` : '';
@@ -4467,6 +4467,7 @@
     if (state.chatStick) pinChatToBottom();
     else if (openAtTop) scrollEl.scrollTop = 0;
     else restoreChatAnchor(scrollEl, keepAnchor);
+    noteReadingSpot();
     resumeRelayReply();
   }
 
@@ -4487,23 +4488,180 @@
   document.addEventListener('visibilitychange', retryRelayReply);
   window.addEventListener('online', retryRelayReply);
 
+  // ---------- 대화 그리기 ----------
+  // 이미지를 새로 만들면 잠깐 높이가 0이 되어 화면이 흔들린다. 그래서 내용이 같은 요소는 버리지 않고 그대로 둔다.
+  const IMG_DIMS_KEY = 'dearest_img_dims_v1';
+  const imgDims = (() => {
+    try {
+      return new Map(JSON.parse(localStorage.getItem(IMG_DIMS_KEY) || '[]'));
+    } catch (_) {
+      return new Map();
+    }
+  })();
+  let imgDimsTimer = 0;
+  const imgDimKey = (src) => (src.length > 300 ? `${src.length}:${src.slice(-60)}` : src);
+
+  function rememberImgSize(img) {
+    const src = img.getAttribute('src') || '';
+    if (!src || !img.naturalWidth || !img.naturalHeight || !img.closest('.cm-illust')) return;
+    img.setAttribute('width', img.naturalWidth);
+    img.setAttribute('height', img.naturalHeight);
+    const key = imgDimKey(src);
+    const known = imgDims.get(key);
+    if (known && known[0] === img.naturalWidth && known[1] === img.naturalHeight) return;
+    imgDims.set(key, [img.naturalWidth, img.naturalHeight]);
+    clearTimeout(imgDimsTimer);
+    imgDimsTimer = setTimeout(() => {
+      try {
+        localStorage.setItem(IMG_DIMS_KEY, JSON.stringify([...imgDims].slice(-600)));
+      } catch (_) {}
+    }, 1000);
+  }
+
+  // 크기를 아는 이미지는 뜨기 전에도 자리를 잡아 둔다
+  function parseChatHtml(html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    for (const img of tpl.content.querySelectorAll('.cm-illust img')) {
+      const d = imgDims.get(imgDimKey(img.getAttribute('src') || ''));
+      if (!d) continue;
+      img.setAttribute('width', d[0]);
+      img.setAttribute('height', d[1]);
+    }
+    return tpl.content;
+  }
+
+  const sameAttrs = (a, b) =>
+    a.attributes.length === b.attributes.length && [...a.attributes].every((x) => b.getAttribute(x.name) === x.value);
+
+  function morphChildren(from, to) {
+    const olds = [...from.childNodes];
+    const news = [...to.childNodes];
+    news.forEach((n, i) => {
+      const o = olds[i];
+      if (!o) from.appendChild(n);
+      else if (o.isEqualNode(n)) return;
+      else if (o.nodeType === 3 && n.nodeType === 3) o.data = n.data;
+      else if (o.nodeType === 1 && n.nodeType === 1 && o.tagName === n.tagName && o.tagName !== 'IMG' && sameAttrs(o, n)) morphChildren(o, n);
+      else o.replaceWith(n);
+    });
+    olds.slice(news.length).forEach((o) => o.remove());
+  }
+
+  const paintReplySlot = (slot, html) => morphChildren(slot, parseChatHtml(html));
+
+  // 버튼만 바뀐 답변은 본문을 옮겨 쓴다. 크랙 페인터가 본문에 끼운 삽화도 같이 옮겨진다.
+  function keepReplyBody(oldRows, frag) {
+    for (const row of oldRows) {
+      const key = row.dataset?.messageKey;
+      const oldMd = key && row.querySelector('.ai-md-slot > .crack-md');
+      const fresh = oldMd && [...frag.children].find((x) => x.dataset.messageKey === key);
+      const newMd = fresh?.querySelector('.ai-md-slot > .crack-md');
+      if (!newMd) continue;
+      const fig = oldMd.querySelector(':scope > .kp-figure');
+      if (fig) {
+        const next = fig.nextSibling;
+        fig.remove();
+        const same = oldMd.isEqualNode(newMd);
+        oldMd.insertBefore(fig, next);
+        if (!same) continue;
+      } else {
+        morphChildren(oldMd, newMd);
+      }
+      newMd.replaceWith(oldMd);
+    }
+  }
+
+  let chatRows = { roomId: '', map: new Map() };
+  function paintChatRows(streamEl, roomId, entries) {
+    const old = chatRows.roomId === roomId ? chatRows.map : new Map();
+    const map = new Map();
+    const wanted = [];
+    for (const [key, html] of entries) {
+      if (!html) continue;
+      const prev = old.get(key);
+      const intact = prev && prev.nodes.every((n) => n.parentNode === streamEl);
+      let nodes;
+      // 수정 창은 입력 중인 상태가 있어 늘 새로 만든다
+      if (intact && prev.html === html && !html.includes('msg-inline-editor')) nodes = prev.nodes;
+      else {
+        const frag = parseChatHtml(html);
+        if (intact) keepReplyBody(prev.nodes, frag);
+        nodes = [...frag.children];
+      }
+      map.set(key, { html, nodes });
+      wanted.push(...nodes);
+    }
+    const keep = new Set(wanted);
+    for (const n of [...streamEl.childNodes]) if (!keep.has(n)) n.remove();
+    let at = streamEl.firstChild;
+    for (const n of wanted) {
+      if (n === at) at = at.nextSibling;
+      else streamEl.insertBefore(n, at);
+    }
+    chatRows = { roomId, map };
+  }
+
   // ---------- 대화 스크롤 ----------
   // chatStick이 켜져 있는 동안에는 이미지, 글꼴, 스트리밍, 키보드로 높이가 바뀌어도 최하단을 유지한다.
+  // 새로 받는 답변(readFrom)은 첫머리가 화면 위에 닿으면 멈춘다. 그 뒤로는 사용자가 움직일 때만 움직인다.
   function pinChatToBottom() {
     const sc = $('chatScrollArea');
     if (!sc) return;
-    sc.scrollTop = sc.scrollHeight;
+    const head = state.readFrom?.roomId === state.activeRoomId ? $(`aiTurnCard_${state.readFrom.turnIdx}`) : null;
+    const headTop = head ? sc.scrollTop + head.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8 : Infinity;
+    if (headTop < sc.scrollHeight - sc.clientHeight - 1) {
+      state.chatStick = false;
+      if (headTop > sc.scrollTop) sc.scrollTop = headTop;
+    } else {
+      sc.scrollTop = sc.scrollHeight;
+    }
     state._pinTop = sc.scrollTop;
+    noteReadingSpot();
     syncScrollFab();
+  }
+
+  // 지금 읽고 있을 만한 줄(화면 위쪽 3분의 1)을 기억해 둔다. 그 위쪽 높이가 바뀌면 밀린 만큼 되돌린다.
+  let readingSpot = null;
+  function noteReadingSpot() {
+    const sc = $('chatScrollArea');
+    const inner = $('chatMessages');
+    readingSpot = null;
+    if (!sc || !inner || state.chatStick) return;
+    const box = sc.getBoundingClientRect();
+    if (!box.height) return;
+    let el = null;
+    for (const part of [0.33, 0.37, 0.28, 0.45, 0.2, 0.55, 0.1]) {
+      const hit = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height * part).find((x) => x !== inner && inner.contains(x));
+      const block = hit?.closest('.crack-md > *');
+      el = block || el || hit?.closest('.msg-row') || null;
+      if (block) break;
+    }
+    // 대화 안에서의 위치라서 스크롤해도 바뀌지 않는다. 바뀌었다면 위쪽 내용이 늘거나 준 것이다
+    if (el) readingSpot = { el, pos: el.getBoundingClientRect().top - box.top + sc.scrollTop };
+  }
+  function holdReadingSpot() {
+    const sc = $('chatScrollArea');
+    if (!sc || state.chatStick || !readingSpot?.el.isConnected) return;
+    const pos = readingSpot.el.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+    const moved = pos - readingSpot.pos;
+    if (Math.abs(moved) < 1) return;
+    readingSpot.pos = pos;
+    sc.scrollTop += moved;
   }
 
   function captureChatAnchor(sc) {
     if (!sc) return null;
     const top = sc.getBoundingClientRect().top;
     for (const row of sc.querySelectorAll('.msg-row[data-turn-idx]')) {
-      const r = row.getBoundingClientRect();
-      if (r.bottom > top + 1) {
-        return { turn: row.dataset.turnIdx, isUser: row.classList.contains('user'), offset: r.top - top };
+      if (row.getBoundingClientRect().bottom > top + 1) {
+        const slot = row.querySelector('.ai-md-slot');
+        return {
+          turn: row.dataset.turnIdx,
+          isUser: row.classList.contains('user'),
+          slot: Boolean(slot),
+          offset: (slot || row).getBoundingClientRect().top - top,
+        };
       }
     }
     return null;
@@ -4513,7 +4671,8 @@
     if (!sc || !anchor) return;
     const row = sc.querySelector(`.msg-row${anchor.isUser ? '.user' : ':not(.user)'}[data-turn-idx="${anchor.turn}"]`);
     if (!row) return;
-    sc.scrollTop += row.getBoundingClientRect().top - sc.getBoundingClientRect().top - anchor.offset;
+    const el = (anchor.slot && row.querySelector('.ai-md-slot')) || row;
+    sc.scrollTop += el.getBoundingClientRect().top - sc.getBoundingClientRect().top - anchor.offset;
   }
 
   function syncScrollFab() {
@@ -4536,10 +4695,14 @@
     sc.addEventListener('scroll', () => {
       const dist = sc.scrollHeight - sc.scrollTop - sc.clientHeight;
       if (dist <= 4 && state.roomWinEnd === null && !state.roomMsgSearch?.trim() && !state.editingMsg) state.chatStick = true;
-      else if (sc.scrollTop < lastTop - 1) state.chatStick = false;
+      // 앱이 내린 것과 사용자가 바로 올린 것이 한 번의 신호로 합쳐져 오기도 해서, 마지막으로 내린 자리와도 비교한다
+      else if (sc.scrollTop < lastTop - 1 || (state.chatStick && sc.scrollTop < (state._pinTop || 0) - 1)) state.chatStick = false;
+      holdReadingSpot();
       lastTop = sc.scrollTop;
+      noteReadingSpot();
       syncScrollFab();
     }, { passive: true });
+    inner.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') rememberImgSize(e.target); }, true);
     sc.addEventListener('wheel', (e) => { if (e.deltaY < 0) release(); }, { passive: true });
     sc.addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? null; }, { passive: true });
     sc.addEventListener('touchmove', (e) => {
@@ -4551,7 +4714,11 @@
       const max = sc.scrollHeight - sc.clientHeight;
       if (state.chatStick && sc.scrollTop < state._pinTop - 1 && max >= state._pinTop - 1) state.chatStick = false;
       if (state.nav === 'chatroom' && state.chatStick) pinChatToBottom();
-      else syncScrollFab();
+      else {
+        holdReadingSpot();
+        if (!readingSpot?.el.isConnected) noteReadingSpot();
+        syncScrollFab();
+      }
     });
     ro.observe(sc);
     ro.observe(inner);
@@ -4688,6 +4855,7 @@
     turn.replies.push(repObj);
     turn.activeIdx = turn.replies.length - 1;
     setBusyState(true);
+    state.readFrom = { roomId: room.id, turnIdx };
     renderActiveChatRoom();
     injectTypingBadge(turnIdx, '답변을 다시 쓰고 있어요…');
     try {
@@ -4706,13 +4874,13 @@
           repObj.content = partial;
           const slot = document.querySelector(`#aiCardBody_${turnIdx} .ai-md-slot`);
           if (slot) {
-            slot.innerHTML = R.renderMarkdown(partial, {
+            paintReplySlot(slot, R.renderMarkdown(partial, {
               mode: state.prefs.renderMode,
               highlightDialogue: Boolean(state.prefs.dialogueHighlight),
               applyMacro: true,
               ctx: { userName: persona.name || '유저', charName: story.title || '캐릭터' },
               story,
-            }).html;
+            }).html);
           }
         },
         signal: abortCtrl.signal,
@@ -4860,7 +5028,9 @@
     }, 1000);
 
     onStarted?.();
-    renderActiveChatRoom({ scrollToBottom: targetTurnIndex === room.turns.length - 1 });
+    state.readFrom = { roomId: room.id, turnIdx: targetTurnIndex };
+    // 받아 둔 답변을 가져올 때는 사용자가 보던 자리를 옮기지 않는다
+    renderActiveChatRoom({ scrollToBottom: !relayOnly && targetTurnIndex === room.turns.length - 1 });
     syncLiveGenStatusBadge();
 
     const nowTurnAt = Date.now();
@@ -4921,13 +5091,13 @@
             syncLiveGenStatusBadge();
             const el = slotEl();
             if (el && state.activeRoomId === room.id) {
-              el.innerHTML = R.renderMarkdown(partial, {
+              paintReplySlot(el, R.renderMarkdown(partial, {
                 mode: state.prefs.renderMode,
                 highlightDialogue: Boolean(state.prefs.dialogueHighlight),
                 applyMacro: true,
                 ctx: macroCtx,
                 story,
-              }).html;
+              }).html);
             }
           }
         },
@@ -15280,6 +15450,7 @@
       }
     });
     scFab?.addEventListener('click', () => {
+      state.readFrom = null;
       const ctxNow = getCurrentChatContext();
       const totalTurns = (ctxNow?.room?.turns || []).length;
       if (state.roomWinEnd !== null && state.roomWinEnd < totalTurns) {
@@ -17622,7 +17793,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.2')
+        .register('./sw.js?v=5.5.3')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

@@ -6584,6 +6584,7 @@ const Inline = (() => {
             fig.innerHTML = '<div class="kp-frame"><img alt="" loading="lazy" decoding="async"><div class="kp-tools"></div></div>';
         }
         fig.dataset.key = rec.messageKey;
+        fig.dataset.shot = String(shot.imageId);
         const img = fig.querySelector('img');
         const url = await Engine.imageUrl(shot.imageId);
         if (img.getAttribute('src') !== url) img.src = url;
@@ -6785,7 +6786,7 @@ const Inline = (() => {
                     continue;
                 }
                 if (on) addButtons(footer, key);
-                if (hasHist) { if (!fig || fig.dataset.key !== key) await render(markdown, rec); }
+                if (hasHist) { if (!fig || fig.dataset.key !== key || fig.dataset.shot !== String(rec.history[rec.index]?.imageId)) await render(markdown, rec); }
                 else if (fig) fig.remove();
                 if (group?.dataset) {
                     group.dataset.kpScannedKey = key;

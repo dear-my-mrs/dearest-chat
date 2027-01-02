@@ -2954,7 +2954,7 @@ html[data-color-mode="dark"] #viewChats .sub-card.is-selected {
   html.kb-open .modal-backdrop { top: var(--vvt, 0px); bottom: auto; height: var(--vvh, 100dvh); }
   html.kb-open .modal-sheet { padding-bottom: 0; }
 }
-.chat-stream { overscroll-behavior: contain; }
+.chat-stream { overscroll-behavior: contain; overflow-anchor: none; }
 
 /* 스위치는 설명 길이와 상관없이 늘 줄 오른쪽에 둔다 */
 .rph-sw-shell .sw-row:has(> .sw-rm + .sw-sw:last-child) { flex-wrap: nowrap; }
