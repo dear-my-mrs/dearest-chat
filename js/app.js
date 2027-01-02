@@ -862,6 +862,8 @@
   };
 
   // ==================== 데이터 로드 & 사이드바 렌더링 ====================
+  window.DearestRphGuides.use(() => state.prefs);
+  window.DearestRphSheets.use({ state, savePrefs: () => savePrefs(), openModal: (...a) => openModal(...a), closeModal: (...a) => closeModal(...a), toast: (...a) => toast(...a), esc, uid: S.uid });
   async function reloadAllData() {
     const uidNow = S.currentUserId();
     if (state._lastBoundUid && state._lastBoundUid !== uidNow) {
@@ -2631,6 +2633,7 @@
       prefill: '',
       pendingOoc: '',
       lorebook: [],
+      ...window.DearestRphSheets.initialSlots(),
       rpMemoryEnabled: true,
       rpMemory: RP.createEmptyMemory(),
       completedEvents: [],
@@ -7669,6 +7672,7 @@
       guide: 'check',
       settings_adv: 'settings',
     };
+    const GDS = window.DearestRphGuides;
     let curTab = legacyTabAlias[initialTab] || initialTab || 'check';
     let memSub = 'state'; // 기억 탭은 항상 '현재 상황'(state)으로 기본 진입!
     let cogSub = 'people'; // people | speech | relationships | chars
@@ -7697,6 +7701,9 @@ let cogViewMode = 'list'; // list | dossier | graph
     let mobMoreOpen = false;
     const copySecFlags = { sit: true, cards: true, threads: true, rels: true, lore: true, notes: false };
     let coachBusyAbort = null;
+    // 관계만 다시 만드는 것은 원본도 직접 복붙으로만 한다
+    const REBUILD_SCOPES = [['all', '기억과 인물 전체'], ['memory', '기억만'], ['observe', '인물만'], ['relations', '관계만 (직접 복붙)']];
+    let rebuildScope = 'all';
     let saveStateText = '자동 저장됨';
     let autoSaveTimer = 0;
 
@@ -7714,7 +7721,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         .filter(Boolean).length;
 
     const openManualFullRebuildModal = () => {
-      const kit = RP.buildManualFullRebuildKit({ story, room, persona });
+      const kit = RP.buildManualFullRebuildKit({ story, room, persona, scope: rebuildScope });
       const safeTitle = String(story?.title || room?.title || '대화방').replace(/[\\/:*?"<>|]/g, '_');
       openModal(`
         <div class="modal-sheet wide" style="max-width:620px">
@@ -7812,6 +7819,7 @@ let cogViewMode = 'list'; // list | dossier | graph
               persona,
               prefs: state.prefs,
               secrets: state.secrets,
+              scope: rebuildScope === 'relations' ? 'observe' : rebuildScope,
               preservePinned: true,
               onStatus: (m) => {
                 if (btn) btn.textContent = m.slice(0, 18);
@@ -7862,6 +7870,24 @@ let cogViewMode = 'list'; // list | dossier | graph
           btn.textContent = origTxt || '지금 정리';
         }
       }
+    };
+
+    // 정리할 항목 고르기. 못 바꾸는 항목은 눌렀을 때 이유를 알려 준다
+    const AREA_WHY = {
+      manual: '직접 복사 · 붙여넣기에서는 항목 구분 없이 전부 정리합니다.',
+      off: '위 스위치를 켜면 바꿀 수 있습니다.',
+      events: '사건 일지가 꺼져 있어 연표도 쉽니다. 연표는 사건 일지를 재료로 만듭니다.',
+      facts: '인지가 꺼져 있어 은폐도 쉽니다. 은폐는 인지 항목을 가리킵니다.',
+      last: '기억에서 하나는 켜 두어야 합니다. 기억을 모두 쉬게 하려면 위 스위치를 꺼 주세요.',
+      people: '인물 목록은 다른 항목이 쓰기 때문에 늘 정리합니다.',
+    };
+    const areaChecks = (group, on) => {
+      const areas = GDS.areas();
+      const rest = getSumSourceKind() === 'manual' ? 'manual' : on ? '' : 'off';
+      const box = (label, key, checked, why) => `<label class="rph-area ${checked ? 'is-on' : ''} ${why ? 'is-locked' : ''}"${why ? ` data-rph-areawhy="${why}"` : ''}><input type="checkbox" ${key ? `data-rph-area="${key}"` : ''} ${checked ? 'checked' : ''} ${why ? 'disabled' : ''}><span>${label}</span></label>`;
+      return `<div class="sw-row"><div class="rph-areas">${group === 'observe' ? box('인물', '', true, rest || 'people') : ''}${GDS.AREAS.filter((r) => r[0] === group)
+        .map(([, k, key, label]) => box(label, key, areas[group][k], rest || areas.lock[group][k] || ''))
+        .join('')}</div></div>`;
     };
 
     const renderThreadsManagerHtml = (mem) => {
@@ -8626,7 +8652,10 @@ let cogViewMode = 'list'; // list | dossier | graph
               : memSub === 'extra'
               ? `<div class="sw-sec-h">
                   <span>방 고정 진행 규칙 카드 (${(room.extraRules || []).filter((e) => e.enabled !== false).length}/${(room.extraRules || []).length}개 활성)</span>
-                  <button type="button" class="sw-btn pri" id="rphBtnAddExtraRule">+ 규칙 카드 추가</button>
+                  <div style="display:flex;gap:6px">
+                    <button type="button" class="sw-btn" data-rph-presets="extra">기본 프리셋</button>
+                    <button type="button" class="sw-btn pri" id="rphBtnAddExtraRule">+ 규칙 카드 추가</button>
+                  </div>
                 </div>
                 <div class="sw-grp">
                   ${
@@ -8929,7 +8958,10 @@ let cogViewMode = 'list'; // list | dossier | graph
                   cogSub === 'chars'
                     ? `<div class="sw-sec-h">
                         <span>방 전용 캐릭터 슬롯 (${charSlots.length}개)</span>
-                        <button type="button" class="sw-btn pri" id="rphBtnAddCharSlot">+ 캐릭터 슬롯 추가</button>
+                        <div style="display:flex;gap:6px">
+                       <button type="button" class="sw-btn" data-rph-presets="character">기본 프리셋</button>
+                       <button type="button" class="sw-btn pri" id="rphBtnAddCharSlot">+ 캐릭터 슬롯 추가</button>
+                     </div>
                       </div>
                       <div class="sw-grp">
                         ${
@@ -9741,8 +9773,12 @@ let cogViewMode = 'list'; // list | dossier | graph
                 <div class="sw-sub">수백 턴 장편 대화도 20턴씩 구간을 나누어 누락 없이 처음부터 다시 정리합니다 (고정 기억 보존)</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <select class="sw-inp" id="rphSelRebuildScope" aria-label="다시 정리할 영역" style="width:auto">
+                  ${REBUILD_SCOPES.map(([k, l]) => `<option value="${k}" ${rebuildScope === k ? 'selected' : ''}>${l}</option>`).join('')}
+                </select>
+                <button type="button" class="sw-btn" data-rph-guides="external">지침</button>
                 <button type="button" class="sw-btn" id="rphBtnManualFullRebuild">직접 복붙 정리 (0원)</button>
-                <button type="button" class="sw-btn pri" id="rphBtnRebuildAll">전체 다시 정리</button>
+                <button type="button" class="sw-btn pri" id="rphBtnRebuildAll" ${rebuildScope === 'relations' ? 'hidden' : ''}>다시 정리</button>
               </div>
             </div>
             <div class="sw-row">
@@ -9959,6 +9995,13 @@ let cogViewMode = 'list'; // list | dossier | graph
                      </div>
                      <button type="button" class="sw-btn" id="rphBtnGoUsageLedger">내역 보기</button>
                    </div>
+                   <div class="sw-row">
+                      <div class="sw-rm">
+                        <div class="sw-t">정리 지침</div>
+                        <div class="sw-sub">요약을 맡길 때 함께 보내는 규칙 글입니다 (모든 방 공통)</div>
+                      </div>
+                      <button type="button" class="sw-btn" data-rph-guides="api">지침 고치기</button>
+                    </div>
                  </div>`
               : setSub === 'auto'
               ? `<div class="sw-sec-h"><span>자동 정리 (기억 / 인물 주기 분리)</span></div>
@@ -9977,6 +10020,7 @@ let cogViewMode = 'list'; // list | dossier | graph
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetMemAutoOn" ${memAutoOn ? 'checked' : ''}>
                    </div>
+                    ${areaChecks('memory', autoMasterOn && memAutoOn)}
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">기억 정리 주기</div>
@@ -10009,6 +10053,7 @@ let cogViewMode = 'list'; // list | dossier | graph
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetObsAutoOn" ${obsAutoOn ? 'checked' : ''}>
                    </div>
+                    ${areaChecks('observe', autoMasterOn && obsAutoOn)}
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">인물 정리 주기</div>
@@ -12287,6 +12332,10 @@ let cogViewMode = 'list'; // list | dossier | graph
           paintRph();
           toast('선택한 항목을 현재 대화방으로 복사했습니다.');
         });
+        $('rphSelRebuildScope').onchange = (e) => {
+          rebuildScope = e.target.value;
+          paintRph();
+        };
         $('rphBtnManualFullRebuild')?.addEventListener('click', async () => {
           await collectRphDraft();
           openManualFullRebuildModal();
@@ -12309,6 +12358,23 @@ let cogViewMode = 'list'; // list | dossier | graph
         });
       }
 
+      document.querySelectorAll('[data-rph-guides]').forEach((b) => {
+        b.onclick = async () => {
+          await collectRphDraft();
+          window.DearestRphSheets.openGuides(b.dataset.rphGuides);
+        };
+      });
+      document.querySelectorAll('[data-rph-presets]').forEach((b) => {
+        b.onclick = async () => {
+          await collectRphDraft();
+          window.DearestRphSheets.openPresets(b.dataset.rphPresets, room, async (applied) => {
+            if (!applied) return;
+            await S.saveRoom(room);
+            renderActiveChatRoom();
+            paintRph();
+          });
+        };
+      });
       if (curTab === 'settings') {
         document.querySelectorAll('[data-rph-setsub]').forEach((b) => {
           b.onclick = async () => {
@@ -12388,6 +12454,16 @@ let cogViewMode = 'list'; // list | dossier | graph
         });
         document.querySelectorAll('[data-rph-every-chip]').forEach((b) => {
           b.onclick = () => applyEveryCycle(b.dataset.rphEveryChip);
+        });
+        document.querySelectorAll('[data-rph-area]').forEach((el) => {
+          el.onchange = async () => {
+            state.prefs.rphAreas = { ...(state.prefs.rphAreas || {}), [el.dataset.rphArea]: el.checked };
+            await savePrefs();
+            paintRph();
+          };
+        });
+        document.querySelectorAll('[data-rph-areawhy]').forEach((el) => {
+          el.onclick = () => toast(AREA_WHY[el.dataset.rphAreawhy], 'info', 3200);
         });
         $('rphSetMemAutoOn')?.addEventListener('change', async (e) => {
           state.prefs.rpAutoMemoryEnabled = Boolean(e.target.checked);
@@ -13992,6 +14068,7 @@ let cogViewMode = 'list'; // list | dossier | graph
     const used = new Set((doc.data.rooms || []).flatMap((r) => [...(r.activeLorePackIds || []), r.autoCharacterLibraryId, r.lastExtraLibraryId]).filter(Boolean).map(String));
     // 방에 딸린 자료집은 방과 함께 오므로, 어느 방에도 딸리지 않은 것만 따로 고른다
     const libs = targetRoom ? (doc.data.characterLibraries || []).filter((l) => !used.has(String(l.scopeId)) && !known.has(String(l.ownerChatId || ''))).map((l) => ({ lib: l, id: String(l.scopeId), label: l.name || l.title || l.scopeId })) : [];
+    const common = window.DearestRphSheets.hasSettings(doc.data) ? { settings: true } : null;
     const pick = new Set();
     const rowHtml = (kind, x, i, label, sum, tags = []) => `<label class="rph-pick"><input type="checkbox" data-rph-${kind}="${i}"><span><b>${esc(label)}${tags.map((t) => ` <span class="tag accent">${esc(t)}</span>`).join('')}</b><small>${esc(sum)}</small></span></label>`;
     openModal(`
@@ -14009,6 +14086,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           <div class="rph-pick-list">
             ${rooms.length ? `<b class="rph-pick-h">방</b>${rooms.map((r, i) => rowHtml('room', r, i, r.item.title, r.sum, r.tags)).join('')}` : ''}
             ${libs.length ? `<b class="rph-pick-h">자료집</b>${libs.map((l, i) => rowHtml('lib', l, i, l.label, '고르면 현재 방의 자료집에 넣습니다')).join('')}` : ''}
+            ${common ? `<b class="rph-pick-h">공통</b>${rowHtml('common', common, 0, '공용 지침·프리셋·인지 설정 복원', '모든 방에 적용되는 설정을 백업의 것으로 바꿉니다')}` : ''}
           </div>
           <div class="sub small">선택한 방의 기억과 자료집을 백업으로 교체합니다. 대화 내용과 API 연결 설정은 유지됩니다.</div>
         </div>
@@ -14020,7 +14098,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       </div>`);
     const sheet = $('rphRestoreSheet');
     const boxes = [...sheet.querySelectorAll('.rph-pick input')];
-    const entryOf = (el) => (el.dataset.rphRoom !== undefined ? rooms[Number(el.dataset.rphRoom)] : libs[Number(el.dataset.rphLib)]);
+    const entryOf = (el) => (el.dataset.rphCommon !== undefined ? common : el.dataset.rphRoom !== undefined ? rooms[Number(el.dataset.rphRoom)] : libs[Number(el.dataset.rphLib)]);
     const count = () => {
       pick.clear();
       for (const el of boxes) if (el.checked) pick.add(entryOf(el));
@@ -14042,7 +14120,7 @@ let cogViewMode = 'list'; // list | dossier | graph
       const pickedRooms = rooms.filter((r) => pick.has(r));
       const pickedLibs = libs.filter((l) => pick.has(l));
       try {
-        const res = await restoreRphRooms(doc, pickedRooms, pickedLibs, targetRoom);
+        const res = await restoreRphRooms(doc, pickedRooms, pickedLibs, targetRoom, pick.has(common));
         await closeModal({ force: true });
         await refreshRooms();
         // 열려 있는 RP 도우미 창과 목록이 같은 방을 보게 한다
@@ -14056,7 +14134,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           renderActiveChatRoom();
           onAfter?.();
         }
-        toast(`${[pickedRooms.length ? `방 ${pickedRooms.length}개` : '', pickedLibs.length ? `자료집 ${pickedLibs.length}개` : ''].filter(Boolean).join('와 ')}를 복원했습니다.`);
+        toast(`복원했습니다. ${[pickedRooms.length ? `방 ${pickedRooms.length}개` : '', pickedLibs.length ? `자료집 ${pickedLibs.length}개` : '', pick.has(common) ? '공용 설정' : ''].filter(Boolean).join(', ')}`);
         if (!res.kept) toast('저장 공간이 모자라 백업 원본은 이 기기에 남기지 못했습니다. 다시 내보낼 때 쓰도록 백업 파일을 지우지 말고 보관해 주세요.', 'warn', 9000);
       } catch (err) {
         toast(`복원하지 못했습니다. 기존 기억은 그대로입니다. ${err.message || err}`, 'err', 7000);
@@ -14067,7 +14145,7 @@ let cogViewMode = 'list'; // list | dossier | graph
   }
 
   // 바꿀 내용을 모두 만들어 둔 뒤에 저장한다. 중간에 실패하면 이미 바꾼 방도 되돌린다
-  async function restoreRphRooms(doc, picked, pickedLibs, targetRoom) {
+  async function restoreRphRooms(doc, picked, pickedLibs, targetRoom, withSettings = false) {
     const V = window.DearestRphBackup;
     const copy = (v) => JSON.parse(JSON.stringify(v));
     const tied = new Map((await V.links().catch(() => [])).map((l) => [l.roomId, l]));
@@ -14088,7 +14166,12 @@ let cogViewMode = 'list'; // list | dossier | graph
     }
     const undo = [];
     let fileId = '';
+    const prefsWas = copy({ rphGuides: state.prefs.rphGuides, rphPresets: state.prefs.rphPresets, rphCognition: state.prefs.rphCognition });
     try {
+      if (withSettings) {
+        window.DearestRphSheets.importSettings(doc.data);
+        await savePrefs();
+      }
       for (const j of jobs) {
         if (j.target) {
           undo.push({ target: j.target, before: copy(j.target) });
@@ -14102,6 +14185,10 @@ let cogViewMode = 'list'; // list | dossier | graph
         }
       }
     } catch (err) {
+      if (withSettings) {
+        for (const k of ['rphGuides', 'rphPresets', 'rphCognition']) state.prefs[k] = prefsWas[k];
+        await savePrefs().catch(() => {});
+      }
       for (const u of undo.reverse()) {
         if (u.made) { await S.deleteRoom(u.made).catch(() => {}); continue; }
         for (const k of Object.keys(u.target)) delete u.target[k];
@@ -14112,13 +14199,13 @@ let cogViewMode = 'list'; // list | dossier | graph
     }
     let kept = true;
     try {
-      if (picked.length) fileId = await V.keep(doc);
+      if (picked.length || withSettings) fileId = await V.keep(doc);
       for (const j of jobs) if (j.item) await V.link(j.saved.id, fileId, String(j.item.chatId), j.item);
     } catch (err) {
       console.warn('[RP 도우미] 백업 원본을 보관하지 못했습니다', err);
       kept = false;
     }
-    return { kept, opened: jobs.length === 1 && !jobs[0].target ? jobs[0].saved : null };
+    return { kept, opened: jobs.length === 1 && !withSettings && !jobs[0].target ? jobs[0].saved : null };
   }
 
   async function saveRphBackup() {
@@ -14127,6 +14214,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         rooms: state.rooms,
         titleOf: (r) => getCleanRoomTitleInfo(r).title,
         userOf: (r) => state.personas.find((p) => p.id === r.personaId)?.name || r.userName || '',
+        settings: window.DearestRphSheets.exportSettings(),
       });
       downloadBlobFile(res.blob, `RP도우미_백업_${new Date().toISOString().slice(0, 10)}.json`, 'application/json;charset=utf-8');
       const mb = Math.ceil(res.blob.size / 1024 / 1024);
@@ -18301,7 +18389,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.11')
+        .register('./sw.js?v=5.5.12')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

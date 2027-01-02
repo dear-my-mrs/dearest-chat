@@ -3,7 +3,7 @@
 (function (global) {
   'use strict';
 
-  const G = global.DearestOrganizerGuides;
+  const GD = global.DearestRphGuides;
   const str = (v) => String(v ?? '').trim();
   const arr = (v) => (Array.isArray(v) ? v : []);
   const flat = (v) => str(v).replace(/\s+/g, ' ');
@@ -358,9 +358,15 @@
 `;
 
   // mem: 기존 기억, rows: 정리할 대화 [{user, reply}], before: 그 앞의 대화
-  function buildRequest({ mem, scope = 'all', rows, before = [], fixed = '', lorebook = [], userName = '', births = null, delta = false, enPack = false, lean = false, segment = false, isAge = () => false }) {
+  function buildRequest({ mem, scope = 'all', rows, before = [], fixed = '', lorebook = [], userName = '', births = null, delta = false, enPack = false, lean = false, segment = false, areas = null, isAge = () => false }) {
     const memory = scope !== 'observe';
     const observe = scope !== 'memory';
+    const G = GD.organizer();
+    // 처음부터 정리를 한 영역만 할 때는 원본의 영역 전용 지침을 쓴다
+    const bundle = segment && scope !== 'all' ? (memory ? 'apiBundleMemory' : 'apiBundlePeople') : '';
+    if (bundle === 'apiBundleMemory') areas = GD.areasOf({ memoryReferences: false });
+    const am = memory && areas && !areas.memory.allOn ? areas.memory : null;
+    const ao = observe && areas && !areas.observe.allOn ? areas.observe : null;
     const refs = makeRefs(mem, { userName, lorebook });
     const rpText = turnText(rows);
     const query = normal(rpText);
@@ -368,7 +374,8 @@
     const aliases = [...people.flatMap((p) => [p.name, ...p.aliases]), ...arr(lorebook).flatMap((c) => [c?.title, ...arr(c?.keywords)])].map(normal).filter((x) => x.length >= 2);
     const listBudget = lean ? LIST_BUDGET_LEAN : LIST_BUDGET;
     const data = {};
-    delta = delta && memory && refs.state.length > 0;
+    refs.off = GD.AREAS.filter(([b, k]) => (b === 'memory' ? am : ao)?.[k] === false);
+    delta = delta && memory && refs.state.length > 0 && am?.state !== false && GD.deltaReady();
     const concealments = arr(mem.facts).flatMap((f, i) => arr(f?.concealments).filter((c) => c && c.active !== false).map((c) => ({ c, f, i })));
     const personRef = (name) => {
       const k = fold(name);
@@ -423,10 +430,12 @@
         concealments: concealments.map(({ c, i }) => ({ holder_ref: personRef(c.hider), target_ref: personRef(c.target), fact_ref: `fact_${i}`, active: true, scope: c.scope || c.strategy || '' })),
       };
     }
+    const EXTRA = { events: ['event_index', 'event_scope'], references: ['reference_index'], threads: ['thread_closed_index'], facts: ['fact_index'] };
+    for (const [b, k] of refs.off) for (const x of [k, ...(EXTRA[k] || [])]) delete data[b][x];
     const back = continuity(before);
     if (back) data.continuityReference = { [memory ? 'memory' : 'observe']: back };
     data.fixed = fixed;
-    if (memory) {
+    if (memory && am?.references !== false) {
       const readOnly = loreWith(lorebook, mem.pendingLore).filter((c) => !loreEditable(c) && (c.title || c.body)).map((c) => ({ title: c.title || '', type: c.type || 'other', content: str(c.body) }));
       const sent = selectRows(readOnly, (c) => `${c.title} ${c.content}`, query, aliases, Math.min(20000, listBudget));
       data.readOnlyPacks = readOnly.length ? [{ name: '자료집', entries: readOnly.map((c) => (sent.includes(c) ? c : { title: c.title, type: c.type })) }] : [];
@@ -440,7 +449,8 @@
       '사용자 관리 설정=fixed/readOnlyPacks',
     ].filter(Boolean).join(', ');
     const scopeName = scope === 'memory' ? '기억만 정리' : scope === 'observe' ? '인물만 정리' : '기억과 인물 전체 정리';
-    let memoryGuide = G.memory;
+    let memoryGuide = bundle ? `\n${GD.text(bundle).trim()}\n` : am ? GD.memoryGuide(G.memory, am) : G.memory;
+    const observeGuide = bundle ? `\n${GD.text(bundle).trim()}\n` : ao ? GD.observeGuide(G.observe, ao) : G.observe;
     let stateRule = 'memory.state는 변화가 없어도 기존 전체 sections를 보존하고 retired=[]로 둔다. ';
     if (delta) {
       const swap = [
@@ -455,18 +465,20 @@
     const system = [
       `JSON만 정확히 출력하는 롤플레잉 장기기억 자동 편집 엔진입니다. 이번 요청은 [${scopeName}]입니다.\n\n[입력 이름 대응]\n${names}다.\n신규 완료 RP=rp.${memory && observe ? 'shared' : memory ? 'memory' : 'observe'}.${observe ? '\n입력의 ref·speaker_ref·target_ref·holder_ref·fact_ref는 답에 그대로 쓰며, speaker_ref·target_ref가 없는 행(인물 특정 불가)은 추측하지 말고 이번 답에서 뺀다.' : ''}\n`,
       G.common,
-      memory ? memoryGuide + G.threads + G.timeline : '',
-      observe ? G.observe + G.speech + G.relationships + G.people + AGE_RULE : '',
-      observe && data.observe.relationships.some((r) => r.knows_memo || r.unaware_memo) ? MEMO_RULE : '',
-      memory ? G.date : '',
+      memory ? memoryGuide + (am?.threads === false ? '' : G.threads) + (am?.timeline === false ? '' : G.timeline) : '',
+      observe ? observeGuide + (bundle || ao?.speech === false ? '' : G.speech) + (bundle || ao?.relationships === false ? '' : G.relationships) + G.people + AGE_RULE : '',
+      observe && arr(data.observe.relationships).some((r) => r.knows_memo || r.unaware_memo) ? MEMO_RULE : '',
+      memory || bundle ? G.date : '',
       segment ? '\n[구간 전체 재정리]\n기존 기억은 앞 구간까지의 누적 결과다. 이번 구간을 이어 읽고 구간 끝을 임시 최신 시점으로 정리한다. 앞 구간의 사건·인지·호칭·은폐를 침묵만으로 제거하지 않는다. 현재 구간 밖의 원문이나 다음 구간을 추측하지 않는다.\n' : '',
+      bundle ? `\n[묶음 구간 계약]\n이 작업은 ${memory ? '기억' : '인물'} 전용이다. 구간을 과거부터 순서대로 처리한다. 입력의 기존 항목은 앞 구간까지의 임시 결과이며 이번 구간 끝을 최신 시점으로 갱신한다. 기존 항목을 미언급만으로 지우지 않는다. 이전 결과 전체를 다시 출력하지 말고 요청 스키마가 정한 변경분을 출력한다. JSON이 길어도 임의로 항목을 생략하지 않는다. 기존 항목은 입력의 ref를 그대로 쓴다. ${memory ? '출력 memory에는 events·state·threads·timeline만 둔다. 현재 상황 sections만 적용 후 전체 목록을 반환한다. 새 항목 ref는 사건 NEW_EVENT_*, 상태 NEW_STATE_*, 복선 · 약속 NEW_THREAD_*, 연표 NEW_CARD_*를 쓴다.' : '새 항목 ref는 인물 NEW_PERSON_*, 인지 NEW_FACT_*를 쓴다.'}\n` : '',
       `\n[통합 출력 계약]\n최상위에는 schema_version="1"과 ${[memory && 'memory', observe && 'observe', births && observe && 'births'].filter(Boolean).join(', ')}만 둔다. ${memory ? 'memory 안에 events/state/threads/references/timeline를 둔다. ' : ''}${observe ? 'observe 안에 people_upsert/facts_upsert/speech_upsert/concealment_changes/relationship_upsert를 둔다. ' : ''}요청하지 않은 묶음은 출력하지 않는다. REF는 입력값 그대로 사용한다. ${memory ? `manual=true 사건과 자료 팩의 수동·보호 카드는 읽기 전용이다. ${stateRule}` : ''}${observe ? 'observe의 변경 없는 배열은 []다. ' : ''}출력 스키마의 설명을 결과 데이터로 복사하지 않는다.\n`,
-      memory && arr(mem.timelineList).length > data.memory.timeline.length ? `\n[연표 일부 전송]\nmemory.timeline에는 최근 카드와 수동 카드만 보냈다(전체 ${arr(mem.timelineList).length}장 중 ${data.memory.timeline.length}장). 빠진 옛 카드는 프로그램이 그대로 보존한다. 이번 RP와 이번 답의 events에서 생긴 새 전환점만 더하고, 옛 사건을 새 카드로 다시 만들지 않는다.\n` : '',
+      memory && data.memory.timeline && arr(mem.timelineList).length > data.memory.timeline.length ? `\n[연표 일부 전송]\nmemory.timeline에는 최근 카드와 수동 카드만 보냈다(전체 ${arr(mem.timelineList).length}장 중 ${data.memory.timeline.length}장). 빠진 옛 카드는 프로그램이 그대로 보존한다. 이번 RP와 이번 답의 events에서 생긴 새 전환점만 더하고, 옛 사건을 새 카드로 다시 만들지 않는다.\n` : '',
       data.memory?.reference_index ? '\n[기존 자료 목차]\nmemory.references는 저장된 자료 중 이번에 본문을 보낸 일부다. 빠진 자료는 프로그램이 보존한다. references.upsert의 기존 ref는 본문을 보낸 자료만 쓰고, 목록의 자료와 같은 대상의 새 자료도 만들지 않는다.\n' : '',
       data.observe?.fact_index ? '\n[기존 인지 목차]\nobserve.facts는 저장된 인지 중 이번에 본문을 보낸 일부다. 빠진 인지는 프로그램이 보존한다. fact_index에 있는 제목과 같은 내용의 새 fact를 만들지 않는다.\n' : '',
       births && observe ? BIRTH_RULE : '',
       enPack ? EN_RULE : '',
       delta ? G.stateDelta : '',
+      refs.off.length ? GD.areaBlock(am, ao) : '',
       `\n[출력 형식]\n코드블록이나 해설 없이 아래 모양의 JSON 하나만 쓴다.\n{${top}}\n`,
     ].filter(Boolean).join('');
     const user = `${JSON.stringify(data)}${births && observe ? `\n\n[태어난 날을 알 수 있는 지난 기록]\n${births.text}` : ''}`;
@@ -475,7 +487,8 @@
   }
 
   // ---------- 답을 기억에 반영 ----------
-  const isReply = (p) => Boolean(p && typeof p === 'object' && (p.memory || p.observe || p.events || p.state || p.people_upsert || p.facts_upsert || p.relationship_upsert || p.speech_upsert || p.stateSections || /^rph-rebuild/.test(str(p.format))));
+  const REBUILT = /^rph-(?:relationship-)?rebuild/;
+  const isReply = (p) => Boolean(p && typeof p === 'object' && (p.memory || p.observe || p.events || p.state || p.people_upsert || p.facts_upsert || p.relationship_upsert || p.speech_upsert || p.stateSections || REBUILT.test(str(p.format))));
 
   // 전체 재정리 답(rph-rebuild)을 증분 답과 같은 모양으로 바꾼다
   function fromRebuild(p) {
@@ -499,7 +512,7 @@
     };
   }
   function normalizeReply(p) {
-    if (p.stateSections || /^rph-rebuild/.test(str(p.format))) return { ...p, ...fromRebuild(p) };
+    if (p.stateSections || REBUILT.test(str(p.format))) return { ...p, ...fromRebuild(p) };
     const memory = p.memory || (p.events || p.state || p.references || p.timeline?.upsert || p.threads?.upsert || p.threads?.close ? p : null);
     const observe = p.observe || (p.people_upsert || p.facts_upsert || p.relationship_upsert || p.speech_upsert ? p : null);
     return { ...p, memory, observe };
@@ -807,6 +820,8 @@
   function apply(parsed, prev, opts) {
     const reply = normalizeReply(parsed);
     const refs = opts.refs || makeRefs(prev, opts);
+    // 정리할 항목에서 뺀 것은 답에 적혀 있어도 받지 않는다
+    for (const [b, , , , key] of refs.off || []) if (reply[b]) delete (reply[b] = { ...reply[b] })[key];
     return {
       ...(opts.scope !== 'observe' && reply.memory ? applyMemory(reply.memory, prev, { ...opts, refs }) : {}),
       ...(opts.scope !== 'memory' && reply.observe ? applyObserve(reply.observe, prev, { ...opts, refs }) : {}),
@@ -815,7 +830,17 @@
 
   // ---------- 처음부터 다시 정리 (웹 AI에 붙여 넣는 글) ----------
   const REBUILD_SHAPE = `{"format":"rph-rebuild-2.3","version":4,"stateSections":[{"title":"","body":""}],"events":[{"date":${DATE_SHAPE},"title":"","summary":"","keywords":[]}],"threads":[{"kind":"promise|schedule|goal|mystery|danger|foreshadow|other","title":"","detail":"","who":[],"due":"","status":"open|closed","opened":{"date":${DATE_SHAPE},"evidence":""},"closed":{"type":"|done|broken|cancelled","how":"","date":${DATE_SHAPE},"evidence":""}}],"timeline":[{"when":"","title":"","line":"","names":[]}],"people":[{"name":"","aliases":[],"isPlayer":false,"identity":"","evidence":""}],"facts":[{"title":"","content":"","keywords":[],"knows":[],"doesNotKnow":[],"suspects":[],"denies":[],"misbelieves":[{"who":"","believes":""}],"knowsPart":[{"who":"","part":""}],"forgot":[],"heardOnly":[],"evidence":""}],"references":[{"type":"item|place|organization|world|other|outfit|key_quote","title":"","aliases":[],"keywords":[],"content":""}],"speech":[{"speaker":"","target":"","address":"","register":"formal|casual|mixed|unknown","note":"","evidence":""}],"concealments":[{"holder":"","target":"","fact_title":"","active":true,"scope":"","evidence":""}],"relationships":[{"speaker":"","target":"","current":"","trajectory":"","unresolved":"","evidence":[{"role":"user|assistant","quote":""}]}]}`;
-  const rebuildGuide = ({ fixed = '', keep = null } = {}) => `${G.rebuild}${AGE_RULE}\n[출력 형식]\n가능하면 rph-rebuild-2.3.json 파일 하나로 첨부하고, 첨부할 수 없으면 \`\`\`json 코드 블록 하나로 출력한다.\n${REBUILD_SHAPE}\n\n[고정 설정 참고]\n${fixed || '없음'}\n\n[수동·보호 자료 참고]\n${JSON.stringify(keep || {})}`;
+  const PARTS = { memory: ['format', 'version', 'stateSections', 'events', 'threads', 'timeline'], observe: ['format', 'version', 'people', 'facts', 'speech', 'concealments', 'relationships'], relations: ['format', 'version', 'people', 'relationships'] };
+  function rebuildParts(scope) {
+    const G = GD.organizer();
+    if (scope === 'all') return { guide: `${G.rebuild}${AGE_RULE}`, shape: REBUILD_SHAPE, file: 'rph-rebuild-2.3' };
+    const guide = scope === 'memory' ? GD.text('externalMemory') + G.part.threads + G.part.timeline : scope === 'observe' ? GD.text('externalPeople') + G.part.person + AGE_RULE : GD.text('externalRelationships') + G.part.person.split('\n[인지 상태 계약')[0];
+    const full = JSON.parse(REBUILD_SHAPE);
+    const file = scope === 'relations' ? 'rph-relationship-rebuild' : 'rph-rebuild-2.3';
+    const shape = JSON.stringify({ ...Object.fromEntries(PARTS[scope].map((k) => [k, full[k]])), format: file, ...(scope === 'relations' ? { version: 1 } : {}) });
+    return { guide: `${guide}\n[부분 전체 재정리 출력 계약]\n아래 모양의 칸만 쓴다. 다른 작업 몫의 칸은 만들지 않는다.\n`, shape, file };
+  }
+  const rebuildGuide = ({ fixed = '', keep = null, scope = 'all' } = {}, { guide, shape, file } = rebuildParts(scope)) => `${guide}\n[출력 형식]\n가능하면 ${file}.json 파일 하나로 첨부하고, 첨부할 수 없으면 \`\`\`json 코드 블록 하나로 출력한다.\n${shape}\n\n[고정 설정 참고]\n${fixed || '없음'}\n\n[수동·보호 자료 참고]\n${JSON.stringify(keep || {})}`;
 
   global.DearestOrganizer = {
     KNOW,

@@ -1,0 +1,34 @@
+// 크랙 RP 도우미 원본을 인터넷이 끊긴 브라우저에서 띄워 지침과 문체 보정 글을 그대로 뽑고 js/rph-originals.js를 만든다.
+// 사용: node tools/build-rph-originals.mjs <crack-rp-helper.user.js 경로>
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from '@playwright/test';
+
+const file = process.argv[2];
+if (!file) throw new Error('원본 crack-rp-helper.user.js 경로를 적어 주세요.');
+let code = fs.readFileSync(file, 'utf8');
+const version = (code.match(/@version\s+(\S+)/) || [])[1] || '';
+const put = (mark, text) => {
+  if (code.split(mark).length !== 2) throw new Error(`원본에서 한 번만 나와야 하는 자리를 찾지 못했습니다: ${mark}`);
+  code = code.replace(mark, () => text + mark);
+};
+put(' MacUI=crCreateMacUI(STUDIO_ADAPTER);', 'window.__guides={all:Object.fromEntries(CrStudioPromptGuides.catalog.map(r=>[r[0],GUIDE_DEFAULTS[r[0]]])),catalog:CrStudioPromptGuides.catalog,base:API_GUIDE_BASE_VERSION};');
+put('const DEFAULT_LEAD_TEXT = ', 'window.__bridge={blocks:COMMON_TUNING_BLOCKS,profiles:MODEL_TUNING_PROFILES,levels:REWRITE_LEVELS,hints:REWRITE_HINT_CHIPS,defaults:defaultConfig()};');
+
+const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
+const page = await browser.newPage();
+await page.route('**/*', (r) => (r.request().url() === 'https://crack.wrtn.ai/' ? r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><head></head><body></body></html>' }) : r.abort()));
+await page.addInitScript(() => {
+  const m = new Map();
+  Object.assign(window, { unsafeWindow: window, GM_getValue: (k, d) => (m.has(k) ? m.get(k) : d), GM_setValue: (k, v) => m.set(k, v), GM_deleteValue: (k) => m.delete(k), GM_listValues: () => [...m.keys()], GM_addValueChangeListener: () => 1, GM_removeValueChangeListener: () => {}, GM_openInTab: () => ({ close() {} }), GM_xmlhttpRequest: () => ({ abort() {} }) });
+});
+await page.goto('https://crack.wrtn.ai/');
+await page.addScriptTag({ content: code });
+const out = await page.evaluate(() => ({ ...window.__guides, tuning: window.__bridge }));
+await browser.close();
+const { all, catalog, base, tuning } = out;
+const data = { version, guideBase: base, catalog: catalog.map(([id, name, group]) => [id, name, group]), guides: all, tuning: { blocks: tuning.blocks, profiles: tuning.profiles, defaults: tuning.defaults.tuning }, rewrite: { levels: tuning.levels, hints: tuning.hints, params: tuning.defaults.params } };
+for (const [id, t] of Object.entries(all)) if (typeof t !== 'string' || t.length < 50) throw new Error(`지침이 비었습니다: ${id}`);
+fs.writeFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'js', 'rph-originals.js'), `// tools/build-rph-originals.mjs가 크랙 RP 도우미 ${version} 원본에서 만든 파일이다. 직접 고치지 않는다.\nwindow.DearestRphOriginals = ${JSON.stringify(data, null, 2)};\n`);
+console.log(version, base, Object.entries(all).map(([k, v]) => `${k} ${v.length}`).join(', '));

@@ -420,6 +420,7 @@
     });
     const put = (rows, id, title, content, at) => {
       const i = rows.findIndex((s) => s?.id === id);
+      if (i < 0 && !content && src) return rows; // 백업에 없던 빈 칸은 만들지 않는다
       if (i < 0) { const next = [...rows]; next.splice(at, 0, fixed(id, title, content)); return next; }
       if (rows[i].content === content) return rows;
       const next = [...rows];
@@ -639,7 +640,7 @@
     set('slots', slots);
     for (const [k, v] of Object.entries({ threads, timeline, relationships, speechRelations: speech })) if (src ? v !== src[k] : arr(v).length) edits[k] = v || [];
     if (!same(lore.active, arr(src?.activeLorePackIds))) edits.activeLorePackIds = lore.active;
-    Object.assign(edits, pinsOf(src, bm, mem, slots.find((s) => s.id === 'logSummary').content));
+    Object.assign(edits, pinsOf(src, bm, mem, slots.find((s) => s.id === 'logSummary')?.content || ''));
     const settings = RP().roomSettingsToRph?.(room, src, b);
     if (settings) Object.assign(edits, settings);
     const cognition = cognitionOf(cog, bm, mem, api, strict);
@@ -701,7 +702,7 @@
     if (!latest) {
       const list = (k) => `[${[...done[k].values()].map((x) => x.text).join(',')}]`;
       const head = JSON.stringify({ _rpHelperBackup: true, backupSchema: 3, version, exportedAt: new Date().toISOString() }).slice(0, -1);
-      const tail = settings ? Object.entries(settings).filter(([, v]) => v !== undefined).map(([k, v]) => `,${JSON.stringify(k)}:${JSON.stringify(v)}`).join('') : '';
+      const tail = settings ? Object.entries(settings).map(([k, v]) => [k, typeof v === 'function' ? v() : v]).filter(([, v]) => v !== undefined).map(([k, v]) => `,${JSON.stringify(k)}:${JSON.stringify(v)}`).join('') : '';
       return { blob: new Blob([`${head},"rooms":${list('rooms')},"characterLibraries":${list('characterLibraries')},"cognitionRooms":${list('cognitionRooms')},"runtime":[],"autoHistory":[]${tail}}`], { type: 'application/json' }), untouched: false, lost };
     }
 
@@ -732,9 +733,10 @@
 
   async function settingsEdits(f, settings) {
     const out = [];
-    for (const [k, v] of Object.entries(settings)) {
-      if (v === undefined) continue;
+    for (const [k, make] of Object.entries(settings)) {
       const m = member(f.index, k);
+      const v = typeof make === 'function' ? make(m ? JSON.parse(await textAt(f.blob, m.start, m.end)) : undefined) : make;
+      if (v === undefined) continue;
       if (!m) { out.push({ s: f.index.close, e: f.index.close, text: `,${JSON.stringify(k)}:${JSON.stringify(v)}` }); continue; }
       const t = await textAt(f.blob, m.start, m.end);
       const next = patch(t, JSON.parse(t), v);

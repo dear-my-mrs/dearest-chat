@@ -144,11 +144,12 @@ test('여러 방을 골라 복원하고, 꺼 둔 기억은 보내지 않는다',
   await enterRoom(page);
   await openTools(page);
   await choose(page, fileText(0));
-  await expect(page.locator('.rph-pick')).toHaveCount(2);
+  await expect(page.locator('.rph-pick[data-rph-room], .rph-pick:has([data-rph-room])')).toHaveCount(2);
+  await expect(page.locator('.rph-pick', { hasText: '공용 지침·프리셋·인지 설정 복원' })).toHaveCount(1);
   await expect(page.locator('.rph-pick .tag').first()).toHaveText('신규');
   await expect(page.locator('#rphBtnRestorePicked')).toBeDisabled();
   await press(page, '[data-rph-pickset="all"]');
-  await expect(page.locator('#rphPickCount')).toHaveText('2개 선택');
+  await expect(page.locator('#rphPickCount')).toHaveText('3개 선택');
   await page.locator('#rphBtnRestorePicked').click();
   await expect(page.locator('#rphRestoreSheet')).toHaveCount(0);
   await page.waitForFunction(() => window.__dearestPainterBridge.state.rooms.length === 3);

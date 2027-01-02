@@ -113,6 +113,7 @@
     other: '기타',
   };
   const O = global.DearestOrganizer;
+  const GD = () => global.DearestRphGuides;
 
   // ==================== 1. 내부 프롬프트 에코 제거 & 인라인 캐리어 기억 역추출기 ====================
   const TAIL_LEAK_PATTERNS = [
@@ -4449,6 +4450,7 @@
     includeEnPack = false,
     lean = true,
     segment = false,
+    areas = null,
   }) {
     const effStory = story || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
@@ -4473,11 +4475,12 @@
       enPack: includeEnPack,
       lean,
       segment,
+      areas,
       isAge: (s) => RE_AGE.test(String(s || '')),
     });
 
     return {
-      prompt: `${system}\n\n${user}`,
+      prompt: GD().manualRequest(normScope === 'memory' ? '기억 정리' : normScope === 'observe' ? '인물 정리' : '기억과 인물 정리', system, user),
       systemPrompt: system,
       userPrompt: user,
       refs,
@@ -4491,7 +4494,7 @@
     };
   }
 
-  function buildSummaryPromptForRoom({ story, room, persona, scope = 'all', prefs = null, lean = true }) {
+  function buildSummaryPromptForRoom({ story, room, persona, scope = 'all', prefs = null, lean = true, areas = null }) {
     const turns = room?.turns || [];
     const confirmedCount = countConfirmedRoomTurns(room);
     if (turns.length < 2 && confirmedCount < 1) {
@@ -4526,6 +4529,7 @@
       deltaEconomy: Boolean(prefs?.rpEconomyDelta),
       includeEnPack: Boolean(prefs?.rpEnPackEnabled),
       lean,
+      areas,
     });
   }
 
@@ -5059,6 +5063,7 @@
         scope: normScope,
         prefs,
         lean: !isCheapPlan(plan),
+        areas: GD().areas(),
       });
       if (chosenChannel === 'manual_copy') {
         const manualErr = new Error('직접 복사 / TXT 붙여넣기(0원) 창을 엽니다.');
@@ -5203,6 +5208,13 @@
     return out;
   }
 
+  // 한 영역만 처음부터 정리할 때는 나머지 영역을 그대로 둔다
+  const SCOPE_KEYS = { memory: ['summaryCards', 'threadsList', 'timelineList', 'currentSituation', 'eventLog', 'foreshadowing', 'timeline'], observe: ['relations', 'speechRows', 'actors', 'facts'], relations: ['relations'] };
+  function startOver(mem, scope) {
+    const kept = keepProtected(mem);
+    return scope === 'all' ? kept : { ...mem, ...Object.fromEntries(SCOPE_KEYS[scope].map((k) => [k, kept[k]])) };
+  }
+
   // 장편(수백~수천 턴) 처음부터 또는 지정 지점부터 구간 분할 자동 재정리 (v3.1.12 자료 관리 > 지난 대화 처음부터 다시 정리)
   async function rebuildRoomMemoryFromScratch({
     story,
@@ -5211,6 +5223,7 @@
     prefs,
     secrets,
     channelOverride = '',
+    scope = 'all',
     chunkSizeTurns = 20,
     startFromRealTurn = 0,
     preserveExisting = false,
@@ -5234,7 +5247,7 @@
       const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
       const plan = resolveSummarizerPlan(prefs, secrets, room?.id || '', { channelOverride: chosenChannel });
       if (chosenChannel === 'manual_copy') {
-        const kit = buildManualFullRebuildKit({ story, room, persona });
+        const kit = buildManualFullRebuildKit({ story, room, persona, scope });
         const manualErr = new Error('직접 붙여넣기로 처음부터 정리 창을 엽니다.');
         manualErr.isManualZeroMode = true;
         manualErr.summaryPrompt = kit.instructionPrompt;
@@ -5249,7 +5262,7 @@
       if (preserveExisting) {
         workingMem = oldMem;
       } else {
-        workingMem = preservePinned ? keepProtected(oldMem) : createEmptyMemory();
+        workingMem = preservePinned ? startOver(oldMem, scope) : createEmptyMemory();
       }
 
       const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
@@ -5293,6 +5306,8 @@
             includeEnPack: Boolean(prefs?.rpEnPackEnabled),
             lean: !isCheapPlan(plan),
             segment: true,
+            scope,
+            areas: preserveExisting ? GD().areas() : null,
           });
           const res = await runAuxiliaryLlmTask({
             taskKind: 'summary',
@@ -5315,7 +5330,7 @@
             if (res.usage.costUnknown) anyUnknown = true;
             else sumUsd += Number(res.usage.costUsd || 0);
           }
-          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { births, refs, userName, lorebook: room?.lorebook });
+          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { scope, births, refs, userName, lorebook: room?.lorebook });
         }
       } catch (err) {
         if (room) {
@@ -5343,12 +5358,13 @@
       const doneTurn = segments.length ? segments[segments.length - 1].endRealTurn : realTurns.length;
       const lastTurn = realTurns[doneTurn - 1];
       const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
-      if (lastRep?.messageId || lastTurn?.messageId) {
+      if (scope !== 'observe' && (lastRep?.messageId || lastTurn?.messageId)) {
         workingMem.memoryCursorMessageId = String(lastRep?.messageId || lastTurn?.messageId);
       }
 
       workingMem.lastSummaryMeta = {
         status: 'success',
+        scope,
         summarizedAt: Date.now(),
         attemptedAt: Date.now(),
         fromTurn: Math.max(1, Number(startFromRealTurn) + 1),
@@ -5389,7 +5405,7 @@
     }
   }
 
-  function buildManualFullRebuildKit({ story, room, persona }) {
+  function buildManualFullRebuildKit({ story, room, persona, scope = 'all' }) {
     const effStory = story || room?.storySnapshot || null;
     const userName = persona?.name || room?.userName || '유저';
     const charName = effStory?.title || room?.title || '캐릭터';
@@ -5407,8 +5423,9 @@
       })
       .join('\n\n');
 
-    const baseMem = keepProtected(ensureRichMemory(room?.rpMemory));
+    const baseMem = startOver(ensureRichMemory(room?.rpMemory), scope);
     const instructionPrompt = O.rebuildGuide({
+      scope,
       fixed: fixedSettings(room, persona, ctx, 12000),
       keep: {
         날짜별사건: baseMem.summaryCards.map((c) => ({ title: c.title, summary: c.summary })),
@@ -5425,7 +5442,7 @@
     return {
       instructionPrompt,
       baseMem,
-      parseOpts: { userName, lorebook: room?.lorebook },
+      parseOpts: { userName, lorebook: room?.lorebook, scope: scope === 'relations' ? 'observe' : scope },
       transcriptTxt: R.applyMacros(transcriptTxt, ctx),
       realTurnCount: turns.filter((t) => !t?.prologue).length,
     };
