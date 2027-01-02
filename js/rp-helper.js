@@ -5673,7 +5673,7 @@ ${schemaJson}
     const budget = Math.max(5000, maxChars);
 
     const recentRows = [];
-    for (const t of (room?.turns || []).slice(-8).reverse()) {
+    for (const t of (room?.turns || []).slice(-12).reverse()) {
       const rep = (t.replies || [])[t.activeIdx || 0];
       for (const [role, raw] of [['AI', rep?.content], ['나', t.user?.content]]) {
         const text = raw ? R.splitVisibleAndComments(nl(raw)).visible.trim() : '';
@@ -5755,7 +5755,9 @@ ${schemaJson}
     add('캐릭터 설정', clip([...slots.map((c) => `[${c.title || '캐릭터'}]\n${clip(c.content, per)}`), effStory?.mainPrompt?.trim() ? `[작품 설정]\n${effStory.mainPrompt}` : ''].filter(Boolean).join('\n\n'), charCap));
     add('진행 규칙 · 기타·OOC', clip((room?.extraRules || []).filter((c) => c && c.enabled !== false && c.content?.trim()).map((c) => `[${c.title || '규칙'}]\n${c.content}`).join('\n\n'), cap(2000, 0.04)));
     add('이 방 노트', clip(room?.userNote, cap(2200, 0.05)));
-    if (useMem) add('지금 상황', clip(mem.currentSituation, cap(3600, 0.09)));
+    // 정리한 뒤로 이야기가 더 나아갔으면 그사이 흐름도 이어 준다
+    const bridge = useMem && nl(mem.currentSituation) ? clip(buildUnsummarizedRecentBridge(room, ctx, { contextWindowTurns: 4 }), 1500) : '';
+    if (useMem) add('지금 상황', clip([mem.currentSituation, bridge].filter(Boolean).join('\n\n'), cap(4200, 0.11)));
 
     const activeNames = detectActiveSceneActorSet(mem, ctx, recentStage);
     const isHere = (name) => activeNames.has(String(name || '').trim().toLowerCase());
@@ -5828,10 +5830,14 @@ ${schemaJson}
     return out.join('\n\n');
   }
 
-  // 원본 CrStudioTalk.request. 전체 분량은 API 48,000자, 복붙 38,000자, 자동으로 여는 웹 탭 24,000자다
+  // 원본 CrStudioTalk.request. 전체 분량은 API 48,000자다.
+  // Gemini 웹 입력창은 약 32,000자에서 말없이 뒷부분을 자르므로, 복붙과 웹 탭은 20,500자로 맞춘다
+  const COACH_API_CHARS = 48000;
+  const COACH_WEB_CHARS = 20500;
   function buildCoachRequest({ story, room, persona, question, composerDraft, prefs, total }) {
-    const q = String(question || '').trim().slice(0, 4000);
-    const hist = coachHistory(room, total <= 24000 ? 4000 : 7000);
+    const web = total <= COACH_WEB_CHARS;
+    const q = String(question || '').trim().slice(0, web ? 3400 : 4000);
+    const hist = coachHistory(room, web ? 3400 : 7000);
     const scene = buildCoachScenePacket({ story, room, persona, question: q, composerDraft, prefs, maxChars: Math.max(5000, total - RP_COACH_SYSTEM.length - hist.length - q.length - 300) });
     return `[장면 자료]\n${scene}\n\n${hist ? `[지금까지 상담]\n${hist}\n\n` : ''}[이번 질문]\n${q}`;
   }
@@ -5841,7 +5847,7 @@ ${schemaJson}
       ? '채팅 입력창에 쓰던 내 초안도 아래에 들어 있어. 지금 RP 상황과 캐릭터 관계를 바탕으로 초안을 다듬거나 다음 전개 아이디어를 같이 이야기해 줘.'
       : '위 RP 설정·기억·인물 관계·최근 대화를 모두 파악한 뒤, 지금 장면의 핵심 상황과 상대 캐릭터 심리를 3줄로 짚어 주고 다음 대사나 전개를 어떻게 이어 가면 좋을지 먼저 말을 걸어 줘.');
     return {
-      fullText: `[작업 지침]\n${RP_COACH_SYSTEM}\n[/작업 지침]\n\n${buildCoachRequest({ story, room, persona, question: q, composerDraft, prefs, total: 38000 })}\n\n[출력 확인]\n위 규칙대로 답해 줘. 사용자가 그대로 가져다 쓸 글은 [대사] · [지시문] · [말투] 표시로 감싸 줘.`,
+      fullText: `[작업 지침]\n${RP_COACH_SYSTEM}\n[/작업 지침]\n\n${buildCoachRequest({ story, room, persona, question: q, composerDraft, prefs, total: COACH_WEB_CHARS })}\n\n[출력 확인]\n위 규칙대로 답해 줘. 사용자가 그대로 가져다 쓸 글은 [대사] · [지시문] · [말투] 표시로 감싸 줘.`,
       webUrls: WEB_AI_URLS,
     };
   }
@@ -5915,7 +5921,7 @@ ${schemaJson}
       throw manualErr;
     }
 
-    const userContent = buildCoachRequest({ story, room, persona, question, composerDraft, prefs, total: /_web$/.test(chosenEngine) ? 24000 : 48000 });
+    const userContent = buildCoachRequest({ story, room, persona, question, composerDraft, prefs, total: /_web$/.test(chosenEngine) ? COACH_WEB_CHARS : COACH_API_CHARS });
 
     const res = await runAuxiliaryLlmTask({
       taskKind: 'coach',

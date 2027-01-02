@@ -55,11 +55,19 @@ test('장면 자료는 한도를 지키고, 지금 장면을 묻는 단추는 �
     const pack = RP.buildCoachScenePacket({ story: st.stories[0], room, persona: st.personas[0], question: '애들 언제 태어났어?', composerDraft: '초안이다.' });
     const ms = performance.now() - at;
     const web = RP.buildManualCoachWebPackage({ story: st.stories[0], room, persona: st.personas[0], question: '애들 언제 태어났어?' }).fullText.length;
+    const longRoom = { ...room, rpCoachMsgs: Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? 'ai' : 'me', text: '지난 상담 내용이다. '.repeat(200) })) };
+    const webLong = RP.buildManualCoachWebPackage({ story: st.stories[0], room: longRoom, persona: st.personas[0], question: `${'긴 질문이다. '.repeat(700)}`, composerDraft: '초안이다. '.repeat(800) }).fullText.length;
+    const moved = { ...room, rpMemory: { ...room.rpMemory, currentSituation: '부두에 도착했다.', lastSummarizedTurn: room.turns.length - 9 } };
+    const bridged = RP.buildCoachScenePacket({ story: st.stories[0], room: moved, persona: st.personas[0], question: '뭐라고 답할까?' }).split('### 지금 상황')[1].split('\n### ')[0];
     const preset = RP.buildCoachScenePacket({ story: st.stories[0], room, persona: st.personas[0], question: '지금 장면에서 내 캐릭터가 할 만한 말을 2~3가지 추천해 줘. 분위기가 서로 다르게 [대사] 블록으로 만들어 줘.' });
-    return { web, len: pack.length, pack, ms, preset, base: room._rpFullBase.sig };
+    return { web, webLong, bridged, len: pack.length, pack, ms, preset, base: room._rpFullBase.sig };
   });
   expect(r.len).toBeLessThanOrEqual(41000);
-  expect(r.web).toBeLessThanOrEqual(38500);
+  // Gemini 웹 입력창이 뒷부분을 자르지 않는 길이
+  expect(r.web).toBeLessThanOrEqual(21500);
+  expect(r.webLong).toBeLessThanOrEqual(21500);
+  expect(r.bridged).toContain('부두에 도착했다.');
+  expect(r.bridged).toContain('미정리 최근 대화');
   expect(r.pack).toContain('2023년 5월 3일');
   expect(r.pack).toContain('최근200번 끝.');
   expect(r.pack).toContain('초안이다.');
