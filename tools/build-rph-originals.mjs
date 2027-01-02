@@ -14,7 +14,9 @@ const put = (mark, text) => {
   code = code.replace(mark, () => text + mark);
 };
 put(' MacUI=crCreateMacUI(STUDIO_ADAPTER);', 'window.__guides={all:Object.fromEntries(CrStudioPromptGuides.catalog.map(r=>[r[0],GUIDE_DEFAULTS[r[0]]])),catalog:CrStudioPromptGuides.catalog,base:API_GUIDE_BASE_VERSION};');
-put('const DEFAULT_LEAD_TEXT = ', 'window.__bridge={blocks:COMMON_TUNING_BLOCKS,profiles:MODEL_TUNING_PROFILES,levels:REWRITE_LEVELS,hints:REWRITE_HINT_CHIPS,defaults:defaultConfig()};');
+put('function defaultNotes() {', 'window.__bridge={blocks:COMMON_TUNING_BLOCKS,profiles:MODEL_TUNING_PROFILES,levels:REWRITE_LEVELS,hints:REWRITE_HINT_CHIPS,defaults:defaultConfig(),lead:DEFAULT_LEAD_TEXT,fns:()=>[`const normalizeRewriteLevel = ${normalizeRewriteLevel};`,...[collectImageTags,isHudCommentNearTop,extractCreatorHudLines,extractFormatSkeleton,buildRewriteInstruction,buildRewriteBottom,restoreFirstPassAssets].map(String)]};');
+
+put("const uiState = { snipCat: 'all' };", 'window.__ooc={defaults:DEFAULT_SNIPPETS,fns:()=>[`const safeCommentPayload = ${safeCommentPayload};`,...[unwrapOocCore,toHiddenOocComment,toVisibleOocText,isOocLikeSnippet,appendWithCommentGap,normalizeHiddenOocInText].map(String)]};');
 
 const browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch());
 const page = await browser.newPage();
@@ -25,10 +27,10 @@ await page.addInitScript(() => {
 });
 await page.goto('https://crack.wrtn.ai/');
 await page.addScriptTag({ content: code });
-const out = await page.evaluate(() => ({ ...window.__guides, tuning: window.__bridge }));
+const out = await page.evaluate(() => ({ ...window.__guides, ooc: { snippets: window.__ooc.defaults, fns: window.__ooc.fns() }, tuning: { ...window.__bridge, fns: window.__bridge.fns() } }));
 await browser.close();
-const { all, catalog, base, tuning } = out;
-const data = { version, guideBase: base, catalog: catalog.map(([id, name, group]) => [id, name, group]), guides: all, tuning: { blocks: tuning.blocks, profiles: tuning.profiles, defaults: tuning.defaults.tuning }, rewrite: { levels: tuning.levels, hints: tuning.hints, params: tuning.defaults.params } };
+const { all, catalog, base, tuning, ooc } = out;
+const data = { version, guideBase: base, catalog: catalog.map(([id, name, group]) => [id, name, group]), guides: all, tuning: { blocks: tuning.blocks, profiles: tuning.profiles, defaults: tuning.defaults.tuning }, rewrite: { levels: tuning.levels, hints: tuning.hints, params: tuning.defaults.params }, lead: tuning.lead, ooc: { snippets: ooc.snippets } };
 for (const [id, t] of Object.entries(all)) if (typeof t !== 'string' || t.length < 50) throw new Error(`지침이 비었습니다: ${id}`);
-fs.writeFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'js', 'rph-originals.js'), `// tools/build-rph-originals.mjs가 크랙 RP 도우미 ${version} 원본에서 만든 파일이다. 직접 고치지 않는다.\nwindow.DearestRphOriginals = ${JSON.stringify(data, null, 2)};\n`);
+fs.writeFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'js', 'rph-originals.js'), `// tools/build-rph-originals.mjs가 크랙 RP 도우미 ${version} 원본에서 만든 파일이다. 직접 고치지 않는다.\nwindow.DearestRphOriginals = ${JSON.stringify(data, null, 2)};\n// 다시 쓰기 요청문을 만드는 원본 함수\n(function (o) {\n${tuning.fns.join('\n\n')}\no.instruction = buildRewriteInstruction;\no.bottom = buildRewriteBottom;\no.restore = restoreFirstPassAssets;\n})(window.DearestRphOriginals.rewrite);\n// 상용구와 숨김 (OOC: …) 줄을 다루는 원본 함수\n(function (o) {\n${ooc.fns.join('\n\n')}\no.hide = toHiddenOocComment;\no.show = toVisibleOocText;\no.isOoc = isOocLikeSnippet;\no.append = appendWithCommentGap;\no.normalize = normalizeHiddenOocInText;\n})(window.DearestRphOriginals.ooc);\n`);
 console.log(version, base, Object.entries(all).map(([k, v]) => `${k} ${v.length}`).join(', '));

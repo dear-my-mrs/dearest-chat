@@ -76,6 +76,164 @@
     };
   }
 
+  // ==================== 답변 보정 지침 고치기 ====================
+  function openTuning(id, onSaved) {
+    const p = app.state.prefs;
+    const title = id === 'common' ? '모든 모델 기본 공통' : app.esc(GD.PROFILES[id].shortLabel);
+    const now = GD.tuningPair(p, id);
+    const box = (key, label, rows) => `<label class="field-block"><span class="field-head">${label}</span><textarea class="inp" id="rphTune_${key}" rows="${rows}" spellcheck="false">${app.esc(now[key])}</textarea></label>`;
+    sheet(
+      'rphTuneSheet',
+      `${title} 지침`,
+      `<div class="sub small">{{user}}는 내 이름, {{char}}는 상대 캐릭터 이름으로 자동 치환돼요</div>${box('top', '기본 문체 · 캐릭터 지침', 14)}${box('bottom', '답변 마무리 지침', 7)}`,
+      `<button type="button" class="btn" id="rphTuneDefault" style="margin-right:auto">기본값</button>
+       <button type="button" class="btn" data-close-modal>취소</button>
+       <button type="button" class="btn primary" id="rphTuneSave">저장</button>`,
+      'rph-tuning'
+    );
+    const base = GD.profileDefault(GD.tuningOf(p), id);
+    $('rphTuneDefault').onclick = () => {
+      $('rphTune_top').value = base.top;
+      $('rphTune_bottom').value = base.bottom;
+      app.toast('기본 지침을 불러왔어요. [저장]을 누르면 반영돼요.');
+    };
+    $('rphTuneSave').onclick = async () => {
+      const next = { top: trim($('rphTune_top').value), bottom: trim($('rphTune_bottom').value) };
+      const overrides = { ...GD.tuningOf(p).overrides };
+      if (next.top === base.top && next.bottom === base.bottom) delete overrides[id];
+      else overrides[id] = next;
+      GD.setTuning(p, { overrides });
+      await app.savePrefs();
+      await app.closeModal({ force: true });
+      onSaved?.();
+      app.toast('지침을 저장했어요.');
+    };
+  }
+
+  // ==================== 추가 노트 · 문체 지침 백업 (원본 rph-studio-notes-v1) ====================
+  const isObj = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+  const noteId = (r) => String(r.sourceChatId || r.apiChatId || r.id);
+  function exportNotes() {
+    const p = app.state.prefs;
+    const byRoom = { ...(p.rphNotesRest?.byRoom || {}) };
+    for (const r of app.state.rooms) if (trim(r.roomSheet) || trim(r.roomMemo)) byRoom[noteId(r)] = { ...(byRoom[noteId(r)] || {}), sheet: r.roomSheet || '', memo: r.roomMemo || '' };
+    const { lastMode, ...tuning } = { ...(p.rphNotesRest?.config?.tuning || {}), ...GD.tuningOf(p) };
+    return {
+      format: 'rph-studio-notes-v1',
+      exportedAt: new Date().toISOString(),
+      config: { ...(p.rphNotesRest?.config || {}), keys: { openrouter: '', gemini: '', claude: '', openai: '', deepseek: '', xai: '', custom: '' }, tuning },
+      notes: {
+        leadOn: Boolean(p.bridgeLeadOn),
+        lead: p.bridgeLead ?? global.DearestRphOriginals.lead,
+        topSystem: p.bridgeTopNote || '',
+        bottomForce: p.bridgeBottomForce || '',
+        prefill: p.bridgePrefill || '',
+        byRoom,
+      },
+    };
+  }
+  // 바뀐 방 목록을 돌려준다. 원본처럼 노트와 직접 쓴 지침만 바꾸고 스위치는 그대로 둔다
+  function importNotes(data) {
+    const notes = isObj(data?.notes) ? data.notes : null;
+    const cfg = isObj(data?.config) ? data.config : null;
+    if (!notes && !cfg) throw new Error('추가 노트 · 채팅 모델 백업 파일이 아니에요.');
+    const p = app.state.prefs;
+    const changed = [];
+    const rest = { ...(p.rphNotesRest || {}) };
+    if (notes) {
+      if (notes.leadOn != null) p.bridgeLeadOn = Boolean(notes.leadOn);
+      for (const [from, to] of [['lead', 'bridgeLead'], ['topSystem', 'bridgeTopNote'], ['bottomForce', 'bridgeBottomForce'], ['prefill', 'bridgePrefill']]) if (notes[from] != null) p[to] = String(notes[from]);
+      for (const [id, row] of Object.entries(isObj(notes.byRoom) ? notes.byRoom : {})) {
+        const room = app.state.rooms.find((r) => [r.sourceChatId, r.apiChatId, r.id].map(String).includes(id));
+        if (!room) rest.byRoom = { ...(rest.byRoom || {}), [id]: row };
+        else if (isObj(row)) {
+          room.roomSheet = String(row.sheet ?? room.roomSheet ?? '');
+          room.roomMemo = String(row.memo ?? room.roomMemo ?? '');
+          changed.push(room);
+        }
+      }
+    }
+    if (cfg) {
+      const patch = {};
+      if (typeof cfg.tuning?.commonExtra === 'string') patch.commonExtra = cfg.tuning.commonExtra;
+      if (isObj(cfg.tuning?.overrides)) patch.overrides = { ...GD.tuningOf(p).overrides, ...clone(cfg.tuning.overrides) };
+      GD.setTuning(p, patch);
+      const { keys, ...others } = clone(cfg);
+      rest.config = others;
+    }
+    p.rphNotesRest = rest;
+    return changed;
+  }
+
+  // ==================== 상용구 ====================
+  const OOC = global.DearestRphOriginals.ooc;
+  // 저장한 목록에 빠진 기본 상용구를 채운다. 사용자가 지운 기본 상용구는 다시 넣지 않는다
+  function snippets(p) {
+    const list = Array.isArray(p.rphSnippets) ? p.rphSnippets.filter((x) => x?.id && x.body) : [];
+    const skip = new Set([...list.map((x) => x.id), ...(p.rphSnippetsDeleted || [])]);
+    return [...list, ...OOC.snippets.filter((x) => !skip.has(x.id)).map((x) => ({ ...x }))];
+  }
+  function migrateSnippets(p) {
+    if (!Array.isArray(p.oocChips)) return false;
+    const mine = p.oocChips.filter((c) => String(c?.id || '').startsWith('usr_') && trim(c.text));
+    if (mine.length) p.rphSnippets = [...mine.map((c) => ({ id: c.id, title: c.label, cat: c.cat || '기타', body: OOC.hide(c.text) })), ...(p.rphSnippets || [])];
+    delete p.oocChips;
+    return true;
+  }
+  // 목록과 고정 규칙에 쓰는 겉껍질 없는 글
+  const snippetPreview = (sn) => (OOC.isOoc(sn.body) ? OOC.show(sn.body).split('\n').map((l) => l.replace(/^\(OOC:\s*/, '').replace(/\)$/, '')).join('\n') : sn.body);
+  const snippetForUse = (p, sn) => (!OOC.isOoc(sn.body) ? trim(sn.body) : p.rphHideOoc !== false ? OOC.hide(sn.body) : OOC.show(sn.body));
+  function filterSnippets(list, cat, query) {
+    const q = trim(query).toLowerCase();
+    return list.filter((x) => (cat === '전체' || (x.cat || '기타') === cat) && (!q || [x.title, x.cat, x.body].some((v) => String(v || '').toLowerCase().includes(q))));
+  }
+  function openSnippet(id, onSaved) {
+    const p = app.state.prefs;
+    const cur = snippets(p).find((x) => x.id === id);
+    const hidden = cur ? cur.body.startsWith('[//]:') : p.rphHideOoc !== false;
+    const save = async (list, msg) => {
+      p.rphSnippets = list.slice(0, 120);
+      await app.savePrefs();
+      await app.closeModal({ force: true });
+      onSaved?.();
+      app.toast(msg);
+    };
+    sheet(
+      'rphSnipSheet',
+      cur ? '상용구 편집' : '새 상용구 추가',
+      `<div class="sub small">말풍선에는 보이지 않고 AI만 읽는 숨김 지시문이나 자주 쓰는 구문을 저장해요</div>
+       <label class="field-block"><span class="field-head">제목</span><input class="inp" id="rphSnipTitle" value="${app.esc(cur?.title || '')}" placeholder="예: 장면 호흡 늦추기"></label>
+       <label class="field-block"><span class="field-head">분류</span><input class="inp" id="rphSnipCat" value="${app.esc(cur?.cat || '전개')}" placeholder="예: 전개 · 문체 · 감정 · 표기"></label>
+       <label class="field-block"><span class="field-head">내용</span><textarea class="inp" id="rphSnipBody" rows="6" placeholder="예: 사건을 급하게 넘기지 말고 지금 공간의 공기와 대화를 천천히 이어 주세요.">${app.esc(cur?.body || '')}</textarea></label>
+       <label class="rph-preset-on"><input type="checkbox" id="rphSnipHidden" ${hidden ? 'checked' : ''}> 말풍선에 안 보이게 저장</label>`,
+      `${cur ? '<button type="button" class="btn danger" id="rphSnipDel">삭제</button>' : ''}
+       <button type="button" class="btn" id="rphSnipWrap" style="margin-right:auto">숨김 형식으로 변환</button>
+       <button type="button" class="btn" data-close-modal>취소</button>
+       <button type="button" class="btn primary" id="rphSnipSave">저장</button>`,
+      'rph-snippet'
+    );
+    $('rphSnipWrap').onclick = () => {
+      if (!trim($('rphSnipBody').value)) return app.toast('먼저 상용구 내용을 적어 주세요.', 'warn');
+      $('rphSnipBody').value = OOC.hide($('rphSnipBody').value);
+      $('rphSnipHidden').checked = true;
+    };
+    $('rphSnipSave').onclick = () => {
+      const title = trim($('rphSnipTitle').value);
+      let body = trim($('rphSnipBody').value);
+      if (!title || !body) return app.toast('제목과 상용구 내용을 모두 적어 주세요.', 'warn');
+      if ($('rphSnipHidden').checked) body = OOC.hide(body);
+      const next = { id: cur?.id || `sn_${Date.now().toString(36)}`, title, cat: trim($('rphSnipCat').value) || '기타', body };
+      const list = snippets(p);
+      save(cur ? list.map((x) => (x.id === cur.id ? { ...x, ...next } : x)) : [next, ...list], '상용구를 저장했어요.');
+    };
+    if (cur) {
+      $('rphSnipDel').onclick = () => {
+        p.rphSnippetsDeleted = [...new Set([...(p.rphSnippetsDeleted || []), cur.id])];
+        save(snippets(p).filter((x) => x.id !== cur.id), '상용구를 삭제했어요.');
+      };
+    }
+  }
+
   // ==================== 기본 프리셋 ====================
   const KIND = {
     extra: { title: '기타 · OOC 기본 프리셋', load: '이 방 기타 불러오기', name: '기타', list: 'extraRules' },
@@ -235,6 +393,15 @@
     use: (tools) => { app = tools; },
     openGuides,
     openPresets,
+    openTuning,
+    openSnippet,
+    snippets,
+    migrateSnippets,
+    snippetPreview,
+    snippetForUse,
+    filterSnippets,
+    exportNotes,
+    importNotes,
     initialSlots,
     hasSettings,
     importSettings,

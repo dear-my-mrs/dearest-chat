@@ -320,8 +320,6 @@
     activeModel: 'openrouter:anthropic/claude-opus-5.6',
     thinkLevel: 'off', // off | low | medium | high
     commonRules: { ...L.DEFAULT_COMMON_RULES_CFG },
-    tuningMode: 'auto',
-    tuningOverrides: {},
     replyLengthMode: 'dearest_1500', // compact(~900) | mid_1200(~1300) | dearest_1500(~1750) | mid_long(~2200) | long(~2700)
     replyTargetChars: 1750,
     claudeCacheTtl: '5m', // 5m | 1h | auto | off
@@ -337,6 +335,7 @@
     bridgeTopNote: '',
     bridgeBottomForce: '',
     bridgePrefill: '',
+    bridgeLeadOn: false,
     storyDefaultNotes: {},
     globalLorebook: [],
 
@@ -370,7 +369,6 @@
     rpEnPackEnabled: false, // 원본 기본값
     rpFallbackApiModel: 'openrouter:google/gemini-3.5-flash-lite',
     colabBridgeUrl: '',
-    oocChips: RP.DEFAULT_OOC_CHIPS,
 
     naiModel: 'nai-diffusion-4-5-full',
     naiOrientation: 'landscape',
@@ -896,7 +894,8 @@
     }
 
     // v4.1 자동 마이그레이션: 구형 기본 줄간격(1.78 -> 1.65), 대사 형광펜 OFF, 토큰 여유(8192), 구형 모델(Gemini 2.5 등) 완전 정리, 즐겨찾기 시드
-    let prefsMigrated = false;
+    let prefsMigrated = window.DearestRphGuides.migrateTuning(state.prefs);
+    if (window.DearestRphSheets.migrateSnippets(state.prefs)) prefsMigrated = true;
     if (!state.prefs._v41Migrated) {
       if (!savedPrefs || Number(state.prefs.lineHeight) === 1.78) state.prefs.lineHeight = 1.65;
       if (!savedPrefs) state.prefs.dialogueHighlight = false;
@@ -941,7 +940,6 @@
       state.prefs.commonRules = {
         ...L.DEFAULT_COMMON_RULES_CFG,
         ...(state.prefs.commonRules || {}),
-        ruleDensity: state.prefs.commonRules?.ruleDensity || 'smart',
       };
       state.prefs._v43CostMigrated = true;
       prefsMigrated = true;
@@ -4914,7 +4912,7 @@
         level,
         direction,
         draftText,
-        engineOverride: engineOverride || state.prefs.activeModel,
+        engineOverride,
         onChunk: (partial) => {
           repObj.content = partial;
           const slot = document.querySelector(`#aiCardBody_${turnIdx} .ai-md-slot`);
@@ -4938,7 +4936,8 @@
       if (res.usage) repObj.usage = { ...res.usage, taskKind: 'rewrite' };
       delete repObj.pending;
       await reconcileMemory(room, turnIdx, 'reroll');
-      upsertRoomInState(await S.saveRoom(room));
+      room.updatedAt = (await S.saveRoom(room)).updatedAt;
+      upsertRoomInState(room);
     } catch (err) {
       // 원래 답변이 그대로 있으므로 실패한 시도만 걷어낸다
       removeReply(turn, repObj, prevActiveIdx);
@@ -4983,6 +4982,9 @@
       syncSendButtonState();
     }
   }
+
+  // 직접 쓴 (OOC: …) 줄을 말풍선에 안 보이는 줄로 바꾼다 (원본 normalizeOutgoingSocketFrame)
+  const hideOocLines = (text) => window.DearestRphOriginals.ooc.normalize(text, { convertVisibleOoc: state.prefs.rphAutoHideSend !== false });
 
   async function executeChatTurn({ userText = '', isContinue = false, rerollTurnIdx = null, relayOnly = false, onStarted = null } = {}) {
     // 이미 생성 중이면 새 요청을 만들지 않는다. 중지는 보내기 버튼이 따로 처리한다.
@@ -5121,11 +5123,12 @@
       const slotEl = () => document.querySelector(`#aiCardBody_${targetTurnIndex} .ai-md-slot`);
       let lastPaint = 0;
 
-      const fullReply = await L.streamLlmCall(
+      const askOnce = (prefs) => L.streamLlmCall(
         spec,
         payload,
-        state.prefs,
-        (partial) => {
+        prefs,
+        (raw) => {
+          const partial = RP.tidyReply(raw, state.prefs);
           repObj.content = partial;
           if (state.liveGenStatus) {
             state.liveGenStatus.phase = 'writing';
@@ -5155,7 +5158,13 @@
           syncLiveGenStatusBadge();
         }
       );
-      cleanedReply = RP.stripLeakedInternalPrompt(fullReply || '').trim();
+      cleanedReply = RP.tidyReply(await askOnce(state.prefs), state.prefs).trim();
+      if (!cleanedReply && window.DearestRphGuides.tuningOf(state.prefs).retryOnFilter !== false) {
+        // 빈 답에도 입력 요금은 붙으므로 사용량을 따로 남긴다
+        if (L.streamLlmCall.lastUsage) S.recordUsageEntry({ ...L.streamLlmCall.lastUsage, taskKind: 'chat', ts: Date.now(), storyTitle: story.title || '', roomTitle: room.title || '' }).catch(() => {});
+        payload.relayResumeId = '';
+        cleanedReply = RP.tidyReply(await askOnce({ ...state.prefs, temperature: 0.92 }), state.prefs).trim();
+      }
       if (!cleanedReply) {
         throw Object.assign(new Error('AI가 빈 답변을 보냈어요.'), { kind: 'empty' });
       }
@@ -5218,12 +5227,18 @@
     if (state.nav === 'chatroom' && state.activeRoomId === room.id) renderActiveChatRoom();
     if (streamErr) return;
 
+    const rwSet = RP.rewriteSetup(state.prefs);
+    if (rwSet.auto && !repObj.stopped) {
+      await runRewriteOnTurn({ room, story, persona, turnIdx: targetTurnIndex, level: rwSet.level });
+    }
+    const shownReply = targetTurn.replies[targetTurn.activeIdx] || repObj;
+
     // 크랙 페인터 자동 삽화 생성 조건 체크 (켜져 있고 조건 충족 시 실행)
     const prevTurnObj = targetTurnIndex > 0 ? room.turns[targetTurnIndex - 1] : null;
     const prevTurnText = (prevTurnObj?.replies || [])[prevTurnObj?.activeIdx || 0]?.content || '';
-    FX.Painter?.maybeAutoGenerateAfterReply?.(targetTurnIndex, prevTurnText, repObj.content).catch(() => {});
+    FX.Painter?.maybeAutoGenerateAfterReply?.(targetTurnIndex, prevTurnText, shownReply.content).catch(() => {});
 
-    runAfterReplyCheck({ room, story, persona, turnIdx: targetTurnIndex, reply: repObj }).catch((e) => {
+    runAfterReplyCheck({ room, story, persona, turnIdx: targetTurnIndex, reply: shownReply }).catch((e) => {
       console.warn('[RP 도우미] 답변 확인', e);
       RP.recordRpError?.('답변과 기억 맞춰 보기', e);
     });
@@ -7158,11 +7173,8 @@
       : lenShortMap[p.replyLengthMode] || '조금 길게';
     const curColorMode = p.colorMode === 'dark' ? 'dark' : 'light';
     const curChatUi = p.crackChatUi === 'bubble' ? 'bubble' : 'novel';
-    const antiImpOn = room.preventUserImpersonation !== false && (p.commonRules?.enabled ?? true) !== false;
-    const autoSafetyStory = Boolean(
-      story?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(story?.mainPrompt || '')
-    );
-    const crackSafetyOn = room.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
+    const antiImpOn = room.preventUserImpersonation !== false;
+    const crackSafetyOn = L.isSafetyRoom(story, room);
     const activeFldName = folders.find((f) => f.id === room.folderId)?.name || '선택 안 함';
     const illustCount = (room.turns || []).reduce((acc, t) => {
       const rep = (t.replies || [])[t.activeIdx || 0];
@@ -7418,10 +7430,6 @@
     });
     $('drChkAntiImp').onchange = async (e) => {
       room.preventUserImpersonation = e.target.checked;
-      if (e.target.checked && p.commonRules?.enabled === false) {
-        p.commonRules = { ...L.DEFAULT_COMMON_RULES_CFG, ...(p.commonRules || {}), enabled: true };
-        await savePrefs();
-      }
       await S.saveRoom(room);
       toast(e.target.checked ? '유저 사칭 방지를 켰어요.' : '유저 사칭 방지를 껐어요.');
     };
@@ -7448,7 +7456,7 @@
     if (!ctxObj) return;
     const { room, story, persona } = ctxObj;
     const { mem, flags } = ensureRoomMemoryAndFlags(room);
-    let qRwLevel = Number(state.prefs._rphQuickRwLevel) || 3;
+    let qRwLevel = RP.rewriteSetup(state.prefs).level;
     let qRwHint = String(state.prefs._rphQuickRwHint || '');
 
     const renderQuickPop = () => {
@@ -7621,7 +7629,8 @@
       document.querySelectorAll('[data-q-rwlv]').forEach((b) => {
         b.onclick = () => {
           qRwLevel = Number(b.dataset.qRwlv) || 3;
-          state.prefs._rphQuickRwLevel = qRwLevel;
+          state.prefs.rpRewrite = { ...(state.prefs.rpRewrite || {}), level: qRwLevel };
+          savePrefs();
           qRwHint = $('qInpRwHint')?.value || qRwHint;
           renderQuickPop();
         };
@@ -7637,7 +7646,7 @@
         state.prefs._rphQuickRwHint = qRwHint;
         closePopover();
         if (!hasAnyLlmKey()) {
-          const kitText = RP.buildManualRewriteKit({ story, room, persona, turnIndex: tIdx, level: qRwLevel, direction: qRwHint });
+          const kitText = RP.buildManualRewriteKit({ story, room, persona, prefs: state.prefs, turnIndex: tIdx, level: qRwLevel, direction: qRwHint });
           try { await navigator.clipboard.writeText(kitText); } catch (_) {}
           toast('API 키가 없어 수동 다시 쓰기 요청문을 클립보드에 복사했습니다.', 'info');
           openRpHelperModal('bridge');
@@ -7696,7 +7705,9 @@ let cogViewMode = 'list'; // list | dossier | graph
     let talkManualPkg = null; // { prompt, targetUrl, question }
     let talkPrevDraft = null;
     const talkAppliedMap = new Map();
-    let rwPickLevel = 3;
+    let rwPickLevel = RP.rewriteSetup(state.prefs).level;
+    let rwGuideOpen = false;
+    let rwAdvOpen = false;
     let rwDirDraft = '';
     let mobMoreOpen = false;
     const copySecFlags = { sit: true, cards: true, threads: true, rels: true, lore: true, notes: false };
@@ -8028,6 +8039,28 @@ let cogViewMode = 'list'; // list | dossier | graph
 
     let sentListView = '';
     let rphShown = false;
+    // 저장하는 사이에 더 적은 글과 커서는 화면을 다시 그려도 그대로 옮겨 준다
+    const typedSinceCollect = () => {
+      const moved = [...document.querySelectorAll('#rphStudioShell input, #rphStudioShell textarea')].flatMap((el) => {
+        const active = el === document.activeElement;
+        const more = el._collected !== undefined && el.value !== el._collected;
+        if (/^(?:checkbox|radio|file|range)$/.test(el.type) || (!active && !more)) return [];
+        const attr = el.id ? null : [...el.attributes].find((a) => a.name.startsWith('data-'));
+        const sel = el.id ? `#${CSS.escape(el.id)}` : attr && `[${attr.name}="${CSS.escape(attr.value)}"]`;
+        return sel ? [{ sel, value: more ? el.value : null, was: el._collected, cursor: active && [el.selectionStart, el.selectionEnd] }] : [];
+      });
+      return () => moved.forEach(({ sel, value, was, cursor }) => {
+        const next = document.querySelector(`#rphStudioShell ${sel}`);
+        if (!next) return;
+        if (value !== null) {
+          next.value = value;
+          next._collected = was;
+        }
+        if (!cursor) return;
+        next.focus({ preventScroll: true });
+        try { next.setSelectionRange(...cursor); } catch (_) { /* 숫자 칸 등은 커서 위치를 정할 수 없다 */ }
+      });
+    };
     const paintRph = () => {
       // 저장이 끝나기 전에 창을 닫았거나 위에 다른 창이 떠 있으면 다시 그리지 않는다
       if (rphShown && modalStack[modalStack.length - 1]?.key !== 'rp-helper') return;
@@ -9111,16 +9144,27 @@ let cogViewMode = 'list'; // list | dossier | graph
 
       // 6) 답변 보정 (원본 vBridge 1:1 — 문체/서사 보호 | 추가 노트 | 1~5단계 다시 쓰기 | 이전 답변 비교)
       else if (curTab === 'bridge') {
-        const masterRulesOn = cr.enabled !== false;
-        const ruleRows = [
-          ['roleBoundary', '내 대사 / 속마음 대신 쓰기 막기 (1인 1역)', '내 캐릭터의 대사·행동을 AI가 대필하거나 말하지 않은 속마음을 읽는 버릇을 막습니다'],
-          ['authorOocConsistency', '이유 없는 호의 / 성급한 화해 막기', '차갑거나 결함 있는 캐릭터가 까닭 없이 순화되거나 주인공을 숭배하는 현상을 막습니다'],
-          ['progressionEnding', '질문으로 끝내지 않기 / 억지 위기 난입 막기', '답변 끝을 물음표나 선택지로 맺지 않고 자연스러운 행동·대사 호흡에서 마칩니다'],
-          ['proseHygiene', '아라비아 숫자 표기 & AI 상투어 억제', '수치와 시간을 44cm, 10분처럼 아라비아 숫자로 쓰고 번역투·상투어를 억제합니다'],
-          ['adultPacing', '친밀한 장면 호흡 유지 (성인 서사 완급)', '장면을 급하게 암전으로 넘기지 않고 감정선과 물리적 인과를 세밀하게 이어 갑니다'],
-          ['hardcoreCrisis', '사건 / 역경 난이도 높이기', '주인공 특례와 편의적 구원을 끄고 개연성 있는 변수·오판·대가가 따르는 긴장감을 유지합니다'],
-        ];
+        const tune = GDS.tuningOf(state.prefs);
+        const tuneOff = tune.mode === 'off';
+        const nowSpec = (() => {
+          const v = String(state.prefs.activeModel || '');
+          const i = v.indexOf(':');
+          return { provKey: v.slice(0, i), model: v.slice(i + 1) };
+        })();
+        const nowProfile = tuneOff ? null : GDS.PROFILES[tune.mode === 'auto' ? L.detectModelFamily(nowSpec) : tune.mode];
+        const tuneRow = (key, title, desc, free) => `
+          <div class="sw-row" style="opacity:${tuneOff && !free ? '0.48' : '1'}">
+            <div class="sw-rm"><div class="sw-t">${title}</div><div class="sw-sub">${desc}</div></div>
+            <input type="checkbox" class="sw-sw" data-rph-tune="${key}" aria-label="${title}" ${tune[key] ? 'checked' : ''} ${tuneOff && !free ? 'disabled' : ''}>
+          </div>`;
+        const repeats = bridgeSub === 'tuning' ? RP.findRoomRepeats(room, story, persona) : [];
+        const edited = (id) => Boolean(tune.overrides[id]?.top || tune.overrides[id]?.bottom);
+        const rwSet = RP.rewriteSetup(state.prefs);
         const lastTurnIdx = (room.turns || []).length - 1;
+        const sentPreviewRow = (desc) => `<button type="button" class="sw-catbtn" data-rph-sentpreview style="width:100%;padding-left:14px;padding-right:14px">
+                     <div class="sw-rm"><div class="sw-t">보내는 내용 미리보기</div><div class="sw-sub">${desc}</div></div>
+                     <span class="sw-chev">›</span>
+                   </button>`;
         const canRewriteLast =
           lastTurnIdx >= 0 && !room.turns[lastTurnIdx]?.prologue && (room.turns[lastTurnIdx]?.replies || []).length > 0;
         const multiReplyTurns = (room.turns || [])
@@ -9142,57 +9186,38 @@ let cogViewMode = 'list'; // list | dossier | graph
           )}
           ${
             bridgeSub === 'tuning'
-              ? `<div class="sw-sec-h"><span>모델 편향 보정</span></div>
+              ? `<div class="sw-sec-h"><span>어느 모델에 맞출지</span></div>
                  <div class="sw-grp">
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">맞출 모델</div>
-                       <div class="sw-sub">자동으로 두면 현재 선택된 대화 모델 계열을 감지해 맞춤 보정합니다</div>
+                       <div class="sw-sub">${nowProfile ? esc(`${nowProfile.shortLabel} · ${nowProfile.desc}`) : '끔 · 작품 설정과 직접 적은 지침만 보내요'}</div>
                      </div>
-                     <select class="sw-inp" id="rphSelTuningMode" style="width:190px">
-                       <option value="auto" ${state.prefs.tuningMode === 'auto' ? 'selected' : ''}>현재 모델에 맞춰 자동</option>
-                       <option value="claude" ${state.prefs.tuningMode === 'claude' ? 'selected' : ''}>Claude</option>
-                       <option value="gemini" ${state.prefs.tuningMode === 'gemini' ? 'selected' : ''}>Gemini</option>
-                       <option value="deepseek" ${state.prefs.tuningMode === 'deepseek' ? 'selected' : ''}>DeepSeek</option>
-                       <option value="gpt" ${state.prefs.tuningMode === 'gpt' ? 'selected' : ''}>GPT</option>
-                       <option value="qwen" ${state.prefs.tuningMode === 'qwen' ? 'selected' : ''}>Qwen</option>
-                       <option value="off" ${state.prefs.tuningMode === 'off' ? 'selected' : ''}>끄기</option>
+                     <select class="sw-inp" id="rphSelTuningMode" style="width:190px" aria-label="맞출 모델">
+                       ${[['auto', '지금 모델에 맞춰 자동'], ['claude', 'Claude · 하이퍼챗'], ['gemini', 'Gemini 4 · 울트라챗'], ['deepseek', 'DeepSeek'], ['gpt', 'GPT'], ['other', '기타 모델 (Grok · Qwen · 로컬)'], ['generic', '기본 서사'], ['off', '끄기']]
+                         .map(([v, name]) => `<option value="${v}" ${tune.mode === v ? 'selected' : ''}>${name}</option>`)
+                         .join('')}
                      </select>
                    </div>
                  </div>
 
-                 <div class="sw-sec-h"><span>전개 / 캐릭터 / 서술 보호</span></div>
+                 <div class="sw-sec-h"><span>전개 · 캐릭터</span></div>
                  <div class="sw-grp">
-                   <div class="sw-row">
-                     <div class="sw-rm">
-                       <div class="sw-t">서사 보호 지침 사용</div>
-                       <div class="sw-sub">작품 프롬프트에 이미 같은 규칙이 있으면 중복 없이 부족한 항목만 스마트 보충합니다</div>
-                     </div>
-                     <input type="checkbox" class="sw-sw" id="rphTuneMaster" ${masterRulesOn ? 'checked' : ''}>
-                   </div>
-                   ${ruleRows
-                     .map(
-                       ([rk, title, desc]) => `
-                     <div class="sw-row" style="opacity:${masterRulesOn ? '1' : '0.48'}">
-                       <div class="sw-rm">
-                         <div class="sw-t">${esc(title)}</div>
-                         <div class="sw-sub">${esc(desc)}</div>
-                       </div>
-                       <input type="checkbox" class="sw-sw" data-rph-rule="${rk}" ${
-                         rk === 'hardcoreCrisis' ? (cr.hardcoreCrisis ? 'checked' : '') : cr[rk] !== false ? 'checked' : ''
-                       } ${masterRulesOn ? '' : 'disabled'}>
-                     </div>`
-                     )
-                     .join('')}
-                   <div class="sw-row">
-                     <div class="sw-rm">
-                       <div class="sw-t">되풀이되는 지문 자동 억제 (0원)</div>
-                       <div class="sw-sub">최근 답변 8개의 지문에서 반복된 표현을 찾아 다음 답변에서 피하게 합니다</div>
-                     </div>
-                     <input type="checkbox" class="sw-sw" id="rphBridgeAntiRepeat" ${
-                       state.prefs.rpVoiceGuardEnabled !== false ? 'checked' : ''
-                     }>
-                   </div>
+                   ${tuneRow('strictPlot', '긍정편향 끄기 · 뜬금없는 난입 막기', '편의적 구원·성급한 용서·주인공 특례와 맥락 없는 NPC 난입·성관계 중 돌발 사건을 막아요')}
+                   ${tuneRow('hardcoreCrisis', '사건 · 역경 난이도 높이기', '액션·수사·느와르용 · 진행 중 사건에 변수·오판·차질·실질적 피해를 자율 생성해요 (일상·로맨스 방은 꺼 두세요)')}
+                   ${tuneRow('grounded', '내 조종권 · 인지격리 · 설정 한계 지키기', '내 대사·심리 대필과 독심(CCTV·소문 날조, 사소한 단서 비약), 약한 상대에게 억지로 지는 전개를 막아요')}
+                   ${tuneRow('voice', '살아 있는 현대 구어 · AI 상투어 금지', '2020년대 실제 입말을 살리고 서늘한 시선·턱선·흉곽 같은 클리셰, 노년 화법(허허·~하구나), 만화 의성어를 막아요')}
+                   ${tuneRow('antiRepeat', '되풀이되는 지문 줄이기', `최근 답변의 지문에서 여러 번 나온 표현을 찾아, 다음 답변에서는 다르게 쓰도록 알려 줘요 · ${repeats.length ? `지금 찾은 표현: ${esc(repeats.join(', '))}` : '아직 찾은 표현이 없어요'}`)}
+                   ${tuneRow('antiSycophancy', '무지성 착해짐 · 금사빠 · 사과봇 막기', '한 번 자거나 친해졌다고 간·쓸개 다 빼주는 헌신·굴종 모드로 무너지지 않고 고유 자존심과 결함을 지켜요')}
+                   ${tuneRow('feel', '고능한 악감정 · 입체적 본성 살리기', '치졸한 독점욕·모순적 애정·자기혐오 등 캐릭터 본성을 미화하지 않고, 끼니·수면 권유 루틴 치환을 막아요')}
+                   ${tuneRow('erpContinuity', '친밀한 장면 · 서사 연속성 지키기', '정형 신음(큭·흐윽)·낡은 야설어·일상 자동 정사화를 막고, 장면 후에도 성격 급변 없이 앞선 서사를 이어 가요')}
+                   ${tuneRow('cncHeader', '성인 · CNC 선호 알리기', '성인이고 직접 고른 픽션이라는 것과 동의된 비동의(CNC) 선호를 알려요 · 답이 막히면 꺼 두세요')}
+                 </div>
+
+                 <div class="sw-sec-h"><span>글 모양</span></div>
+                 <div class="sw-grp">
+                   ${tuneRow('noQuestionEnd', '질문 · 클리프행어 · 말미 총평 금지', '응답 유도용 물음표·선택지·돌발 훅·마지막 줄 분위기 총평 없이 자연스러운 행동·대화 호흡에서 끊어요')}
+                   ${tuneRow('unitRule', '모든 수치는 아라비아 숫자로 쓰기', '18시 30분 · 287일 동안 · 3번 · 186cm · 45kg 등 모든 숫자를 열여덟 시·이백팔십칠 일처럼 한글로 풀지 않게 해요')}
                    <div class="sw-row">
                      <div class="sw-rm">
                        <div class="sw-t">상황 이미지 태그 규칙</div>
@@ -9205,15 +9230,44 @@ let cogViewMode = 'list'; // list | dossier | graph
                        <option value="off" ${cr.imageRuleMode === 'off' ? 'selected' : ''}>제한 안 함</option>
                      </select>
                    </div>
+                 </div>
+
+                 <div class="sw-sec-h"><span>답변 뒷정리</span></div>
+                 <div class="sw-grp">
+                   ${tuneRow('stripEcho', '답변에 딸려 나온 지침 지우기', '모델이 답변 끝에 기억이나 지침 글을 그대로 따라 쓰면 자동으로 지워요', true)}
+                   ${tuneRow('retryOnFilter', '빈 답변이면 다시 받기', 'API에서 가끔 빈 답이 오면 한 번 더 요청해요', true)}
+                 </div>
+
+                 <div class="sw-sec-h"><span>직접 적기 · 고치기</span></div>
+                 <div class="sw-grp">
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
-                       <div class="sw-t">내가 덧붙이는 공통 지침</div>
-                       <div class="sw-sub">모든 대화방의 서사 보호 블록 끝에 함께 포함됩니다</div>
+                       <div class="sw-t">내가 덧붙이는 지침</div>
+                       <div class="sw-sub">여기에 적으면 어떤 모델로 대화하든 항상 함께 들어가요 (${(tune.commonExtra || '').length.toLocaleString()}자)</div>
                      </div>
-                     <textarea class="sw-inp" id="rphInpCommonExtra" rows="3" placeholder="예: 캐릭터의 독백을 괄호로 따로 빼지 말고 행동과 시선 묘사 안에 녹여 서술할 것.">${esc(
-                       cr.commonExtra || ''
-                     )}</textarea>
+                     <textarea class="sw-inp" id="rphInpCommonExtra" rows="3" placeholder="예: 특정 호칭 고정, 피하고 싶은 말버릇, 서술 밀도 규칙 등을 자유롭게 적어 두세요. ({{user}}, {{char}} 사용 가능)">${esc(tune.commonExtra || '')}</textarea>
                    </div>
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <div class="sw-t">모든 모델에 들어가는 지침 원문</div>
+                       <div class="sw-sub">위 스위치로 켜고 끄는 지침의 실제 글이에요 · 열어서 고칠 수 있어요</div>
+                     </div>
+                     ${edited('common') ? '<span class="sw-sub">직접 수정</span>' : ''}
+                     <button type="button" class="sw-btn" data-rph-tune-edit="common">보기 · 고치기…</button>
+                   </div>
+                 </div>
+
+                 <div class="sw-sec-h"><span>모델마다 따로 들어가는 지침</span></div>
+                 <div class="sw-grp">
+                   ${Object.values(GDS.PROFILES)
+                     .map(
+                       (pr) => `<div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">${esc(pr.shortLabel)}</div><div class="sw-sub">${esc(pr.desc)}</div></div>
+                     ${nowProfile?.id === pr.id ? '<span class="sw-state ok"><i></i>적용 중</span>' : edited(pr.id) ? '<span class="sw-sub">직접 수정</span>' : ''}
+                     <button type="button" class="sw-btn" data-rph-tune-edit="${pr.id}" aria-label="${esc(pr.shortLabel)} 지침 편집">편집…</button>
+                   </div>`
+                     )
+                     .join('')}
                  </div>`
               : bridgeSub === 'notes'
               ? `<div class="sw-sec-h"><span>이 방 전용 노트 (${esc(cleanRoomName)})</span></div>
@@ -9249,6 +9303,24 @@ let cogViewMode = 'list'; // list | dossier | graph
 
                  <div class="sw-sec-h"><span>모든 방 공통 노트</span></div>
                  <div class="sw-grp">
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <div class="sw-t">맨 앞 문구 넣기</div>
+                       <div class="sw-sub">AI에게 보내는 지침의 가장 첫머리에 넣어요</div>
+                     </div>
+                     <input type="checkbox" class="sw-sw" id="rphSwLead" ${state.prefs.bridgeLeadOn ? 'checked' : ''}>
+                   </div>
+                   ${
+                     state.prefs.bridgeLeadOn
+                       ? `<div class="sw-row sw-stack">
+                     <div class="sw-rm">
+                       <div class="sw-t">맨 앞 문구</div>
+                       <div class="sw-sub">직접 고칠 수 있어요 · 비우면 넣지 않아요</div>
+                     </div>
+                     <textarea class="sw-inp" id="rphInpLead" rows="3" placeholder="지침 맨 앞에 넣을 문구를 적어 주세요.">${esc(state.prefs.bridgeLead ?? window.DearestRphOriginals.lead)}</textarea>
+                   </div>`
+                       : ''
+                   }
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
                        <div class="sw-t">상단 기본 노트</div>
@@ -9260,6 +9332,13 @@ let cogViewMode = 'list'; // list | dossier | graph
                    </div>
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
+                       <div class="sw-t">하단 강조 노트</div>
+                       <div class="sw-sub">대화 맨 끝에 한 번 더 붙여 가장 강하게 반영돼요 (${(state.prefs.bridgeBottomForce || '').length.toLocaleString()}자)</div>
+                     </div>
+                     <textarea class="sw-inp" id="rphInpGlobalBottom" rows="3" placeholder="분량, 대사 · 지문 표기법, 내 대사 대신 쓰기 금지 등 꼭 지킬 규칙을 적어 두세요.">${esc(state.prefs.bridgeBottomForce || '')}</textarea>
+                   </div>
+                   <div class="sw-row sw-stack">
+                     <div class="sw-rm">
                        <div class="sw-t">답변 첫머리 고정 (Prefill)</div>
                        <div class="sw-sub">답변을 정해 둔 글자로 시작하게 합니다 (비워 두면 사용 안 함)</div>
                      </div>
@@ -9267,9 +9346,43 @@ let cogViewMode = 'list'; // list | dossier | graph
                        state.prefs.bridgePrefill || ''
                      )}" placeholder="예: * 또는 p.">
                    </div>
+                 </div>
+
+                 <div class="sw-sec-h"><span>백업</span></div>
+                 <div class="sw-grp">
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <div class="sw-t">노트 · 지침 백업</div>
+                       <div class="sw-sub">적어 둔 추가 노트와 수정한 문체 지침을 파일로 저장하거나 불러와요</div>
+                     </div>
+                     <button type="button" class="sw-btn" id="rphBtnNotesExport">백업 저장</button>
+                     <button type="button" class="sw-btn" id="rphBtnNotesImport">백업 복원</button>
+                   </div>
+                   ${sentPreviewRow('노트와 기억이 합쳐진 실제 지침을 확인해요')}
                  </div>`
               : bridgeSub === 'rewrite'
-              ? `<div class="sw-sec-h"><span>직전 AI 답변 1~5단계 정밀 다시 쓰기</span></div>
+              ? `<div class="sw-sec-h"><span>매 턴 자동 다시 쓰기</span></div>
+                 <div class="sw-grp">
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <div class="sw-t">답변 다시 쓰기</div>
+                       <div class="sw-sub">${rwSet.auto ? '켜짐 · 답변을 받은 뒤 아래에서 고른 단계대로 문장·묘사를 새로 써요 · 요청을 한 번 더 보내므로 비용도 그만큼 더 들어요' : '꺼짐 · 평소엔 받은 답을 그대로 두고, 필요할 때만 말풍선 아래 [다시 쓰기]나 아래에서 새로 받아요'}</div>
+                     </div>
+                     <input type="checkbox" class="sw-sw" id="rphSwRwAuto" ${rwSet.auto ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm">
+                       <div class="sw-t">다시 쓸 AI</div>
+                       <div class="sw-sub">자동과 아래 [다시 쓰기]에 함께 쓰여요</div>
+                     </div>
+                     <select class="sw-inp" id="rphSelRwEngine" style="max-width:210px" aria-label="다시 쓸 AI">
+                       <option value="" ${rwSet.engine ? '' : 'selected'}>채팅과 같은 모델</option>
+                       ${L.listSelectableModels(state.prefs, state.secrets).map((m) => `<option value="${esc(m.value)}" ${m.value === rwSet.engine ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}
+                     </select>
+                   </div>
+                   ${sentPreviewRow('AI에게 실제로 전달되는 지난 대화와 지침을 확인해요')}
+                 </div>
+                 <div class="sw-sec-h"><span>방금 답변 다시 쓰기</span></div>
                  <div class="sw-grp">
                    ${
                      !canRewriteLast
@@ -9278,16 +9391,26 @@ let cogViewMode = 'list'; // list | dossier | graph
                             <div class="sw-rm">
                               <div class="sw-t">강도 선택 (마지막 ${lastTurnIdx}턴 / 원래 답변은 이전 버전으로 자동 보존)</div>
                               <div class="sw-sub">${esc((RP.REWRITE_LEVELS.find((x) => x.level === rwPickLevel) || RP.REWRITE_LEVELS[2]).desc)}</div>
+                              <button type="button" class="sw-btn quiet" id="rphBtnRwGuide" aria-expanded="${rwGuideOpen}">${rwGuideOpen ? '단계 설명 접기 ▴' : '1~5단계 비교 ▾'}</button>
                             </div>
                             <div class="rph-rw-grid5">
                               ${RP.REWRITE_LEVELS.map(
                                 (lv) => `
                                 <button type="button" class="rph-rw-lvbtn ${rwPickLevel === lv.level ? 'is-on' : ''}" data-rph-rwlv="${lv.level}">
                                   <strong>${lv.level}단계</strong>
-                                  <span>${esc((lv.shortTitle || lv.name).replace(/^\d단계\s*[·/]\s*/, ''))}</span>
+                                  <span>${esc((lv.shortTitle || lv.name).replace(/^\d+\s*·\s*/, ''))}</span>
                                 </button>`
                               ).join('')}
                             </div>
+                            ${
+                              rwGuideOpen
+                                ? RP.REWRITE_LEVELS.map(
+                                    (lv) => `<button type="button" class="sw-catbtn" data-rph-rwlv="${lv.level}" style="width:100%">
+                                  <div class="sw-rm"><div class="sw-t">${esc(lv.shortTitle)} · ${esc(lv.badge)}</div><div class="sw-sub">${esc(lv.desc)}</div></div>
+                                </button>`
+                                  ).join('')
+                                : ''
+                            }
                             <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
                               ${(RP.REWRITE_HINT_CHIPS || [])
                                 .map(
@@ -9306,6 +9429,39 @@ let cogViewMode = 'list'; // list | dossier | graph
                               <button type="button" class="sw-btn quiet" id="rphBtnOpenLastRewrite">모델 변경해서 다시 쓰기 ›</button>
                             </div>
                           </div>`
+                   }
+                 </div>
+                 <div class="sw-grp" style="margin-top:12px">
+                   <button type="button" class="sw-catbtn" id="rphBtnRwAdv" aria-expanded="${rwAdvOpen}" style="width:100%;padding-left:14px;padding-right:14px">
+                     <div class="sw-rm">
+                       <div class="sw-t">세부 설정 · 참고 자료</div>
+                       <div class="sw-sub">${rwSet.maxTokens ? `최대 ${rwSet.maxTokens.toLocaleString()}토큰` : '길이는 채팅과 같게'} · ${rwSet.contextTurns ? `최근 ${rwSet.contextTurns}개 대화` : '지난 대화는 채팅과 같게'} · ${rwSet.includeMemory ? '장기 기억 포함' : '장기 기억 제외'}</div>
+                     </div>
+                     <span class="sw-chev ${rwAdvOpen ? 'open' : ''}">›</span>
+                   </button>
+                   ${
+                     rwAdvOpen
+                       ? `<div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">읽을 지난 대화</div><div class="sw-sub">함께 보낼 최근 대화 개수 · 비우면 채팅과 같아요</div></div>
+                     <input type="number" class="sw-inp" data-rph-rwset="contextTurns" value="${rwSet.contextTurns || ''}" min="10" max="300" step="10" placeholder="채팅과 같게" style="width:110px" aria-label="읽을 지난 대화 수">
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">보관 중인 장기 기억 함께 보내기</div><div class="sw-sub">이 방의 상황 · 사건 기록 · 인물 · 관계 · 자료집을 함께 전달해요</div></div>
+                     <input type="checkbox" class="sw-sw" data-rph-rwset="includeMemory" ${rwSet.includeMemory ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">작품 소개 · 내 프로필 보내기</div><div class="sw-sub">작품 설정과 내 대화 프로필을 함께 전달해요</div></div>
+                     <input type="checkbox" class="sw-sw" data-rph-rwset="includeStory" ${rwSet.includeStory ? 'checked' : ''}>
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">답변 최대 길이</div><div class="sw-sub">한 번에 받을 최대 토큰 · 비우면 채팅과 같아요</div></div>
+                     <input type="number" class="sw-inp" data-rph-rwset="maxTokens" value="${rwSet.maxTokens || ''}" min="512" max="16384" step="256" placeholder="채팅과 같게" style="width:110px" aria-label="답변 최대 토큰">
+                   </div>
+                   <div class="sw-row">
+                     <div class="sw-rm"><div class="sw-t">창의성</div><div class="sw-sub">0.0 ~ 2.0 · 보통 0.8 ~ 0.95 · 비우면 채팅과 같아요</div></div>
+                     <input type="number" class="sw-inp" data-rph-rwset="temperature" value="${rwSet.temperature ?? ''}" min="0" max="2" step="0.05" placeholder="채팅과 같게" style="width:110px">
+                   </div>`
+                       : ''
                    }
                  </div>`
               : `<div class="sw-sec-h"><span>이전 답변 버전 비교 및 복원</span></div>
@@ -9351,39 +9507,32 @@ let cogViewMode = 'list'; // list | dossier | graph
             savedDraftTxt = (localStorage.getItem(`dearest_draft_${room.id}`) || '').trim();
           } catch (_) {}
         }
-        const allChips =
-          Array.isArray(state.prefs.oocChips) && state.prefs.oocChips.length
-            ? state.prefs.oocChips
-            : RP.DEFAULT_OOC_CHIPS;
-        const cats = ['전체', ...Array.from(new Set(allChips.map((c) => c.cat || '기타')))];
-        const qOoc = oocSearchQ.trim().toLowerCase();
-        const visibleChips = allChips.filter((c) => {
-          if (oocFilterCat !== '전체' && (c.cat || '기타') !== oocFilterCat) return false;
-          if (qOoc && !(c.label || '').toLowerCase().includes(qOoc) && !(c.text || '').toLowerCase().includes(qOoc)) return false;
-          return true;
-        });
-        const activeExtraCnt = (room.extraRules || []).filter((e) => e.enabled !== false && e.content?.trim()).length;
+        const SH = window.DearestRphSheets;
+        const allSnips = SH.snippets(state.prefs);
+        const cats = ['전체', ...new Set(allSnips.map((c) => c.cat || '기타'))];
+        if (!cats.includes(oocFilterCat)) oocFilterCat = '전체';
+        const shownSnips = SH.filterSnippets(allSnips, oocFilterCat, oocSearchQ);
+        const hideOoc = state.prefs.rphHideOoc !== false;
+        const tuneOn = window.DearestRphGuides.tuningOn(state.prefs);
 
         bodyHtml = `
-          <div class="sw-grp" style="margin-bottom:16px">
+          <div class="sw-sec-h"><span>매 턴 자동 전송되는 전체 전개 · 문체 지침</span></div>
+          <div class="sw-grp">
             <div class="sw-row">
               <div class="sw-rm">
-                <div class="sw-t">매 턴 자동 전송 중인 전개 / 문체 지침</div>
-                <div class="sw-sub">서사 보호 ${cr.enabled !== false ? '켜짐' : '꺼짐'} / 방 고정 규칙 ${activeExtraCnt}개 / 이번 턴 숨김 OOC ${
-          room.pendingOoc?.trim() ? '대기 중' : '없음'
-        }</div>
+                <div class="sw-t">전체 전개 · 문체 · 숫자 지침 자동 전송</div>
+                <div class="sw-sub">${
+                  tuneOn
+                    ? '켜짐 · 대화마다 전체 전개·문체·숫자·악감정 지침이 자동으로 함께 전송돼요'
+                    : '꺼짐 · 지금은 전체 전개·문체 지침 자동 전송이 꺼져 있어요 ([문체 다듬기]에서 켤 수 있어요)'
+                }</div>
               </div>
-              <button type="button" class="sw-btn" data-rph-jump="bridge" data-rph-jumpsub="tuning">보정 설정 ›</button>
+              <span class="sw-state ${tuneOn ? 'ok' : ''}"><i></i>${tuneOn ? '자동 전송 중' : '꺼짐'}</span>
+              <button type="button" class="sw-btn" data-rph-jump="bridge" data-rph-jumpsub="tuning">문체 다듬기…</button>
             </div>
           </div>
 
-          <div class="sw-sec-h">
-            <span>쓰던 글 자동 보관 및 도우미</span>
-            <div style="display:flex;gap:6px">
-              <button type="button" class="sw-btn" id="rphWritePolishInTalk">입력창 글 다듬기 (RP 상담)</button>
-              <button type="button" class="sw-btn" id="rphWriteExtractOoc">입력창 (OOC: …) 숨김 분리</button>
-            </div>
-          </div>
+          <div class="sw-sec-h"><span>쓰던 글 자동 보관</span><span class="sw-sub">쓰는 동안 이 브라우저에 자동 보관</span></div>
           <div class="sw-grp">
             ${
               savedDraftTxt
@@ -9412,75 +9561,76 @@ let cogViewMode = 'list'; // list | dossier | graph
             }
           </div>
 
-          <div class="sw-sec-h"><span>말풍선에 안 보이게 보내기 (이번 턴 숨김 OOC)</span></div>
+          <div class="sw-sec-h" style="flex-wrap:wrap;gap:8px">
+            <span>이번 턴에만 덧붙이는 문구 (상용구)</span>
+            <span style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="sw-btn" id="rphWritePolishInTalk">입력창 글 다듬기</button>
+              <button type="button" class="sw-btn" id="rphWriteExtractOoc">입력창 OOC 숨기기</button>
+              <button type="button" class="sw-btn" id="rphSnipNew">새 상용구</button>
+            </span>
+          </div>
+          <div class="sw-grp">
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">말풍선에 안 보이게 넣기</div>
+                <div class="sw-sub">아래 상용구를 [입력창에 붙이기] 했을 때 내 말풍선에는 안 보이고 AI만 읽게 붙여요</div>
+              </div>
+              <input type="checkbox" class="sw-sw" data-rph-oocopt="rphHideOoc" aria-label="말풍선에 안 보이게 넣기" ${hideOoc ? 'checked' : ''}>
+            </div>
+            <div class="sw-row">
+              <div class="sw-rm">
+                <div class="sw-t">직접 쓴 (OOC: …) 줄도 자동으로 숨기기</div>
+                <div class="sw-sub">입력창에 (OOC: …)라고 직접 쓴 줄도 보낼 때 말풍선에서 안 보이게 바꿔요</div>
+              </div>
+              <input type="checkbox" class="sw-sw" data-rph-oocopt="rphAutoHideSend" aria-label="직접 쓴 OOC 줄도 자동으로 숨기기" ${state.prefs.rphAutoHideSend !== false ? 'checked' : ''}>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0">
+            <div class="rph-cap-chips">
+              ${cats
+                .map((ct) => `<button type="button" class="rph-cap-chip ${oocFilterCat === ct ? 'is-on' : ''}" data-ooc-cat="${esc(ct)}">${esc(ct)}</button>`)
+                .join('')}
+            </div>
+            <input type="search" class="sw-inp" id="rphInpOocSearch" value="${esc(oocSearchQ)}" placeholder="상용구 제목 · 내용 찾기" style="flex:1;min-width:150px">
+          </div>
+          <div class="sw-grp">
+            ${
+              shownSnips
+                .map((sn) => {
+                  const text = SH.snippetPreview(sn);
+                  return `
+              <div class="sw-row sw-stack">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <div class="sw-rm">
+                    <div class="sw-t">${esc(sn.title)}</div>
+                    <div class="sw-sub">${esc(sn.cat || '기타')}${hideOoc && sn.body.startsWith('[//]:') ? ' · 말풍선 숨김' : ''} · ${esc(text.slice(0, 90))}${text.length > 90 ? '…' : ''}</div>
+                  </div>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap">
+                    <button type="button" class="sw-btn pri" data-snip-use="${esc(sn.id)}">입력창에 붙이기</button>
+                    <button type="button" class="sw-btn" data-snip-copy="${esc(sn.id)}">복사</button>
+                    <button type="button" class="sw-btn" data-snip-edit="${esc(sn.id)}">편집</button>
+                    <button type="button" class="sw-btn" data-snip-every="${esc(sn.id)}">매 턴 고정</button>
+                  </div>
+                </div>
+              </div>`;
+                })
+                .join('') ||
+              `<div class="sw-row"><div class="sw-rm"><div class="sw-t">${allSnips.length ? '검색어와 일치하는 상용구가 없어요' : '등록된 상용구가 없어요'}</div><div class="sw-sub">${allSnips.length ? '다른 검색어로 찾거나 필터를 비워 보세요' : '자주 덧붙이는 OOC 지시나 문구를 저장해 두면 한 번에 붙일 수 있어요'}</div></div></div>`
+            }
+          </div>
+
+          <div class="sw-sec-h"><span>다음 메시지에만 몰래 보낼 지시</span></div>
           <div class="sw-grp">
             <div class="sw-row sw-stack">
-              <div class="sw-sub">여기에 적어 두면 <b>내 채팅 말풍선에는 노출되지 않고</b> 다음 메시지를 보낼 때 AI만 읽은 뒤 자동으로 비워집니다.</div>
+              <div class="sw-sub">말풍선에는 보이지 않고, 다음 메시지를 보낼 때 AI만 읽은 뒤 자동으로 비워집니다.</div>
               <textarea class="sw-inp" id="rphInpPendingOoc" rows="3" placeholder="예: 사건을 급하게 넘기지 말고 방금 내 말에 당황해 시선을 피하는 반응과 대사 위주로 이어 주세요.">${esc(
                 room.pendingOoc || ''
               )}</textarea>
               ${
                 room.pendingOoc?.trim()
-                  ? `<div style="display:flex;justify-content:flex-end"><button type="button" class="sw-btn danger" id="rphBtnClearPendingOoc">예약된 숨김 지시문 비우기</button></div>`
+                  ? `<div style="display:flex;justify-content:flex-end"><button type="button" class="sw-btn danger" id="rphBtnClearPendingOoc">비우기</button></div>`
                   : ''
               }
-            </div>
-          </div>
-
-          <div class="sw-sec-h" style="flex-wrap:wrap;gap:8px">
-            <span>자주 쓰는 문구 (상용구)</span>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <input type="search" class="sw-inp" id="rphInpOocSearch" value="${esc(oocSearchQ)}" placeholder="문구 검색…" style="width:136px;height:26px;padding:2px 8px">
-              <div class="rph-cap-chips">
-                ${cats
-                  .map(
-                    (ct) =>
-                      `<button type="button" class="rph-cap-chip ${oocFilterCat === ct ? 'is-on' : ''}" data-ooc-cat="${esc(
-                        ct
-                      )}">${esc(ct)}</button>`
-                  )
-                  .join('')}
-              </div>
-            </div>
-          </div>
-          <div class="sw-grp">
-            ${visibleChips
-              .map(
-                (ch, idx) => `
-              <div class="sw-row sw-stack">
-                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                  <div style="display:flex;align-items:center;gap:6px">
-                    <span class="sw-val" style="padding:1px 7px;border-radius:9999px;background:var(--sw-elev2);font-weight:600">${esc(
-                      ch.cat || '기타'
-                    )}</span>
-                    <strong class="sw-t">${esc(ch.label)}</strong>
-                  </div>
-                  <div style="display:flex;gap:5px;flex-wrap:wrap">
-                    <button type="button" class="sw-btn pri" data-ooc-apply="${idx}">이번 턴 숨김 적용</button>
-                    <button type="button" class="sw-btn" data-ooc-every="${idx}">매 턴 고정 추가</button>
-                    <button type="button" class="sw-btn" data-ooc-paste="${idx}">입력창에 붙이기</button>
-                    ${
-                      String(ch.id || '').startsWith('usr_')
-                        ? `<button type="button" class="sw-btn danger" data-ooc-del="${esc(ch.id)}">삭제</button>`
-                        : ''
-                    }
-                  </div>
-                </div>
-                <div class="sw-sub">${esc(ch.text)}</div>
-              </div>`
-              )
-              .join('')}
-          </div>
-
-          <div class="sw-sec-h"><span>새 상용구 추가</span></div>
-          <div class="sw-grp">
-            <div class="sw-row sw-stack">
-              <div style="display:flex;gap:6px">
-                <input class="sw-inp" id="rphNewOocCat" placeholder="분류 (예: 전개)" style="width:110px">
-                <input class="sw-inp" id="rphNewOocLbl" placeholder="제목 (예: 장면 호흡 늦추기)" style="flex:1">
-                <button type="button" class="sw-btn pri" id="rphBtnSaveNewOoc">추가</button>
-              </div>
-              <textarea class="sw-inp" id="rphNewOocTxt" rows="2" placeholder="자주 덧붙일 지시문이나 문구 내용"></textarea>
             </div>
           </div>`;
       }
@@ -10291,7 +10441,7 @@ let cogViewMode = 'list'; // list | dossier | graph
                        <div class="sw-sub">최근 AI 답변 8개의 지문에서 3회 이상 반복된 구절을 자동 탐지해 다음 답변에서 다른 표현을 쓰도록 유도합니다</div>
                      </div>
                      <input type="checkbox" class="sw-sw" id="rphSetVoiceGuard" ${
-                       state.prefs.rpVoiceGuardEnabled !== false ? 'checked' : ''
+                       GDS.tuningOf(state.prefs).antiRepeat !== false ? 'checked' : ''
                      }>
                    </div>
                  </div>
@@ -10391,6 +10541,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             )}px;height:${Math.round(rphWinPos.height)}px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);margin:0"`
           : '';
 
+      const typing = typedSinceCollect();
       openModal(`
         <div class="rph-sw-shell ${isRphDark ? 'is-dark' : ''} ${rphWinPos ? 'is-placed' : ''}" id="rphStudioShell" data-rph-theme="${esc(
           rphThemeKey
@@ -10534,6 +10685,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         }
       );
 
+      typing();
       const setVerSaved = (label = '자동 저장됨') => {
         saveStateText = label;
         const el = $('rphLiveVerText');
@@ -10565,6 +10717,7 @@ let cogViewMode = 'list'; // list | dossier | graph
 
       const collectRphDraft = async ({ updateRoomUi = false } = {}) => {
         clearTimeout(autoSaveTimer);
+        document.querySelectorAll('#rphStudioShell input, #rphStudioShell textarea').forEach((el) => { el._collected = el.value; });
         let prefsDirty = false;
         const memState = () => JSON.stringify([room.rpMemory, room.lorebook, room.characterSlots, room.extraRules, room.rpFlags]);
         const memWas = memState();
@@ -10604,11 +10757,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             }
           }
           if (touched('rphSwCommonRules')) {
-            state.prefs.commonRules = {
-              ...L.DEFAULT_COMMON_RULES_CFG,
-              ...(state.prefs.commonRules || {}),
-              enabled: $('rphSwCommonRules').checked,
-            };
+            GDS.switchTuning(state.prefs, $('rphSwCommonRules').checked);
             prefsDirty = true;
           }
         } else if (curTab === 'memory') {
@@ -10783,16 +10932,12 @@ let cogViewMode = 'list'; // list | dossier | graph
           syncThreadsDraftFromDom();
         } else if (curTab === 'bridge') {
           if (bridgeSub === 'tuning') {
-            const nextCr = { ...L.DEFAULT_COMMON_RULES_CFG, ...(state.prefs.commonRules || {}) };
-            if ($('rphTuneMaster')) nextCr.enabled = $('rphTuneMaster').checked;
-            document.querySelectorAll('[data-rph-rule]').forEach((chk) => {
-              nextCr[chk.dataset.rphRule] = chk.checked;
-            });
-            if ($('rphSelImgRule')) nextCr.imageRuleMode = $('rphSelImgRule').value;
-            if ($('rphInpCommonExtra')) nextCr.commonExtra = $('rphInpCommonExtra').value;
-            state.prefs.commonRules = nextCr;
-            if ($('rphSelTuningMode')) state.prefs.tuningMode = $('rphSelTuningMode').value;
-            if ($('rphBridgeAntiRepeat')) state.prefs.rpVoiceGuardEnabled = $('rphBridgeAntiRepeat').checked;
+            const patch = {};
+            document.querySelectorAll('[data-rph-tune]').forEach((chk) => { patch[chk.dataset.rphTune] = chk.checked; });
+            if ($('rphInpCommonExtra')) patch.commonExtra = $('rphInpCommonExtra').value;
+            if ($('rphSelTuningMode')) patch.mode = $('rphSelTuningMode').value;
+            GDS.setTuning(state.prefs, patch);
+            if ($('rphSelImgRule')) state.prefs.commonRules.imageRuleMode = $('rphSelImgRule').value;
             prefsDirty = true;
           } else if (bridgeSub === 'notes') {
             if ($('rphInpRoomSheet')) room.roomSheet = $('rphInpRoomSheet').value;
@@ -10802,12 +10947,30 @@ let cogViewMode = 'list'; // list | dossier | graph
               state.prefs.bridgeTopNote = $('rphInpGlobalTopNote').value;
               prefsDirty = true;
             }
+            for (const [id, key] of [['rphInpGlobalBottom', 'bridgeBottomForce'], ['rphInpLead', 'bridgeLead']]) {
+              if ($(id)) {
+                state.prefs[key] = $(id).value;
+                prefsDirty = true;
+              }
+            }
+            if ($('rphSwLead')) state.prefs.bridgeLeadOn = $('rphSwLead').checked;
             if ($('rphInpGlobalPrefill')) {
               state.prefs.bridgePrefill = $('rphInpGlobalPrefill').value;
               prefsDirty = true;
             }
           } else if (bridgeSub === 'rewrite') {
             if ($('rphInpRwDirInline')) rwDirDraft = $('rphInpRwDirInline').value;
+            const next = { ...(state.prefs.rpRewrite || {}), level: rwPickLevel };
+            if ($('rphSwRwAuto')) next.auto = $('rphSwRwAuto').checked;
+            if ($('rphSelRwEngine')) next.engine = $('rphSelRwEngine').value;
+            const LIMIT = { contextTurns: [10, 300], maxTokens: [512, 16384], temperature: [0, 2] };
+            document.querySelectorAll('[data-rph-rwset]').forEach((el) => {
+              const k = el.dataset.rphRwset;
+              if (el.type === 'checkbox') next[k] = el.checked;
+              else next[k] = el.value.trim() === '' ? (k === 'temperature' ? null : 0) : Math.max(LIMIT[k][0], Math.min(LIMIT[k][1], Number(el.value) || 0));
+            });
+            state.prefs.rpRewrite = next;
+            prefsDirty = true;
           }
         } else if (curTab === 'write') {
           if ($('rphInpPendingOoc')) room.pendingOoc = $('rphInpPendingOoc').value.trim();
@@ -10839,7 +11002,7 @@ let cogViewMode = 'list'; // list | dossier | graph
             prefsDirty = true;
           }
           if ($('rphSetVoiceGuard')) {
-            state.prefs.rpVoiceGuardEnabled = $('rphSetVoiceGuard').checked;
+            GDS.setTuning(state.prefs, { antiRepeat: $('rphSetVoiceGuard').checked });
             prefsDirty = true;
           }
         }
@@ -11632,21 +11795,64 @@ let cogViewMode = 'list'; // list | dossier | graph
       }
 
       if (curTab === 'bridge') {
-        $('rphTuneMaster')?.addEventListener('change', async () => {
-          await collectRphDraft({ updateRoomUi: true });
-          paintRph();
-        });
-        document
-          .querySelectorAll('[data-rph-rule], #rphSelTuningMode, #rphSelImgRule, #rphBridgeAntiRepeat')
-          .forEach((el) => {
-            el.addEventListener('change', async () => {
-              await collectRphDraft({ updateRoomUi: true });
-            });
+        document.querySelectorAll('[data-rph-tune], #rphSelTuningMode, #rphSelImgRule, #rphSwLead, #rphSwRwAuto, #rphSelRwEngine, [data-rph-rwset]').forEach((el) => {
+          el.addEventListener('change', async () => {
+            await collectRphDraft({ updateRoomUi: true });
+            if (['rphSelTuningMode', 'rphSwLead', 'rphSwRwAuto'].includes(el.id) || el.dataset.rphRwset) paintRph();
           });
-        document.querySelectorAll('[data-rph-rwlv]').forEach((b) => {
+        });
+        document.querySelectorAll('[data-rph-tune-edit]').forEach((b) => {
           b.onclick = async () => {
             await collectRphDraft();
+            window.DearestRphSheets.openTuning(b.dataset.rphTuneEdit, () => paintRph());
+          };
+        });
+        document.querySelectorAll('[data-rph-sentpreview]').forEach((b) => {
+          b.onclick = async () => {
+            await collectRphDraft({ updateRoomUi: true });
+            curTab = 'check';
+            expandedPreviewKey = 'full_xml';
+            paintRph();
+            document.querySelector('[data-rph-preview="full_xml"]')?.scrollIntoView({ block: 'start' });
+          };
+        });
+        $('rphBtnNotesExport')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          downloadBlobFile(JSON.stringify(window.DearestRphSheets.exportNotes(), null, 2), `RP도우미_채팅모델_추가노트_${Date.now()}.json`);
+          toast('추가 노트 · 문체 지침 백업 파일을 저장했어요. (API 키는 포함되지 않아요)');
+        });
+        $('rphBtnNotesImport')?.addEventListener('click', () => {
+          const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,application/json' });
+          inp.onchange = async () => {
+            const file = inp.files?.[0];
+            if (!file) return;
+            try {
+              if (file.size > 10 * 1024 * 1024) throw new Error('10MB보다 큰 파일이에요.');
+              const changed = window.DearestRphSheets.importNotes(JSON.parse(await file.text()));
+              await savePrefs();
+              for (const r of changed) await S.saveRoom(r);
+              paintRph();
+              toast('추가 노트 · 문체 지침 백업을 불러왔어요.');
+            } catch (err) {
+              toast(`불러오지 못했어요: ${err.message}`, 'err', 5000);
+            }
+          };
+          inp.click();
+        });
+        $('rphBtnRwGuide')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          rwGuideOpen = !rwGuideOpen;
+          paintRph();
+        });
+        $('rphBtnRwAdv')?.addEventListener('click', async () => {
+          await collectRphDraft();
+          rwAdvOpen = !rwAdvOpen;
+          paintRph();
+        });
+        document.querySelectorAll('[data-rph-rwlv]').forEach((b) => {
+          b.onclick = async () => {
             rwPickLevel = Number(b.dataset.rphRwlv) || 3;
+            await collectRphDraft();
             paintRph();
           };
         });
@@ -11689,7 +11895,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           const tIdx = (room.turns || []).length - 1;
           if (tIdx < 0) return;
           const dir = ($('rphInpRwDirInline')?.value || rwDirDraft || '').trim();
-          const kitText = RP.buildManualRewriteKit({ story, room, persona, turnIndex: tIdx, level: rwPickLevel, direction: dir });
+          const kitText = RP.buildManualRewriteKit({ story, room, persona, prefs: state.prefs, turnIndex: tIdx, level: rwPickLevel, direction: dir });
           try { await navigator.clipboard.writeText(kitText); } catch (_) {}
           openModal(`
             <div class="modal-sheet wide" style="max-width:580px">
@@ -11751,16 +11957,14 @@ let cogViewMode = 'list'; // list | dossier | graph
       }
 
       if (curTab === 'write') {
-        const allChips =
-          Array.isArray(state.prefs.oocChips) && state.prefs.oocChips.length
-            ? state.prefs.oocChips
-            : RP.DEFAULT_OOC_CHIPS;
-        const qOoc = oocSearchQ.trim().toLowerCase();
-        const visibleChips = allChips.filter((c) => {
-          if (oocFilterCat !== '전체' && (c.cat || '기타') !== oocFilterCat) return false;
-          if (qOoc && !(c.label || '').toLowerCase().includes(qOoc) && !(c.text || '').toLowerCase().includes(qOoc)) return false;
-          return true;
-        });
+        const SH = window.DearestRphSheets;
+        const OOC = window.DearestRphOriginals.ooc;
+        const snipOf = (id) => SH.snippets(state.prefs).find((x) => x.id === id);
+        const fillChat = (text) => {
+          const inp = $('chatInput');
+          inp.value = text;
+          inp.dispatchEvent(new Event('input'));
+        };
 
         $('rphWritePolishInTalk')?.addEventListener('click', async () => {
           await collectRphDraft();
@@ -11777,27 +11981,14 @@ let cogViewMode = 'list'; // list | dossier | graph
             toast('채팅 입력창에 작성 중인 글이 없습니다.', 'warn');
             return;
           }
-          const extracted = [];
-          const rest = cur
-            .replace(/^\s*[\[(（]?\s*OOC\s*[:：\-]\s*([^\n\])）]+)[\])）]?\s*$/gim, (_, body) => {
-              if (body?.trim()) extracted.push(body.trim());
-              return '';
-            })
-            .replace(/\n{3,}/g, '\n\n')
-            .trim();
-          if (!extracted.length) {
-            toast('입력창에서 `(OOC: …)` 형식의 줄을 찾지 못했습니다.', 'warn');
+          let next = OOC.normalize(cur, { convertVisibleOoc: true });
+          if (next === cur && !cur.includes('[//]: #') && !/["“”*]/.test(cur)) next = OOC.hide(cur);
+          if (next === cur) {
+            toast('이미 말풍선 숨김 형식이거나 변환할 (OOC: …) 줄이 없어요.', 'warn');
             return;
           }
-          if (inp) {
-            inp.value = rest;
-            inp.dispatchEvent(new Event('input'));
-          }
-          room.pendingOoc = [room.pendingOoc, ...extracted].filter(Boolean).join('\n');
-          await S.saveRoom(room);
-          renderActiveChatRoom();
-          paintRph();
-          toast(`OOC 지시문 ${extracted.length}줄을 말풍선 숨김 영역으로 분리했습니다.`);
+          fillChat(next);
+          toast('입력창의 OOC 지시문을 말풍선에 안 보이게 바꿨어요.');
         });
 
         $('rphDraftRestore')?.addEventListener('click', async () => {
@@ -11860,69 +12051,58 @@ let cogViewMode = 'list'; // list | dossier | graph
           paintRph();
           toast('예약된 숨김 지시문을 비웠습니다.');
         });
-        document.querySelectorAll('[data-ooc-apply]').forEach((b) => {
-          b.onclick = async () => {
-            const ch = visibleChips[Number(b.dataset.oocApply)];
-            if (!ch) return;
-            const cur = ($('rphInpPendingOoc')?.value || room.pendingOoc || '').trim();
-            room.pendingOoc = cur && !cur.includes(ch.text) ? `${cur}\n${ch.text}` : ch.text;
-            await S.saveRoom(room);
-            renderActiveChatRoom();
+        document.querySelectorAll('[data-rph-oocopt]').forEach((el) => {
+          el.addEventListener('change', async () => {
+            state.prefs[el.dataset.rphOocopt] = el.checked;
+            await savePrefs();
+            await collectRphDraft();
             paintRph();
-            toast(`「${ch.label}」 문구를 이번 턴 숨김 지시문으로 적용했습니다.`);
+          });
+        });
+        document.querySelectorAll('[data-snip-use]').forEach((b) => {
+          b.onclick = async () => {
+            const sn = snipOf(b.dataset.snipUse);
+            const text = SH.snippetForUse(state.prefs, sn);
+            fillChat(OOC.append($('chatInput').value, text));
+            toast(text.startsWith('[//]:') ? `‘${sn.title}’ 지시문을 말풍선에 안 보이게 붙였어요.` : `‘${sn.title}’ 문구를 입력창에 붙였어요.`);
+            if (window.innerWidth > 768) return;
+            await collectRphDraft();
+            window.removeEventListener('keydown', onRphKeyDown);
+            closeModal();
+            $('chatInput').focus({ preventScroll: true });
           };
         });
-        document.querySelectorAll('[data-ooc-every]').forEach((b) => {
+        document.querySelectorAll('[data-snip-copy]').forEach((b) => {
           b.onclick = async () => {
-            const ch = visibleChips[Number(b.dataset.oocEvery)];
-            if (!ch) return;
+            try {
+              await navigator.clipboard.writeText(SH.snippetForUse(state.prefs, snipOf(b.dataset.snipCopy)));
+              toast('상용구를 복사했어요.');
+            } catch (_) {
+              toast('복사하지 못했어요.', 'err');
+            }
+          };
+        });
+        const editSnip = async (id) => {
+          await collectRphDraft();
+          SH.openSnippet(id, () => paintRph());
+        };
+        document.querySelectorAll('[data-snip-edit]').forEach((b) => {
+          b.onclick = () => editSnip(b.dataset.snipEdit);
+        });
+        $('rphSnipNew')?.addEventListener('click', () => editSnip(''));
+        document.querySelectorAll('[data-snip-every]').forEach((b) => {
+          b.onclick = async () => {
+            const sn = snipOf(b.dataset.snipEvery);
+            const text = SH.snippetPreview(sn);
             room.extraRules = room.extraRules || [];
-            if (!room.extraRules.some((e) => e.content === ch.text)) {
-              room.extraRules.push({ id: S.uid('ex'), title: ch.label, content: ch.text, retentionTurns: 0, enabled: true });
+            if (!room.extraRules.some((e) => e.content === text)) {
+              room.extraRules.push({ id: S.uid('ex'), title: sn.title, content: text, retentionTurns: 0, enabled: true });
               await S.saveRoom(room);
               renderActiveChatRoom();
               paintRph();
             }
-            toast(`「${ch.label}」 문구를 이 방의 매 턴 고정 규칙으로 추가했습니다.`);
+            toast(`‘${sn.title}’ 문구를 이 방의 매 턴 고정 규칙으로 추가했습니다.`);
           };
-        });
-        document.querySelectorAll('[data-ooc-paste]').forEach((b) => {
-          b.onclick = async () => {
-            const ch = visibleChips[Number(b.dataset.oocPaste)];
-            if (!ch) return;
-            await collectRphDraft();
-            window.removeEventListener('keydown', onRphKeyDown);
-            closeModal();
-            const inp = $('chatInput');
-            if (inp) {
-              const cur = inp.value.trim();
-              inp.value = cur ? `${cur}\n(OOC: ${ch.text})` : `(OOC: ${ch.text})`;
-              inp.dispatchEvent(new Event('input'));
-              inp.focus();
-            }
-            toast('채팅 입력창에 문구를 붙였습니다.');
-          };
-        });
-        document.querySelectorAll('[data-ooc-del]').forEach((b) => {
-          b.onclick = async () => {
-            state.prefs.oocChips = allChips.filter((x) => x.id !== b.dataset.oocDel);
-            await savePrefs();
-            paintRph();
-          };
-        });
-        $('rphBtnSaveNewOoc')?.addEventListener('click', async () => {
-          const cat = ($('rphNewOocCat')?.value || '').trim() || '내 상용구';
-          const label = ($('rphNewOocLbl')?.value || '').trim();
-          const text = ($('rphNewOocTxt')?.value || '').trim();
-          if (!label || !text) {
-            toast('상용구 제목과 내용을 모두 입력해 주세요.', 'warn');
-            return;
-          }
-          state.prefs.oocChips = [...allChips, { id: `usr_${Date.now().toString(36)}`, cat, label, text }];
-          await savePrefs();
-          oocFilterCat = '전체';
-          paintRph();
-          toast(`「${label}」 상용구를 추가했습니다.`);
         });
       }
 
@@ -12924,7 +13104,7 @@ let cogViewMode = 'list'; // list | dossier | graph
               ${RP.REWRITE_LEVELS.map(
                 (lv) => `
                 <label class="sub-card" style="padding:10px 12px;cursor:pointer;flex-direction:row;align-items:flex-start;gap:9px">
-                  <input type="radio" name="rwLv" value="${lv.level}" ${lv.level === 3 ? 'checked' : ''} style="margin-top:3px">
+                  <input type="radio" name="rwLv" value="${lv.level}" ${lv.level === RP.rewriteSetup(state.prefs).level ? 'checked' : ''} style="margin-top:3px">
                   <div>
                     <strong style="font-size:13px">${esc(lv.name)}</strong>
                     <div class="sub small">${esc(lv.desc)}</div>
@@ -12953,7 +13133,7 @@ let cogViewMode = 'list'; // list | dossier | graph
               ${models
                 .map(
                   (m) =>
-                    `<option value="${esc(m.value)}" ${m.value === state.prefs.activeModel ? 'selected' : ''}>${esc(m.label)}${
+                    `<option value="${esc(m.value)}" ${m.value === (RP.rewriteSetup(state.prefs).engine || state.prefs.activeModel) ? 'selected' : ''}>${esc(m.label)}${
                       m.hasKey ? ' ✓' : ' (키 미등록)'
                     }</option>`
                 )
@@ -13325,7 +13505,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         const autoMemOn = p.rpAutoEnabled !== false;
         const autoCycleDisp = Math.max(2, Number(p.rpAutoEveryTurns) || 10);
         const rawTurnsDisp = Math.max(1, Number(p.recentRawTurns) || 6);
-        const crOn = (p.commonRules?.enabled ?? true) !== false;
+        const crOn = window.DearestRphGuides.tuningOn(p);
 
         paneHtml = `
           <div class="hig-sec-group">
@@ -13760,11 +13940,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           renderSettings();
         });
         $('stCommonRulesToggle')?.addEventListener('change', async (e) => {
-          p.commonRules = {
-            ...L.DEFAULT_COMMON_RULES_CFG,
-            ...(p.commonRules || {}),
-            enabled: e.target.checked,
-          };
+          window.DearestRphGuides.switchTuning(p, e.target.checked);
           await savePrefs();
         });
         $('stShowSitImg')?.addEventListener('change', async (e) => {
@@ -16546,7 +16722,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         return;
       }
       hideSlashAutocomplete();
-      const txt = chatInp.value.trim();
+      const txt = hideOocLines(chatInp.value.trim());
       if (!txt) return;
       const onStarted = () => {
         try { localStorage.removeItem(`dearest_draft_${state.activeRoomId}`); } catch (_) {}
@@ -16734,7 +16910,7 @@ let cogViewMode = 'list'; // list | dossier | graph
           return;
         }
         t.user = t.user || {};
-        t.user.content = val;
+        t.user.content = hideOocLines(val);
         state.editingMsg = null;
         await reconcileMemory(room, ti, 'edit_user');
         await S.saveRoom(room);
@@ -18367,7 +18543,6 @@ let cogViewMode = 'list'; // list | dossier | graph
     state.prefs.commonRules = {
       ...L.DEFAULT_COMMON_RULES_CFG,
       ...(state.prefs.commonRules || {}),
-      ruleDensity: 'smart',
     };
     await savePrefs();
     L.fetchOpenRouterCatalog?.({ force: true }).catch(() => {});
@@ -18389,7 +18564,7 @@ let cogViewMode = 'list'; // list | dossier | graph
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.12')
+        .register('./sw.js?v=5.5.13')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

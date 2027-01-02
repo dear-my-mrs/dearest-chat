@@ -16,7 +16,7 @@ const selects = async (api) => (await api.log()).filter(isSelect);
 const candidatesOf = (r) => JSON.parse([r.body.messages.at(-1).content].flat().map((c) => c.text ?? c).join(''));
 
 test('AI가 고르기: 상한에 밀려 빠진 기억을 AI가 고르고 다음 요청에 담는다', async ({ page }) => {
-  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: memory() }, prefs: { ...full, rpRecallMode: 'both' } });
+  const api = await openApp(page, { turns: makeTurns(40), room: { rpMemory: memory() }, prefs: { ...full, rpRecallMode: 'both', rphTuning: { mode: 'off' } } });
   await enterRoom(page);
   await send(page, '창가에 앉았다.');
   await idle(page);

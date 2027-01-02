@@ -20,7 +20,7 @@ async function requestFor(page, api, text) {
 
 for (const model of ['google/gemini-4-carbon', 'google/gemini-4-carbon:flex']) {
   test(`기억이 상한을 넘어도 인물 신상과 확정 사실은 먼저 보낸다 (${model.split('/')[1]})`, async ({ page }) => {
-    const api = await openApp(page, { turns: makeTurns(TOTAL), room: { rpMemory: memory() }, prefs: { ...full(50000), activeModel: `openrouter:${model}` } });
+    const api = await openApp(page, { turns: makeTurns(TOTAL), room: { rpMemory: memory() }, prefs: { ...full(50000), rphTuning: { mode: 'off' }, activeModel: `openrouter:${model}` } });
     await enterRoom(page);
     const all = await requestFor(page, api, '문을 열고 들어갔다.');
     expect(all).toContain('클로이: 앞집에 사는 아이, 세 살');

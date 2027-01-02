@@ -202,6 +202,32 @@
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
+  // 예전 설정에서 처음 한 번 옮긴다. 켜고 끈 뜻을 그대로 둔다
+  function migrateTuning(p) {
+    if (p.rphTuning) return false;
+    const old = p.commonRules || {};
+    const t = { mode: old.enabled === false ? 'off' : p.tuningMode === 'qwen' ? 'other' : p.tuningMode || 'auto' };
+    if (clean(old.commonExtra)) t.commonExtra = old.commonExtra;
+    if (old.hardcoreCrisis) t.hardcoreCrisis = true;
+    if (p.rpVoiceGuardEnabled === false) t.antiRepeat = false;
+    if (old.roleBoundary === false) t.grounded = false;
+    if (old.progressionEnding === false) t.noQuestionEnd = t.strictPlot = false;
+    if (old.proseHygiene === false) t.voice = false;
+    if (old.authorOocConsistency === false) t.antiSycophancy = t.feel = false;
+    if (old.adultPacing === false) t.erpContinuity = false;
+    p.rphTuning = t;
+    for (const k of ['tuningMode', 'tuningOverrides', 'rpVoiceGuardEnabled']) delete p[k];
+    return true;
+  }
+  function setTuning(p, patch) {
+    const was = p.rphTuning || {};
+    p.rphTuning = { ...was, ...patch };
+    if (patch.mode === 'off' && was.mode !== 'off') p.rphTuning.lastMode = was.mode || 'auto';
+    if (patch.mode) p.commonRules = { ...(p.commonRules || {}), enabled: patch.mode !== 'off' };
+  }
+  const tuningOn = (p) => tuningOf(p).mode !== 'off';
+  const switchTuning = (p, on) => on !== tuningOn(p) && setTuning(p, { mode: on ? p.rphTuning?.lastMode || 'auto' : 'off' });
+
   // 답변에 함께 보내는 보정 글. family는 지금 모델의 계열, draft는 다시 쓰기용
   function tuningBlocks(p, { family = 'generic', draft = false, limit = {} } = {}) {
     const t = { ...tuningOf(p), ...limit };
@@ -277,6 +303,10 @@
     PROFILES,
     TUNE,
     tuningOf,
+    migrateTuning,
+    setTuning,
+    tuningOn,
+    switchTuning,
     tuningBlocks,
     tuningPair,
     profileDefault,

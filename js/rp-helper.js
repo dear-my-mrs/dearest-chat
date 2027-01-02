@@ -25,68 +25,17 @@
     claude: 'https://claude.ai/new',
   };
 
-  // 기본 숨김 OOC 상용구 11종 (원본 DEFAULT_SNIPPETS 1:1)
-  const DEFAULT_OOC_CHIPS = [
-    { id: 'sn_1', cat: '전개', label: '장면 호흡 늦추기', text: '사건을 급하게 넘기거나 요약하지 말고, 지금 공간의 공기·물리적 동선·대화의 여백을 인과대로 밀도 있게 이어 주세요.' },
-    { id: 'sn_2', cat: '전개', label: '제3자 개입 없이 두 사람만', text: '외부 인물이나 갑작스러운 연락·돌발 사건을 들이지 말고 오직 지금 자리에 있는 인물의 대화와 감정선에만 집중해 주세요.' },
-    { id: 'sn_3', cat: '전개', label: '시간 스킵 / 클리프행어 금지', text: '시간을 임의로 건너뛰거나 응답 유도용 질문·선택지·클리프행어로 맺지 말고, 내 직전 언행이 부른 자연스러운 행동·대화 호흡에서 멈춰 주세요.' },
-    { id: 'sn_4', cat: '문체', label: '클리셰 빼고 구체적 행동 묘사', text: '추상적 감정 해설이나 서늘한 시선·턱선·흉곽 같은 AI 상투어 대신, 지금 장면의 사물·거리·구체적 행동·침묵으로 감정을 보여 주세요.' },
-    { id: 'sn_5', cat: '감정', label: '고능한 악감정 / 모순적 애정 살리기', text: '인물을 무작정 착하거나 순종적으로 미화하지 말고, 상대를 망치는 줄 알면서도 멈추지 못하는 치졸함·이기심·모순적 애정·자기혐오와 남은 앙금을 본성대로 살려 주세요.' },
-    { id: 'sn_6', cat: '표기', label: '아라비아 숫자 전면 표기 / 질문 마감 금지', text: '시각·날짜·일수·기간·횟수·수량·치수 등 모든 수치는 한글 수사로 풀어 쓰지 말고 18시 30분, 287일 동안, 3번, 186cm처럼 아라비아 숫자로 표기하고, 마지막 문장은 물음표나 총평 없이 담백하게 끊어 주세요.' },
-    { id: 'sn_7', cat: '감정', label: '금사빠 / 정사 후 순화 금지', text: '스킨십이나 성관계를 했다고 갑자기 성격이 무르게 풀리거나 헌신 모드로 급변하지 말고, 평소의 자존심·결함·주도권 역학을 그대로 유지해 주세요.' },
-    { id: 'sn_8', cat: '인지', label: '인지 격리 / 단서 비약 금지', text: '프로필·기억·독백 등 서술자 정보는 인물이 알지 못해요. 직접 보고 들은 정보만 쓰고, 직감·소문·CCTV 사후 창작이나 사소한 단서로 비밀을 비약해 확정하지 마세요.' },
-    { id: 'sn_9', cat: '말투', label: '어색한 연극조 빼고 실제 현대 구어체', text: '번역투·연극 대본조·자기 심리 설명충 대사나 무조건 사과하며 져 주는 말투를 버리고, 이 인물의 나이·성격·관계에서 실제로 튀어나올 자연스러운 현대 한국어 입말로만 말해 주세요.' },
-    { id: 'sn_10', cat: '전개', label: '자동 정사화 / 발정 급발진 억제', text: '친절·접촉·연인 관계를 이유로 일상·대화 장면을 성행위로 끌고 가지 마세요. 스킨십은 그 자체로 완결될 수 있으며 현재 장면의 목적과 이성적 판단력을 유지해 주세요.' },
-    { id: 'sn_11', cat: '전개', label: '사건 / 역경 난이도 높이기', text: '긍정편향과 주인공 특례·편의적 구원을 끄고, 진행 중인 사건에 개연성 있는 변수·오판·차질과 실질적 대가가 따르는 위태로운 긴장감으로 전개해 주세요.' },
-  ];
-
-  // 다시 쓰기 빠른 방향 지시 토큰 5종
-  const REWRITE_HINT_CHIPS = [
-    ['flavor', '이 모델 맛 최대화', '초안의 무난한 문장 틀과 미적지근한 물타기를 버리고, 네 고유의 날카로운 심리 해석과 필력·생생한 구어 대사 맛을 최대한 살려 새로 써줘'],
-    ['toxic', '고능한 악감정 / 모순 살리기', '착하게 미화하거나 쉽게 져 주지 말고, 치졸한 독점욕·자존심·모순적 애정·자기혐오 등 캐릭터의 복합적인 악감정과 텐션을 날것대로 살려줘'],
-    ['voice', '자연스러운 실제 입말로', '어색한 번역투·연극 대본 말투·설명충 연설을 싹 빼고 실제 사람이 말하는 자연스러운 현대 한국어 구어와 캐릭터 말버릇으로 고쳐줘'],
-    ['calm', '급발진 빼고 대화로', '뜬금없는 사건·NPC 난입이나 맥락 없는 성적 급발진은 쳐내고 지금 공간에서 두 사람의 대화와 심리전으로 밀도 있게 이어줘'],
-    ['react', '내 말 / 행동에 정면 반응', '내 대사·행동을 무시하거나 대필하지 말고 내가 방금 던진 말과 행동 하나하나에 캐릭터답게 정면으로 반응해줘'],
-  ];
-
-  // 1~5단계 정밀 다시 쓰기 강도 정의
-  const REWRITE_LEVELS = [
-    {
-      level: 1,
-      name: '1단계 / 문장만 매끄럽게',
-      shortTitle: '1단계 / 윤문',
-      desc: '사건과 대사는 그대로 두고 어색한 표현만 자연스럽게 다듬습니다.',
-      rule: '초안의 모든 사건, 행동 순서, 대사의 의미와 감정을 100% 그대로 유지하되, 번역투·반복 어휘·단조로운 서술만 세련된 한국어 웹소설 문장으로 윤문하라.',
-    },
-    {
-      level: 2,
-      name: '2단계 / 캐릭터 말투 교정',
-      shortTitle: '2단계 / 말투 교정',
-      desc: '줄거리는 유지하고 어색해진 말투나 과하게 착해진 태도만 원래 캐릭터답게 고칩니다.',
-      rule: '초안의 사건과 장면 동선은 그대로 유지하되, 인물의 설정에서 벗어난 말투·과장된 연극조·도덕적 순화·사과봇 어조를 캐릭터 본연의 말투와 태도로 다시 연기하라.',
-    },
-    {
-      level: 3,
-      name: '3단계 / 자연스럽게 다시 쓰기 (권장)',
-      shortTitle: '3단계 / 권장 재집필',
-      desc: '핵심 흐름만 살리고 어색한 전개나 대사를 모델 필력으로 생생하게 다시 씁니다.',
-      rule: '초안의 핵심 사건 단서, 상태 변화, 감정 씨앗만 살리고, 개연성 없는 급발진·순화·상투적 문장 틀은 과감히 버린 뒤 인물의 동기와 심리에 맞춰 처음부터 생생하게 다시 집필하라.',
-    },
-    {
-      level: 4,
-      name: '4단계 / 장면 연출 새로 짜기',
-      shortTitle: '4단계 / 연출 재구성',
-      desc: '지금 상황만 유지하고 대화의 티키타카와 장면 분위기를 새로 연출합니다.',
-      rule: '직전 대화에서 이어지는 현재 시점·장소와 인물의 핵심 의도만 유지하고, 장면의 연출 구도와 대화 공방을 훨씬 긴장감 있고 입체적으로 새로 재구성하라.',
-    },
-    {
-      level: 5,
-      name: '5단계 / 완전히 새로 쓰기',
-      shortTitle: '5단계 / 완전 새 전개',
-      desc: '방금 답변 내용은 버리고 직전 내 대사에서부터 완전히 새로운 전개를 씁니다.',
-      rule: '초안의 줄거리와 대사 내용은 폐기하고, 오직 초안의 출력 양식(상단 페이지/날짜/장소 헤더, 숨김 주석 [//]: # 형식, 화자 표기 양식)만 참고하여 직전 유저 입력과 장기 기억에 기반해 완전히 새로운 응답을 집필하라.',
-    },
-  ];
+  // 다시 쓰기 단계와 방향 지시. 이름과 지시문은 원본 그대로이고, 화면 설명에서 크랙을 가리키는 말만 바꾼다
+  const RW = global.DearestRphOriginals.rewrite;
+  const REWRITE_HINT_CHIPS = RW.hints.map(([id, label, text]) => [id, label, text.replace('크랙 1차 초안', '처음 답변')]);
+  const REWRITE_LEVELS = Object.values(RW.levels).map((x) => ({
+    level: x.num,
+    name: x.label.replace('크랙 무시 · ', ''),
+    shortTitle: x.short,
+    badge: x.badge,
+    desc: x.desc.replace('크랙 답에서는', '처음 답변에서는').replace('크랙이 쓴', '처음 답변의'),
+  }));
+  const levelOf = (n) => REWRITE_LEVELS.find((x) => x.level === Number(n)) || REWRITE_LEVELS[2];
 
   const THREAD_KIND_LABEL = {
     promise: '약속',
@@ -130,7 +79,8 @@
     /\n?[ \t]*<<END_RP>>[\s\S]*$/i,
   ];
 
-  function stripLeakedInternalPrompt(rawText) {
+  // keepOoc: 내가 쓴 메시지의 숨김 (OOC: …) 줄은 AI가 읽어야 하므로 남긴다
+  function stripLeakedInternalPrompt(rawText, { keepOoc = false } = {}) {
     let out = String(rawText ?? '');
     if (!out) return '';
     // 닫힌 인라인 캐리어 블록 먼저 제거 (중간 삽입형 보호)
@@ -144,7 +94,7 @@
       out = out.replace(re, '');
     }
     out = out.replace(/^[ \t]*\\?\[\/\/\]:\s*#\s*\(RP_(?:DRAWER|TUNE)\|[^\n]*$/gm, '');
-    out = out.replace(/^[ \t]*\\?\[\/\/\]:\s*#\s*\(\s*OOC\s*[:：\-][^\n]*$/gim, '');
+    if (!keepOoc) out = out.replace(/^[ \t]*\\?\[\/\/\]:\s*#\s*\(\s*OOC\s*[:：\-][^\n]*$/gim, '');
     return out.replace(/\s+$/, '');
   }
 
@@ -474,18 +424,20 @@
     return [...out].sort((a, b) => b.length - a.length);
   }
 
-  function buildRepeatedPhraseGuard(room, story = null, persona = null) {
-    if (room?.rpFlags?.useVoiceAntiRepeat === false) return '';
-    const turns = (room?.turns || []).filter((t) => !t?.prologue);
-    if (turns.length < 3) return '';
-    const recentReplies = turns
-      .slice(-8)
-      .map((t) => (t.replies || [])[t.activeIdx || 0]?.content || '')
-      .filter(Boolean);
-    if (recentReplies.length < 3) return '';
-    const found = findRepeatedNarrationPhrases(recentReplies, collectKnownRoomNames(room, story, persona));
+  // 최근 답변 8개의 지문에서 되풀이된 표현. 원본처럼 답변 3개마다 목록을 새로 찾는다
+  function findRoomRepeats(room, story = null, persona = null) {
+    const replies = (room?.turns || []).filter((t) => !t?.prologue).map((t) => (t.replies || [])[t.activeIdx || 0]?.content || '').filter(Boolean);
+    if (replies.length < 3) return [];
+    const names = collectKnownRoomNames(room, story, persona);
+    const at = (end) => findRepeatedNarrationPhrases(replies.slice(Math.max(0, end - 8), end), names);
+    const held = at(replies.length - (replies.length % 3));
+    return held.length ? held : at(replies.length);
+  }
+  function buildRepeatedPhraseGuard(room, story = null, persona = null, prefs = null) {
+    if (room?.rpFlags?.useVoiceAntiRepeat === false || GD().tuningOf(prefs).antiRepeat === false) return '';
+    const found = findRoomRepeats(room, story, persona);
     if (!found.length) return '';
-    return `최근 지문에 되풀이된 표현: ${found.map((x) => `"${x}"`).join(', ')}. 이번 답변은 이 표현과 같은 문장 틀을 쓰지 않고 다르게 서술함(인물 대사의 말버릇은 그대로 유지).`;
+    return `최근 지문에 되풀이된 표현: ${found.map((x) => `"${x}"`).join(', ')}. 이번 답변은 이 표현과 같은 문장 틀을 쓰지 않고 다르게 적음(인물 대사의 말버릇은 그대로 둠).`;
   }
 
   // ==================== 3. CrStudioEnPack — 고유명사·인용문·수치 보호 개조식 영문 기억 압축 ====================
@@ -3286,48 +3238,23 @@
       : '';
     const personaChars = personaText.length;
 
-    const voiceGuardText = buildRepeatedPhraseGuard(room, effStory, persona);
+    const voiceGuardText = buildRepeatedPhraseGuard(room, effStory, persona, prefs);
     const ctx = { userName: persona?.name || room?.userName || '유저', charName: effStory?.title || '캐릭터' };
     const recentBridgeText = buildUnsummarizedRecentBridge(room, ctx);
 
-    const cr = { ...(L.DEFAULT_COMMON_RULES_CFG || {}), ...(prefs?.commonRules || {}) };
-    const commonOn = cr.enabled !== false && room?.preventUserImpersonation !== false;
-    const autoSafetyStory = Boolean(
-      effStory?.safetyMode === true || /全年齡|전연령:\s*성행위|^\[세이프티\]/m.test(effStory?.mainPrompt || '')
-    );
-    const useCrackSafety = room?.crackSafetyMode !== undefined ? Boolean(room.crackSafetyMode) : autoSafetyStory;
-    const staticRulesBuilt = L.buildStaticCommonRulesText
-      ? L.buildStaticCommonRulesText({ story: effStory, room, prefs, ctx, useCrackSafety })
-      : '';
-    const commonRuleChars = staticRulesBuilt.length;
-    const isSmartNative = (cr.ruleDensity || 'smart') === 'smart' && L.isDearestNativePrompt?.(effStory?.mainPrompt);
-
-    const commonActiveNames = [];
-    if (commonOn) {
-      if (isSmartNative) {
-        commonActiveNames.push('원작 규칙 중복 생략 + 코어 사칭 방지');
-      } else {
-        if (cr.roleBoundary !== false) commonActiveNames.push('1인1역 / 사칭·독심 차단');
-        if (cr.authorOocConsistency !== false) commonActiveNames.push('인물 비연화 / 비숭배');
-        if (cr.adultPacing !== false && !useCrackSafety) commonActiveNames.push('성인 서사 1단계 상한');
-        if (cr.progressionEnding !== false) commonActiveNames.push('능동 전개 / 끝맺음');
-        if (cr.proseHygiene !== false) commonActiveNames.push('서정 문체 / 금칙어');
-      }
-      if (cr.hardcoreCrisis) commonActiveNames.push('사건/역경 난이도 강화');
-    }
-
-    const tuningMode = prefs?.tuningMode || 'auto';
-    let tuningChars = 0;
-    let tuningLabel = '꺼짐';
-    if (tuningMode !== 'off' && L.MODEL_TUNING_PROFILES) {
-      const actVal = String(prefs?.activeModel || '');
-      const idx = actVal.indexOf(':');
-      const fakeSpec = idx >= 0 ? { provKey: actVal.slice(0, idx), model: actVal.slice(idx + 1) } : null;
-      const fam = tuningMode === 'auto' ? L.detectModelFamily(fakeSpec) : tuningMode;
-      const prof = L.MODEL_TUNING_PROFILES[fam] || L.MODEL_TUNING_PROFILES.generic;
-      tuningChars = (prof?.top?.length || 0) + (prof?.bottom?.length || 0);
-      tuningLabel = prof?.shortLabel || fam;
-    }
+    const commonOn = GD().tuningOn(prefs);
+    const useCrackSafety = L.isSafetyRoom(effStory, room);
+    const actVal = String(prefs?.activeModel || '');
+    const at = actVal.indexOf(':');
+    const tuned = L.tuningFor({ prefs, room, spec: at >= 0 ? { provKey: actVal.slice(0, at), model: actVal.slice(at + 1) } : null, useCrackSafety });
+    const t = { ...GD().tuningOf(prefs), ...(room?.preventUserImpersonation === false ? { grounded: false } : {}), ...(useCrackSafety ? { erpContinuity: false, cncHeader: false } : {}) };
+    const commonActiveNames = !commonOn ? [] : [
+      [t.strictPlot, '긍정편향 · 난입 막기'], [t.hardcoreCrisis, '사건 · 역경'], [t.grounded, '조종권 · 인지격리'], [t.voice, '현대 구어'], [t.antiRepeat, '되풀이 줄이기'],
+      [t.antiSycophancy, '사과봇 막기'], [t.feel, '입체적 본성'], [t.erpContinuity, '친밀한 장면'], [t.cncHeader, '성인 · CNC'], [t.noQuestionEnd, '질문 끝맺음 금지'], [t.unitRule, '아라비아 숫자'],
+    ].filter(([on]) => on).map(([, name]) => name);
+    const commonRuleChars = tuned.top.length;
+    const tuningChars = tuned.bottom.length;
+    const tuningLabel = tuned.profile?.shortLabel || '꺼짐';
 
     const storyChars = String(effStory?.mainPrompt || '').trim().length;
     const startSet = (effStory?.startingSets || [])[room?.startSetIndex || 0] || (effStory?.startingSets || [])[0];
@@ -3378,7 +3305,6 @@
       enPackEnabled: useEnPack,
       enPackCount,
       enPackSavedChars,
-      isSmartNative,
       relCount: rels.length,
       relChars,
       loreCount: loreList.length,
@@ -6040,97 +5966,92 @@
   }
 
   // ==================== 9. 1~5단계 정밀 답변 다시 쓰기 & 웹 복붙 다시 쓰기 키트 ====================
-  function buildManualRewriteKit({ story, room, persona, turnIndex, level = 3, direction = '' }) {
+  // 다시 쓸 턴과 앞선 대화에서 원본 지시문에 필요한 것을 모은다
+  function rewriteParts({ story, room, persona, prefs, spec, turnIndex, level, direction, draftText = '' }) {
     const turns = room?.turns || [];
-    const targetTurn = turns[turnIndex];
-    if (!targetTurn) throw new Error('다시 쓸 턴을 찾을 수 없습니다.');
-    const curRep = (targetTurn.replies || [])[targetTurn.activeIdx || 0];
-    const draftContent = curRep?.content || '';
-    const lvObj = REWRITE_LEVELS.find((x) => x.level === Number(level)) || REWRITE_LEVELS[2];
-    const scene = buildCoachScenePacket({ story, room: { ...room, turns: turns.slice(0, turnIndex) }, persona, maxChars: 16000 });
-    const userMsg = targetTurn.user?.content || '(직전 장면 이어쓰기)';
-
-    return `[답변 다시 쓰기 요청 — ${lvObj.name}]
-- ${lvObj.rule}
-- 초안에 포함된 상단 페이지/날짜/장소 헤더(예: p. N ...), 숨김 상태 주석([//]: # "..."), 상황 이미지 태그({{img::...}})가 있다면 양식과 태그를 그대로 보존하세요.
-- 해설이나 인사말 없이 다시 쓴 본문만 출력하세요.
-${direction ? `- [최우선 사용자 재집필 지시]: ${direction.trim()}` : ''}
-
-[장면 및 설정 맥락]
-${scene}
-
-[이번 턴 내 입력]
-${userMsg}
-
-[다시 쓸 초안]
-${draftContent}`;
+    const turn = turns[turnIndex];
+    if (!turn) throw new Error('다시 쓸 턴을 찾을 수 없습니다.');
+    const draft = draftText || (turn.replies || [])[turn.activeIdx || 0]?.content || '';
+    const before = turns.slice(0, turnIndex);
+    const ctx = { userName: persona?.name || room?.userName || '유저', charName: story?.title || room?.title || '캐릭터' };
+    const recentAssistantTexts = before.slice(-40).map((t) => (t.replies || [])[t.activeIdx || 0]?.content || '').filter(Boolean);
+    const prevAssistantText = recentAssistantTexts[recentAssistantTexts.length - 1] || '';
+    const safe = L.isSafetyRoom(story, room);
+    const tuned = L.tuningFor({ prefs, room, spec, useCrackSafety: safe, draft: true });
+    const usual = L.tuningFor({ prefs, room, spec, useCrackSafety: safe });
+    const lv = levelOf(level);
+    const hasImgTag = /\{\{img::/i.test(draft) && lv.level < 5;
+    return {
+      lv,
+      ctx,
+      draft,
+      tuned,
+      usual,
+      userMsg: turn.user?.content || '',
+      before: { ...room, turns: before },
+      instruction:
+        RW.instruction({ level: lv.level, draftToRewrite: draft, recentAssistantTexts, prevAssistantText, tuned, ctx, userHint: direction }) +
+        (hasImgTag ? '\n\n- <crack_first_pass>에 있는 상황 이미지 태그({{img::...}})는 글자를 바꾸지 말고 같은 자리에 그대로 둔다.' : ''),
+      bottom: RW.bottom({ level: lv.level, hasDraft: Boolean(draft.trim()), userHint: direction }),
+      restore: (text) => RW.restore(text, draft, { level: lv.level, prevAssistantText, recentAssistantTexts }),
+    };
   }
 
-  async function rewriteTurnReply({
-    story,
-    room,
-    persona,
-    prefs,
-    secrets,
-    turnIndex,
-    level = 3,
-    direction = '',
-    engineOverride = '',
-    draftText = '',
-    onChunk = null,
-    signal = null,
-  }) {
-    const turns = room?.turns || [];
-    const targetTurn = turns[turnIndex];
-    if (!targetTurn) throw new Error('다시 쓸 턴을 찾을 수 없습니다.');
+  // 답변에 딸려 나온 지침 지우기
+  const tidyReply = (text, prefs) => (GD().tuningOf(prefs).stripEcho === false ? String(text || '') : GD().stripEcho(stripLeakedInternalPrompt(text)));
 
-    const curRep = (targetTurn.replies || [])[targetTurn.activeIdx || 0];
-    const draftContent = draftText || curRep?.content || '';
-    if (!draftContent.trim()) throw new Error('다시 쓸 원래 답변이 없습니다.');
-    const lvObj = REWRITE_LEVELS.find((x) => x.level === Number(level)) || REWRITE_LEVELS[2];
+  function buildManualRewriteKit({ story, room, persona, prefs, turnIndex, level = 3, direction = '' }) {
+    const p = rewriteParts({ story, room, persona, prefs, spec: null, turnIndex, level, direction });
+    const mac = (s) => R.applyMacros(s, p.ctx);
+    return [
+      mac(p.tuned.top),
+      `[장면 및 설정 맥락]\n${buildCoachScenePacket({ story, room: p.before, persona, maxChars: 16000 })}`,
+      `[이번 턴 내 입력]\n${p.userMsg || '(직전 장면 이어쓰기)'}`,
+      p.instruction,
+      mac(p.tuned.bottom),
+      p.bottom,
+    ].filter((x) => String(x).trim()).join('\n\n');
+  }
+
+  // 다시 쓰기에 쓰는 설정. 비워 두면 채팅 설정을 따른다
+  const REWRITE_DEFAULTS = { auto: false, level: 3, engine: '', contextTurns: 0, includeMemory: true, includeStory: true, maxTokens: 0, temperature: null };
+  const rewriteSetup = (prefs) => ({ ...REWRITE_DEFAULTS, ...(prefs?.rpRewrite || {}) });
+
+  async function rewriteTurnReply({ story, room, persona, prefs, secrets, turnIndex, level = 3, direction = '', engineOverride = '', draftText = '', onChunk = null, signal = null }) {
     const effStory = story || room?.storySnapshot || null;
+    const set = rewriteSetup(prefs);
+    const spec = L.resolveModelSpec(engineOverride || set.engine || prefs?.activeModel, prefs, secrets, room?.id);
+    const p = rewriteParts({ story: effStory, room, persona, prefs, spec, turnIndex, level, direction, draftText });
+    if (!p.draft.trim()) throw new Error('다시 쓸 원래 답변이 없습니다.');
+    const callPrefs = { ...prefs, _taskKind: 'rewrite' };
+    if (set.contextTurns > 0) callPrefs.recentRawTurns = Math.max(1, Math.round(set.contextTurns / 2));
+    if (set.maxTokens > 0) callPrefs.maxTokens = set.maxTokens;
+    if (Number.isFinite(set.temperature)) Object.assign(callPrefs, { temperature: set.temperature, sendTemperature: true });
+    if (!set.includeMemory) p.before.rpMemoryEnabled = false;
 
-    const spec = L.resolveModelSpec(engineOverride || prefs?.activeModel, prefs, secrets, room?.id);
-    const truncatedRoom = { ...room, turns: turns.slice(0, turnIndex) };
-    const userMsg = targetTurn.user?.content || '';
-    const basePayload = L.assemblePromptPayload({
-      story: effStory,
-      room: truncatedRoom,
-      persona,
-      prefs,
+    const payload = L.assemblePromptPayload({
+      story: set.includeStory ? effStory : { ...effStory, mainPrompt: '', description: '', keywordBook: [] },
+      room: p.before,
+      persona: set.includeStory ? persona : { ...persona, profile: '', gender: '' },
+      prefs: callPrefs,
       spec,
-      extraUserText: userMsg,
-      isContinue: !userMsg,
+      extraUserText: p.userMsg,
+      isContinue: !p.userMsg,
+      draft: true,
     });
-
-    const rewriteInstruction = `[답변 다시 쓰기 — 강도 ${lvObj.name}]
-- ${lvObj.rule}
-- 초안에 포함된 상단 페이지·날짜·장소 헤더(예: p. N ...), 숨김 상태 주석([//]: # "..."), 상황 이미지 태그({{img::...}} 또는 ![...](...))가 있다면 형식과 태그를 빠짐없이 보존하라.
-${direction ? `- [최우선 사용자 재집필 지시]: ${direction.trim()}` : ''}
-
-<draft_to_rewrite>
-${draftContent}
-</draft_to_rewrite>`;
-
-    basePayload.bottomForce = [basePayload.bottomForce, rewriteInstruction].filter(Boolean).join('\n\n');
-    const rawOut = await L.streamLlmCall(spec, basePayload, { ...prefs, _taskKind: 'rewrite' }, onChunk, signal);
-    const cleanedOut = stripLeakedInternalPrompt(rawOut);
-
-    if (L.streamLlmCall.lastUsage && S?.recordUsageEntry) {
-      S.recordUsageEntry({
-        ...L.streamLlmCall.lastUsage,
-        taskKind: 'rewrite',
-        ts: Date.now(),
-        storyTitle: effStory?.title || '',
-        roomTitle: room?.title || '',
-      }).catch(() => {});
+    // 앞부분은 채팅과 똑같이 두어 이미 만든 캐시를 쓰고, 다시 쓰기에서 달라지는 지침만 뒤에 붙인다
+    const own = p.tuned.top !== p.usual.top ? `[다시 쓰기에 적용하는 지침: 앞에 있는 같은 제목의 지침 대신 이것을 따른다]\n${R.applyMacros(p.tuned.top, p.ctx)}` : '';
+    payload.bottomForce = [payload.bottomForce, own, p.instruction, p.bottom].filter(Boolean).join('\n\n');
+    let text = '';
+    let usage = null;
+    for (let round = 0; round < 2 && !text; round++) {
+      if (round && GD().tuningOf(prefs).retryOnFilter === false) break;
+      const raw = await L.streamLlmCall(spec, payload, callPrefs, onChunk && ((part) => onChunk(tidyReply(part, prefs))), signal);
+      text = tidyReply(raw, prefs).trim();
+      usage = L.streamLlmCall.lastUsage || null;
+      if (usage) S?.recordUsageEntry?.({ ...usage, taskKind: 'rewrite', ts: Date.now(), storyTitle: effStory?.title || '', roomTitle: room?.title || '' }).catch(() => {});
     }
-
-    return {
-      text: cleanedOut,
-      usage: L.streamLlmCall.lastUsage || null,
-      modelName: `${spec.providerName} (다시쓰기 ${lvObj.level}단계)`,
-    };
+    return { text: text && p.restore(text), usage, modelName: `${spec.providerName} (다시쓰기 ${p.lv.level}단계)` };
   }
 
   // ==================== 10. 크랙 RP 도우미 (v2.6 ~ v3.1.12) 백업 · 재정리 · 자료집 무손실 양방향 호환 ====================
@@ -7438,9 +7359,11 @@ ${draftContent}
     DEFAULT_COLAB_NOTEBOOK_URL,
     DEFAULT_USERSCRIPT_PATH,
     WEB_AI_URLS,
-    DEFAULT_OOC_CHIPS,
     REWRITE_HINT_CHIPS,
     REWRITE_LEVELS,
+    rewriteSetup,
+    tidyReply,
+    findRoomRepeats,
     THREAD_KIND_LABEL,
     LORE_TYPE_LABEL,
     RP_COACH_QUICK_PROMPTS,
