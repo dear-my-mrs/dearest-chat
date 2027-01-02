@@ -6249,7 +6249,7 @@
   function openManualZeroSummaryModal({ story, room, persona, scope = 'all', onApplied = null }) {
     const normScope = scope === 'memory' ? 'memory' : scope === 'observe' ? 'observe' : 'all';
     const scopeTitle = normScope === 'memory' ? '기억만' : normScope === 'observe' ? '인물만' : '기억·인물 전체';
-    const { prompt: summaryPrompt, prevMem, totalTurns, fromTurn, summarizedRangeCount } = RP.buildSummaryPromptForRoom({
+    const { prompt: summaryPrompt, births, prevMem, totalTurns, fromTurn, summarizedRangeCount } = RP.buildSummaryPromptForRoom({
       story,
       room,
       persona,
@@ -6317,7 +6317,7 @@
         return;
       }
       try {
-        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope });
+        const nextMem = RP.parseSummaryReplyToMemory(raw, prevMem, totalTurns, fromTurn || 0, { scope: normScope, births });
         await RT.saveCheckpoint(room, prevMem, nextMem, 'paste');
         room.rpMemory = nextMem;
         room.rpMemoryEnabled = true;
@@ -17925,7 +17925,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.9')
+        .register('./sw.js?v=5.5.10')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

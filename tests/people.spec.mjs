@@ -192,3 +192,63 @@ for (const [name, prefs] of [['전체 전달', full(50000)], ['골라 보내기'
     expect((await storedRoom(page)).rpMemory.actors.map((a) => a.role)).toEqual(['딸, 2023년 5월 3일생', '아들, 2023년 5월 3일생']);
   });
 }
+
+// 아이들이 태어난 장면이 오래전에 있고, 인물 칸에는 생일이 없다
+const bornRoom = (actors) => {
+  const turns = makeTurns(120, { ai: (i) => `p. ${i}\n${i < 60 ? '2023년 5월' : '2027년 1월'} ${1 + (i % 28)}일 · PM 3시\n집\n\n둘은 창가에서 커피를 마셨다.` });
+  turns[30].replies[0].content = 'p. 31\n2023년 5월 3일 · AM 4시\n병원 분만실\n\n새벽부터 진통이 이어졌다.\n\n"노아가 먼저 태어났어요. 2분 뒤에 클로이도 태어났고요."\n\n갓난아이 둘이 나란히 울었다.';
+  return { turns, room: { rpMemory: { summaryCards: [], relations: [], actors } } };
+};
+const kids = () => [{ id: 'a', name: '클로이', role: '딸, 세 살', userEdited: true }, { id: 'b', name: '노아', role: '아들' }, { id: 'c', name: '마틴', role: '목수' }];
+
+test('생일을 적지 않아도 인물 정리가 옛 대화에서 찾아 채우고, 나이가 저절로 맞는다', async ({ page }) => {
+  const { turns, room } = bornRoom(kids());
+  const api = await openApp(page, { turns, room, prefs: full(50000) });
+  await enterRoom(page);
+  await api.set({
+    reply: 'p. 1\n2027년 1월 9일 · PM 3시\n집\n\n그가 웃었다.',
+    summaryReply: JSON.stringify({ births: [{ name: '클로이', date: '2023년 5월 3일' }, { name: '노아', date: '2023-05-03' }, { name: '마틴', date: '1990년 1월 1일' }] }),
+  });
+  await page.evaluate(async () => {
+    const { state } = window.__dearestPainterBridge;
+    const r = state.rooms.find((x) => x.id === 'room1');
+    const out = await window.DearestRpHelper.organizeRoomMemory({ story: state.stories[0], room: r, persona: state.personas[0], prefs: state.prefs, secrets: state.secrets, scope: 'observe' });
+    r.rpMemory = out.memory;
+  });
+  const ask = (await api.log()).map((x) => x.body).filter((b) => /JSON만 정확히/.test(JSON.stringify(b.messages[0])));
+  const prompt = JSON.stringify(ask[0].messages);
+  expect(prompt).toContain('[태어난 날을 알 수 있는 지난 기록]');
+  expect(prompt).toContain('2023년 5월 3일] ');
+  expect(prompt).toContain('노아가 먼저 태어났어요');
+  const roles = await page.evaluate(() => window.__dearestPainterBridge.state.rooms.find((x) => x.id === 'room1').rpMemory.actors.map((a) => a.role));
+  expect(roles).toEqual(['딸, 세 살, 2023년 5월 3일생', '아들, 2023년 5월 3일생', '목수']); // 기록에 없는 날짜는 받지 않는다
+  const sent = await requestFor(page, api, '클로이와 노아를 불렀다.');
+  expect(sent).toContain('아들, 2023년 5월 3일생 (지금 만 3세)');
+});
+
+test('찾은 생일은 지우면 다시 넣지 않고, 못 찾으면 계속 묻지 않는다', async ({ page }) => {
+  await openApp(page);
+  const { turns, room } = bornRoom(kids());
+  const r = await page.evaluate(({ turns, room }) => {
+    const RP = window.DearestRpHelper;
+    const ask = (mem) => RP.buildSummaryPromptForRoom({ story: {}, room: { id: 'x', turns, rpMemory: mem }, persona: {}, scope: 'observe' });
+    const has = (p) => p.prompt.includes('[태어난 날을 알 수 있는');
+    const apply = (mem, reply) => { const p = ask(mem); return RP.parseSummaryReplyToMemory(JSON.stringify(reply), mem, 120, 118, { scope: 'observe', births: p.births }); };
+    const born = { births: [{ name: '클로이', date: '2023년 5월 3일' }] };
+    const filled = apply(room.rpMemory, born);
+    const kept = apply(filled, { actors: [{ name: '노아', role: '아들, 2023년 5월 3일생, 장난꾸러기' }, { name: '노아', role: '아들이고 장난을 아주 좋아하는 아이' }] });
+    const removed = { ...filled, actors: filled.actors.map((a) => (a.id === 'a' ? { ...a, role: '딸' } : a)) };
+    let none = room.rpMemory;
+    const asked = [0, 1, 2].map(() => { const h = has(ask(none)); none = apply(none, { relations: [{ from: '마틴', to: '하린', relation: '이웃' }] }); return h; });
+    const twins = apply({ ...room.rpMemory, actors: [] }, { births: [{ name: '쌍둥이', date: '2023년 5월 3일' }] });
+    const at = performance.now();
+    ask(room.rpMemory);
+    return { noah: kept.actors[1].role, again: apply(removed, born).actors[0].role, asked, twins: twins.facts.map((f) => f.statement), memory: has(RP.buildSummaryPromptForRoom({ story: {}, room: { id: 'x', turns, rpMemory: room.rpMemory }, persona: {}, scope: 'memory' })), ms: performance.now() - at };
+  }, { turns, room: room });
+  expect(r.noah).toContain('2023년 5월 3일생');
+  expect(r.again).toBe('딸');
+  expect(r.asked).toEqual([true, true, false]);
+  expect(r.twins).toEqual(['쌍둥이: 2023년 5월 3일생']);
+  expect(r.memory).toBe(false);
+  expect(r.ms).toBeLessThan(800);
+});

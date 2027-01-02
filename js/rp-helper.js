@@ -1112,15 +1112,22 @@
     return m ? toDate(m[1], m[2], m[3]) : null;
   }
 
-  // 생일이 적힌 글 뒤에 이야기 속 오늘의 만 나이를 붙인다. 저장된 글은 바꾸지 않는다.
-  function withAge(text, today) {
+  // 글에 적힌 생일 { date, text }. 없으면 null
+  function birthOf(text) {
     const src = String(text || '');
-    if (!today || !/생/.test(src)) return src;
+    if (!/생|태어/.test(src)) return null;
     const m =
       src.match(new RegExp(`${DATE_SRC}\\s*(?:생(?!각|활|산|존)|출생|태어)`)) ||
       src.match(new RegExp(`(?:생일|생년월일|출생일?)\\s*(?:은|는|이|:|=)?\\s*${DATE_SRC}`)) ||
       src.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(?:생(?!각|활|산|존)|출생|태어)/);
-    const born = m && toDate(m[1], m[2], m[3] || 0);
+    const date = m && toDate(m[1], m[2], m[3] || 0);
+    return date ? { date, text: m[0].trim() } : null;
+  }
+
+  // 생일이 적힌 글 뒤에 이야기 속 오늘의 만 나이를 붙인다. 저장된 글은 바꾸지 않는다.
+  function withAge(text, today) {
+    const src = String(text || '');
+    const born = today && /생/.test(src) ? birthOf(src)?.date : null;
     if (!born) return src;
     const months = (today[0] - born[0]) * 12 + today[1] - born[1] - (today[2] < born[2] ? 1 : 0);
     if (months < 0 || months > 150 * 12) return src;
@@ -4448,6 +4455,12 @@
   ]
 }`;
 
+    const births = normScope === 'memory' ? null : birthHints(room, prevMem, ctx);
+    const birthRule = births
+      ? '\n- 생일: [태어난 날을 알 수 있는 지난 기록]을 보고, 이 이야기의 인물이 태어난 날이 분명하면 births에 이름과 날짜를 적으세요. 장면에 이름이 없어도 기존 기록으로 누구인지 분명하면 그 이름을 쓰고, 이름이 없는 아이는 "쌍둥이"처럼 기록에서 부르는 말을 쓰세요. 날짜는 그 기록에 적힌 것만 쓰세요. 태어난 일을 나중에 떠올리는 장면, 예정일, 상상, 생일 잔치의 날짜는 태어난 날이 아닙니다. 분명하지 않으면 적지 마세요.'
+      : '';
+    const fullSchema = births ? schemaJson.replace(/\n\}$/, ',\n  "births": [\n    { "name": "인물 이름", "date": "2023년 5월 3일" }\n  ]\n}') : schemaJson;
+
     const prompt = `당신은 롤플레잉 장기기억 자동 관리 엔진입니다.
 ${scopeHeading}
 기존 기억과 [새로 진행된 대화 로그]를 읽고, 중복 없이 변경·추가된 내용을 아래 JSON 형식으로만 정확히 출력하세요. 코드블록 외의 인사말이나 해설은 쓰지 마세요.
@@ -4456,21 +4469,22 @@ ${scopeHeading}
 1. 이미 기존 기록에 정리된 사실을 표현만 바꿔 중복 생성하지 마세요.
 2. 신규 대화에서 기존 설정·관계·상황이 변경되었거나 오해가 풀렸다면 최신 확정 상태를 우선 반영하세요. 단, pinned가 true인 사용자 고정 항목은 절대 임의로 삭제하거나 왜곡하지 마세요.
 3. 기억 카드에는 핵심 사건·약속·관계 전환·중요 설정만(title 20자 이내 명사구, summary 300자 이내 한국어 평서문) 작성하세요. 사건 카드에는 나중에 떠올릴 단서가 되도록 함께 있던 인물, 장소, 시간대나 날씨, 원인과 결과 중 대화에 나온 것을 포함하세요. 대화에 없는 내용은 만들지 마세요.
-4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${actorRule}${cardRule}${deltaHint}${enPackHint}
+4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${actorRule}${birthRule}${cardRule}${deltaHint}${enPackHint}
 
 [기존 기록 요약본]
 ${JSON.stringify(contextObj)}
-
+${births ? `\n[태어난 날을 알 수 있는 지난 기록]\n${births.text}\n` : ''}
 [새로 진행된 대화 로그]
 ${R.applyMacros(transcript, ctx)}
 
 [출력 JSON 스키마]
 \`\`\`json
-${schemaJson}
+${fullSchema}
 \`\`\``;
 
     return {
       prompt,
+      births,
       prevMem,
       scope: normScope,
       totalTurns: totalRealTurns,
@@ -4732,7 +4746,9 @@ ${schemaJson}
         const hit = mergedActors.find((a) => String(a?.name || '').trim().toLowerCase() === nm.toLowerCase());
         if (hit) {
           if (!hit.pinned && !hit.userEdited) {
+            const born = birthOf(hit.role);
             hit.role = keepDetail(hit.role, ia.role);
+            if (born && !birthOf(hit.role)) hit.role = `${hit.role}, ${born.text}`; // 새로 쓰면서 생일을 빠뜨린 경우
             hit.profile = keepDetail(hit.profile, ia.profile);
           }
         } else {
@@ -4772,6 +4788,25 @@ ${schemaJson}
             updatedTurn: Number(totalTurns) || 0,
           });
         }
+      }
+    }
+
+    // 찾아낸 생일. 보낸 기록에 있는 날짜만 받고, 이미 적힌 생일과 사용자가 적은 글은 그대로 두고 뒤에 더한다.
+    // 한 번 채운 것은 사용자가 지워도 다시 넣지 않는다 (birthAuto)
+    const hints = allowObsMerge ? opts?.births : null;
+    for (const b of hints && Array.isArray(parsed.births) ? parsed.births : []) {
+      const nm = String(b?.name || '').trim();
+      const m = String(b?.date || '').match(new RegExp(DATE_SRC));
+      const day = m && toDate(m[1], m[2], m[3]);
+      if (!nm || !day || !hints.dates.includes(dayKey(day))) continue;
+      const born = `${day[0]}년 ${day[1]}월 ${day[2]}일생`;
+      const hit = mergedActors.find((a) => [a?.name, ...(a?.aliases || [])].some((x) => String(x || '').trim().toLowerCase() === nm.toLowerCase()));
+      if (hit) {
+        if (hit.isPlayer || hit.birthAuto || birthOf(`${hit.role || ''} / ${hit.profile || ''}`)) continue;
+        hit.role = [hit.role, born].filter(Boolean).join(', ');
+        hit.birthAuto = born;
+      } else if (!mergedFacts.some((f) => String(f?.statement || '').includes(nm) && birthOf(f.statement))) {
+        mergedFacts.push({ id: `fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`, statement: `${nm}: ${born}`, knows: [], doesNotKnow: [], concealments: [], enabled: true, pinned: false, userEdited: false, updatedTurn: Number(totalTurns) || 0 });
       }
     }
 
@@ -4900,6 +4935,7 @@ ${schemaJson}
 
     return ensureRichMemory({
       ...prevMem,
+      ...(hints && !cut ? { birthScan: { key: hints.key, n: prevMem.birthScan?.key === hints.key ? prevMem.birthScan.n + 1 : 1 } } : {}),
       enPackMap: nextEnPackMap,
       summaryCards: mergedCards,
       currentSituation: nextSituation,
@@ -4991,7 +5027,7 @@ ${schemaJson}
         });
       }
 
-      const { prompt: summaryPrompt, totalTurns, fromTurn } = buildSummaryPromptForRoom({
+      const { prompt: summaryPrompt, births, totalTurns, fromTurn } = buildSummaryPromptForRoom({
         story,
         room,
         persona,
@@ -5026,7 +5062,7 @@ ${schemaJson}
         });
 
         let cut = null;
-        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, onCut: (c) => (cut = c) });
+        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, births, onCut: (c) => (cut = c) });
         const lastTurn = turns[turns.length - 1];
         const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
         if (lastRep?.messageId || lastTurn?.messageId) {
@@ -5218,7 +5254,7 @@ ${schemaJson}
           const seg = segments[i];
           const label = `구간 ${i + 1}/${segments.length} 정리 중 (${seg.fromRealTurn + 1}~${seg.endRealTurn}턴)…`;
           onStatus?.(label);
-          const { prompt } = buildSummaryPromptForSlice({
+          const { prompt, births } = buildSummaryPromptForSlice({
             story,
             room,
             persona,
@@ -5251,7 +5287,7 @@ ${schemaJson}
             if (res.usage.costUnknown) anyUnknown = true;
             else sumUsd += Number(res.usage.costUsd || 0);
           }
-          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn);
+          workingMem = parseSummaryReplyToMemory(res.text, workingMem, seg.endRealTurn, seg.fromRealTurn, { births });
         }
       } catch (err) {
         if (room) {
@@ -5608,11 +5644,11 @@ ${schemaJson}
     const before = (room?.rpCoachMsgs || []).filter((m) => m?.role === 'me' && m.text).map((m) => m.text).slice(-1)[0] || '';
     return before && /다시|찾아|로그|기록|아까|그거|그때/.test(q) ? `${q}\n${before}` : q;
   }
-  function findOldScenes({ room, ask, ctx, maxChars }) {
+  function findOldScenes({ room, ask = '', ctx, maxChars, births = false }) {
     const search = global.DearestRecall?.search;
-    if (!ask || !search) return '';
+    if ((!ask && !births) || !search) return '';
     const done = (room?.turns || []).filter(isCompletedTurn);
-    const shown = (room?.turns || []).slice(-8).filter(isCompletedTurn).length; // 최근 대화로 이미 들어간다
+    const shown = births ? 0 : (room?.turns || []).slice(-8).filter(isCompletedTurn).length; // 최근 대화로 이미 들어간다
     const look = (input) => {
       const r = search({ room, input, beforeTurn: done.length - shown + 1, isCompletedTurn, maxEpisodes: 12, dense: true });
       // 같은 말을 되풀이한 장면은 하나만 남긴다
@@ -5621,8 +5657,9 @@ ${schemaJson}
     };
     let episodes = [];
     // 생일이나 나이를 물으면 태어난 장면이 답이다. 생일 잔치만 잔뜩 찾지 않도록 따로 찾아 합친다
-    if (RE_ASK_BIRTH.test(ask)) episodes = look(`${ask.replace(new RegExp(RE_ASK_BIRTH.source, 'g'), ' ')}\n태어났다`).slice(0, 3);
-    for (const e of look(ask)) if (episodes.length < 6 && !episodes.some((x) => e.from <= x.to && x.from <= e.to)) episodes.push(e);
+    if (births) episodes = look('태어났다').slice(0, 3);
+    else if (RE_ASK_BIRTH.test(ask)) episodes = look(`${ask.replace(new RegExp(RE_ASK_BIRTH.source, 'g'), ' ')}\n태어났다`).slice(0, 3);
+    for (const e of births ? [] : look(ask)) if (episodes.length < 6 && !episodes.some((x) => e.from <= x.to && x.from <= e.to)) episodes.push(e);
 
     // 하루만 어긋나도 생일이 틀리므로 문장마다 그 턴의 날짜를 쓴다. 그 턴에 날짜가 없으면 앞 턴의 날짜라고 밝힌다
     const dateOf = (n) => {
@@ -5641,6 +5678,27 @@ ${schemaJson}
       used += line.length + 1;
     }
     return out.join('\n');
+  }
+
+  // 생일이 안 적힌 인물이 있으면, 태어난 날을 알 수 있는 지난 기록을 인물 정리에 함께 보낸다. 사용자가 생일을 찾아 적지 않아도 되게 한다.
+  // 같은 기록으로 두 번 물어도 나오지 않으면 그만 보낸다
+  const dayKey = (d) => d.join('-');
+  function birthHints(room, mem, ctx) {
+    const others = (mem.actors || []).filter((a) => a?.name && !a.isPlayer);
+    const people = others.filter((a) => !a.birthAuto && !birthOf(`${a.role || ''} / ${a.profile || ''}`));
+    if (others.length && !people.length) return null;
+    const scenes = findOldScenes({ room, ctx, maxChars: 2400, births: true });
+    const notes = [
+      ...(mem.timelineList || []).map((t) => `- [${t?.when || ''}] ${t?.title || ''}${t?.line ? `: ${t.line}` : ''}`),
+      ...(mem.summaryCards || []).map((c) => `- [${c?.title || ''}] ${c?.summary || ''}`),
+      ...(mem.facts || []).map((f) => `- ${f?.statement || ''}`),
+    ].filter((l) => /태어[났난남]|출산|낳았|출생/.test(l) && new RegExp(DATE_SRC).test(l)).slice(0, 6).map((l) => l.slice(0, 240));
+    const text = [scenes, ...notes].filter(Boolean).join('\n');
+    // 날짜가 적히지 않은 턴은 앞 턴의 날짜라 하루 이틀 어긋날 수 있어 쓰지 않는다
+    const dates = [...new Set([...text.matchAll(new RegExp(`${DATE_SRC}(?! 이후)`, 'g'))].map((m) => toDate(m[1], m[2], m[3])).filter(Boolean).map(dayKey))];
+    if (!dates.length) return null;
+    const key = tinyHash(`${people.map((a) => a.name).sort().join()}\n${text}`);
+    return mem.birthScan?.key === key && mem.birthScan.n >= 2 ? null : { key, text, dates };
   }
 
   // 원본 CrStudioTalk.scene을 옮긴 것. 묶음의 종류와 순서, 글자 배분, 질문으로 점수를 매겨 고르는 방식이 같다.
