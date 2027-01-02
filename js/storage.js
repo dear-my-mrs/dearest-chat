@@ -461,6 +461,77 @@
     return gdriveRawRequest(url, { action: 'serverInfo' });
   }
 
+  // 내 구글 스크립트가 답변을 대신 받아 둘 수 있는 버전인지 본다
+  let chatRelayReady = null;
+  async function canRelayChat() {
+    if (!isGDriveConfigured()) return false;
+    const url = loadGDriveConfig().scriptUrl;
+    if (chatRelayReady?.url === url) return chatRelayReady.ok;
+    try {
+      const info = await checkGDriveServerInfo();
+      chatRelayReady = { url, ok: Array.isArray(info.features) && info.features.includes('chatRelay') };
+      return chatRelayReady.ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // 답변을 기다리는 동안 폰이 잠들어 연결이 끊겨도, 같은 번호로 결과만 다시 물어본다. 새로 결제되는 요청은 만들지 않는다.
+  async function relayChatRequest({ jobId, apiKey = '', body = '', resumeOnly = false, signal = null }) {
+    const abortErr = () => Object.assign(new Error('aborted'), { name: 'AbortError' });
+    if (signal?.aborted) throw abortErr();
+    let direct = null;
+    let directFailed = resumeOnly;
+    let polling = resumeOnly;
+    let wake = () => {};
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      polling = true;
+      wake();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    signal?.addEventListener('abort', onAbort);
+    function onAbort() { wake(); }
+    if (!resumeOnly) {
+      gdriveCall('chatRelayStart', { jobId, apiKey, body }).then(
+        (r) => { direct = r; wake(); },
+        () => { directFailed = true; polling = true; wake(); }
+      );
+    }
+    let missing = 0;
+    let failed = 0;
+    try {
+      for (;;) {
+        if (signal?.aborted) throw abortErr();
+        if (direct?.state === 'done') return direct;
+        if (direct) { direct = null; directFailed = true; polling = true; }
+        if (polling) {
+          let r = null;
+          try {
+            r = await gdriveCall('chatRelayResult', { jobId });
+            failed = 0;
+          } catch (e) {
+            if (++failed >= 5) throw Object.assign(new Error('연결이 끊겨 답변을 받지 못했어요.'), { kind: 'network', detail: String(e?.message || e) });
+          }
+          if (signal?.aborted) throw abortErr();
+          if (r?.state === 'done') return r;
+          if (r?.state === 'none' && ++missing >= (resumeOnly ? 1 : directFailed ? 2 : 10)) {
+            throw Object.assign(new Error('받아 둔 답변을 찾지 못했어요.'), { kind: resumeOnly ? 'relay-gone' : 'network' });
+          }
+          if (r?.state === 'running') missing = 0;
+        }
+        if (direct) continue;
+        await new Promise((resolve) => {
+          wake = resolve;
+          if (polling) setTimeout(resolve, 3000);
+        });
+      }
+    } finally {
+      document.removeEventListener('visibilitychange', onVisible);
+      signal?.removeEventListener('abort', onAbort);
+    }
+  }
+
   async function registerGDriveAccount({ userId, password, displayName = '', theme = 'kuromi', remember = true }) {
     const gd = loadGDriveConfig();
     const cleanUid = normalizeUserId(userId);
@@ -1753,6 +1824,7 @@
           partial: r.pending ? txt : '',
           model: r.model || '',
           at: r.createdAt || Date.now(),
+          ...(r.pending && r.relayJob ? { relayJob: r.relayJob } : {}),
         };
         return false;
       });
@@ -1997,6 +2069,8 @@
     isGDriveServerSet,
     isGDriveConfigured,
     checkGDriveServerInfo,
+    canRelayChat,
+    relayChatRequest,
     registerGDriveAccount,
     signInGDriveAccount,
     updateGDriveProfile,

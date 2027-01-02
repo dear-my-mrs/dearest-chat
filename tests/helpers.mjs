@@ -18,7 +18,8 @@ export function makeTurns(n, { user = (i) => `사용자 메시지 ${i}`, ai = (i
 }
 
 // 시험용 데이터만 담은 새 브라우저 저장소를 만들고 앱을 연다. 실제 API 주소는 전부 모의 서버로 돌린다.
-export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {}, story = {}, testId = '', open = true } = {}) {
+export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {}, story = {}, testId = '', open = true, script = '' } = {}) {
+  const uid = script ? 'gd:tester' : 'local';
   const id = testId || `t${Math.random().toString(36).slice(2)}`;
   const api = { id, mode: 'ok', delay: 5, reply: '', blocked: [] };
   await page.route(REAL_HOSTS, async (route) => {
@@ -29,7 +30,9 @@ export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {
     }
     return route.abort();
   });
-  await page.addInitScript(() => {
+  await page.addInitScript(({ id, script }) => {
+    window.__mockApi = { id };
+    window.__scriptLog = [];
     // 요청 주소만 모의 서버로 바꾸고 fetch, 스트림, 오류는 브라우저의 실제 동작을 쓴다
     const realFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
@@ -46,14 +49,27 @@ export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {
         });
         return realFetch(`/__mock/chat?${q}`, init);
       }
+      if (script && /script\.google\.com/.test(url)) {
+        const m = window.__mockApi;
+        const action = JSON.parse(init.body).action;
+        window.__scriptLog.push(action);
+        if (script === 'old' && action === 'serverInfo') return Promise.resolve(new Response('{"ok":true,"version":"2.2.0"}'));
+        if (!/serverInfo|chatRelay/.test(action)) return Promise.resolve(new Response('{"ok":false,"error":"시험용 서버"}'));
+        const cut = new AbortController();
+        if (action === 'chatRelayStart') window.__cutScript = () => cut.abort();
+        const q = new URLSearchParams({ t: m.id, mode: m.mode || 'ok', delay: String(m.delay || 5), reply: m.reply || '' });
+        return realFetch(`/__mock/script?${q}`, { ...init, signal: cut.signal });
+      }
       return realFetch(input, init);
     };
-  });
+  }, { id, script });
   await page.goto('/icons/icon.svg');
   await page.evaluate(
-    async ({ turns, prefs, room, story }) => {
+    async ({ turns, prefs, room, story, script, uid }) => {
       localStorage.setItem('dearest_api_secrets_v1', JSON.stringify({ keys: { openrouter: 'mock-key-for-tests' }, naiKey: '', naiProxyUrl: '' }));
-      localStorage.setItem('dearest_gdrive_cfg_v2', JSON.stringify({ enabled: false })); // 로그인 창과 서버 동기화를 쓰지 않는다
+      localStorage.setItem('dearest_gdrive_cfg_v2', JSON.stringify(script ? { scriptUrl: 'https://script.google.com/macros/s/test/exec' } : { enabled: false })); // 평소에는 로그인 창과 서버 동기화를 쓰지 않는다
+      if (script) localStorage.setItem('dearest_gdrive_sess_v2', JSON.stringify({ userId: 'tester', password: 'test-pass', remember: true }));
+      if (script) localStorage.setItem(`dearest_api_secrets_v2:${uid}`, localStorage.getItem('dearest_api_secrets_v1'));
       const db = await new Promise((res, rej) => {
         const q = indexedDB.open('dearest-chat-db', 1);
         q.onupgradeneeded = () => {
@@ -65,14 +81,14 @@ export async function openApp(page, { turns = makeTurns(3), prefs = {}, room = {
       });
       const tx = db.transaction(['stories', 'rooms', 'personas', 'kv'], 'readwrite');
       const now = Date.now();
-      tx.objectStore('stories').put({ id: 's1', title: '시험 작품', ownerId: 'local', mainPrompt: '세계관: 비 오는 항구 도시.', startingSets: [], createdAt: now, updatedAt: now, ...story });
-      tx.objectStore('personas').put({ id: 'p1', name: '하린', isDefault: true, ownerId: 'local', updatedAt: now });
-      tx.objectStore('rooms').put({ id: 'room1', storyId: 's1', personaId: 'p1', title: '시험 작품', ownerId: 'local', turns, createdAt: now, updatedAt: now, rpMemoryEnabled: true, ...room });
-      tx.objectStore('kv').put({ key: 'appPrefs:local', value: { activeModel: 'openrouter:anthropic/claude-opus-5.6', rpAutoEnabled: false, rpAutoEveryTurns: 10, ...prefs }, updatedAt: now });
+      tx.objectStore('stories').put({ id: 's1', title: '시험 작품', ownerId: uid, mainPrompt: '세계관: 비 오는 항구 도시.', startingSets: [], createdAt: now, updatedAt: now, ...story });
+      tx.objectStore('personas').put({ id: 'p1', name: '하린', isDefault: true, ownerId: uid, updatedAt: now });
+      tx.objectStore('rooms').put({ id: 'room1', storyId: 's1', personaId: 'p1', title: '시험 작품', ownerId: uid, turns, createdAt: now, updatedAt: now, rpMemoryEnabled: true, ...room });
+      tx.objectStore('kv').put({ key: `appPrefs:${uid}`, value: { activeModel: 'openrouter:anthropic/claude-opus-5.6', rpAutoEnabled: false, rpAutoEveryTurns: 10, ...prefs }, updatedAt: now });
       await new Promise((r) => { tx.oncomplete = r; });
       db.close();
     },
-    { turns, prefs, room, story }
+    { turns, prefs, room, story, script, uid }
   );
   if (open) {
     await page.goto('/index.html');

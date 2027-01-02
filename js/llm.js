@@ -2981,6 +2981,31 @@
     let allowOaTemp = sendTemp && !isNoTempModel;
     let withUsageOpt = spec.provKey !== 'colab';
 
+    // 느린 반값 등급은 내 구글 스크립트가 대신 받아 둔다. 스크립트가 예전 버전이면 지금처럼 직접 받는다
+    let relayResumeId = String(payload.relayResumeId || '');
+    const useRelay = Boolean(
+      relayResumeId || (isOpenRouter && !isProbe && modelStr.endsWith(':flex') && (await S.canRelayChat?.()))
+    );
+    const relayFetch = async (_url, init) => {
+      const resumeId = relayResumeId;
+      relayResumeId = '';
+      let got = null;
+      if (resumeId) {
+        try {
+          got = await S.relayChatRequest({ jobId: resumeId, resumeOnly: true, signal });
+        } catch (e) {
+          if (e.kind !== 'relay-gone' || payload.relayOnly) throw e;
+        }
+      }
+      if (!got) {
+        const jobId = crypto.randomUUID();
+        await payload.onRelayJob?.(jobId);
+        got = await S.relayChatRequest({ jobId, apiKey: spec.apiKey, body: init.body, signal });
+      }
+      await payload.onRelayJob?.('');
+      return new Response(got.text, { status: got.status });
+    };
+
     const runOpenAiCompat = async () => {
       const body = {
         ...(isOpenRouter ? openRouterModelFields(modelStr) : { model: spec.model }),
@@ -3027,7 +3052,7 @@
         body.temperature = temperature;
       }
 
-      const res = await llmFetch(endpoint, {
+      const res = await (useRelay ? relayFetch : llmFetch)(endpoint, {
         method: 'POST',
         headers,
         body: JSON.stringify(body),

@@ -1,5 +1,5 @@
 /**
- * 디어리스트 챗 (Dearest Chat) — 내 구글 드라이브 1개로 다인 계정 완전 분리 & 별명(아이디)별 작품 공개 & 이미지 호스팅 서버 (v2.2.0)
+ * 디어리스트 챗 (Dearest Chat) — 내 구글 드라이브 1개로 다인 계정 완전 분리 & 별명(아이디)별 작품 공개 & 이미지 호스팅 서버 (v2.3.0)
  *
  * [특징]
  * - 다인 확장 지원: 인원수 제한(4명 고정) 해제(최대 60계정) 및 같은 캐릭터 테마(예: 마이멜로디 여러 명) 중복 선택 완전 허용!
@@ -34,6 +34,17 @@ function 비밀번호재설정_도우미() {
 }
 
 /**
+ * 백그라운드 답변을 켤 때 편집기에서 한 번 실행한다. 구글이 외부 연결 권한을 물으면 허용한다.
+ * 실행하기 전에는 앱이 이 기능을 쓰지 않고 지금처럼 답변을 직접 받는다.
+ */
+function 백그라운드답변_켜기() {
+  var code = UrlFetchApp.fetch('https://openrouter.ai/api/v1/models', { muteHttpExceptions: true }).getResponseCode();
+  if (code !== 200) throw new Error('OpenRouter에 연결하지 못했어요 (HTTP ' + code + ')');
+  PropertiesService.getScriptProperties().setProperty('CHAT_RELAY_OK', '1');
+  Logger.log('백그라운드 답변을 켰습니다.');
+}
+
+/**
  * 로컬 PC에서 제작자 작품을 일괄 업로드할 때만 잠시 켜고 업로드 직후 자동 삭제되는 일회성 시드 토큰 생성기
  */
 function 임시업로드토큰_켜기() {
@@ -56,9 +67,9 @@ function doGet(e) {
   return jsonOut({
     ok: true,
     service: 'dearest-chat-gdrive-multiuser',
-    version: '2.2.0',
+    version: '2.3.0',
     maxAccounts: MAX_ACCOUNTS,
-    message: '디어리스트 챗 구글 드라이브 프라이빗 서재 서버(v2.2.0, 아이디·별명별 공개 분리 & 드라이브 이미지 호스팅)가 정상 작동 중이에요!'
+    message: '디어리스트 챗 구글 드라이브 프라이빗 서재 서버(v2.3.0, 아이디·별명별 공개 분리 & 드라이브 이미지 호스팅)가 정상 작동 중이에요!'
   });
 }
 
@@ -92,11 +103,12 @@ function doPost(e) {
       var cbInfo = loadColabBridge_(props);
       return jsonOut({
         ok: true,
-        version: '2.2.0',
+        version: '2.3.0',
         maxAccounts: MAX_ACCOUNTS,
         accountCount: uids.length,
         canRegister: uids.length < MAX_ACCOUNTS,
         takenThemes: [],
+        features: props.getProperty('CHAT_RELAY_OK') === '1' ? ['chatRelay'] : [],
         colabActive: Boolean(cbInfo && cbInfo.url)
       });
     }
@@ -147,7 +159,7 @@ function doPost(e) {
         var foldersReg = ensureUserFolders_(props, userId);
         return jsonOut({
           ok: true,
-          version: '2.2.0',
+          version: '2.3.0',
           userId: userId,
           displayName: displayName,
           theme: chosenTheme,
@@ -183,6 +195,10 @@ function doPost(e) {
       return jsonOut({ ok: false, authError: true, error: '아이디 또는 비밀번호가 일치하지 않아요.' });
     }
 
+    // 폰이 잠들어도 답변을 끝까지 받아 둔다
+    if (action === 'chatRelayStart') return jsonOut(startChatRelay_(userId, req));
+    if (action === 'chatRelayResult') return jsonOut(readChatRelay_(userId, req.jobId));
+
     var myTheme = normalizeTheme_(userRec.theme, 'kuromi');
     if (userRec.theme !== myTheme) {
       userRec.theme = myTheme;
@@ -197,7 +213,7 @@ function doPost(e) {
     if (action === 'login' || action === 'ping') {
       return jsonOut({
         ok: true,
-        version: '2.2.0',
+        version: '2.3.0',
         userId: userId,
         displayName: userRec.displayName || userId,
         theme: myTheme,
@@ -251,7 +267,7 @@ function doPost(e) {
       var sharedItems = scanFolderIndex_(sharedFolder, true, userId, userRec);
       return jsonOut({
         ok: true,
-        version: '2.2.0',
+        version: '2.3.0',
         userId: userId,
         displayName: userRec.displayName || userId,
         theme: myTheme,
@@ -522,6 +538,82 @@ function saveMediaBatchToDrive_(props, rootFolder, storyId, filesArr, skipExisti
     });
   }
   return out;
+}
+
+// ==================== 답변 대신 받아 두기 ====================
+// API 키와 보낸 내용은 저장하지 않는다. 받은 답변만 캐시에 6시간 둔다.
+var RELAY_TTL_SEC = 21600;
+var RELAY_WAIT_SEC = 330; // 스크립트 한 번의 한도가 6분이라 그 전에 끝낸다
+var RELAY_PART_CHARS = 30000; // 캐시 한 칸은 100KB까지
+
+function relayKey_(userId, jobId) {
+  var id = String(jobId || '');
+  if (!/^[A-Za-z0-9-]{16,64}$/.test(id)) throw new Error('잘못된 답변 번호예요.');
+  return 'relay:' + userId + ':' + id;
+}
+
+function startChatRelay_(userId, req) {
+  var cache = CacheService.getScriptCache();
+  var key = relayKey_(userId, req.jobId);
+  // 같은 번호가 두 번 와도 요청은 한 번만 보낸다
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (cache.get(key)) return readChatRelay_(userId, req.jobId);
+    cache.put(key, JSON.stringify({ state: 'running', at: Date.now() }), RELAY_TTL_SEC);
+  } finally {
+    lock.releaseLock();
+  }
+
+  var status = 504;
+  var text = '';
+  try {
+    var res = UrlFetchApp.fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        Authorization: 'Bearer ' + String(req.apiKey || ''),
+        'HTTP-Referer': 'https://dear-my-mrs.github.io/dearest-chat/',
+        'X-Title': 'Dearest Chat'
+      },
+      payload: String(req.body || ''),
+      muteHttpExceptions: true,
+      timeoutSeconds: RELAY_WAIT_SEC
+    });
+    status = res.getResponseCode();
+    text = res.getContentText('UTF-8');
+  } catch (err) {
+    text = JSON.stringify({ error: { code: 504, message: '구글 스크립트가 답변을 받지 못했어요: ' + String(err && err.message ? err.message : err) } });
+  }
+
+  var parts = 0;
+  for (var i = 0; i < text.length; parts++) {
+    var end = Math.min(text.length, i + RELAY_PART_CHARS);
+    var code = text.charCodeAt(end - 1);
+    if (end < text.length && code >= 0xd800 && code <= 0xdbff) end--; // 이모지를 반으로 자르지 않는다
+    cache.put(key + ':' + parts, text.slice(i, end), RELAY_TTL_SEC);
+    i = end;
+  }
+  cache.put(key, JSON.stringify({ state: 'done', status: status, parts: parts }), RELAY_TTL_SEC);
+  return { ok: true, state: 'done', status: status, text: text };
+}
+
+function readChatRelay_(userId, jobId) {
+  var cache = CacheService.getScriptCache();
+  var key = relayKey_(userId, jobId);
+  var raw = cache.get(key);
+  if (!raw) return { ok: true, state: 'none' };
+  var job = JSON.parse(raw);
+  if (job.state === 'running') {
+    return { ok: true, state: Date.now() - job.at > 400000 ? 'none' : 'running' };
+  }
+  var text = '';
+  for (var i = 0; i < job.parts; i++) {
+    var part = cache.get(key + ':' + i);
+    if (part === null) return { ok: true, state: 'none' };
+    text += part;
+  }
+  return { ok: true, state: 'done', status: job.status, text: text };
 }
 
 function jsonOut(obj) {

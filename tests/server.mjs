@@ -3,6 +3,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -60,10 +61,24 @@ async function mockChat(req, res, url) {
   res.end('data: [DONE]\n\n');
 }
 
+// 구글 스크립트처럼, 앱과 연결이 끊겨도 맡은 일을 끝까지 한다
+async function mockScript(req, res, url) {
+  const contents = await readBody(req);
+  const run = spawn(process.execPath, [path.join(ROOT, 'tests', 'script-runner.mjs')], { cwd: ROOT });
+  const out = [];
+  run.stdout.on('data', (c) => out.push(c));
+  run.stderr.on('data', (c) => console.error(String(c)));
+  run.stdin.end(JSON.stringify({ t: url.searchParams.get('t') || 'default', chatUrl: `http://127.0.0.1:${PORT}/__mock/chat?${url.searchParams}`, contents }));
+  await new Promise((r) => run.on('close', r));
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(Buffer.concat(out));
+}
+
 http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
     if (url.pathname === '/__mock/chat') return await mockChat(req, res, url);
+    if (url.pathname === '/__mock/script') return await mockScript(req, res, url);
     if (url.pathname === '/__mock/log') {
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify(logs.get(url.searchParams.get('t') || 'default') || []));

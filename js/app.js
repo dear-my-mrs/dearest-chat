@@ -4467,7 +4467,25 @@
     if (state.chatStick) pinChatToBottom();
     else if (openAtTop) scrollEl.scrollTop = 0;
     else restoreChatAnchor(scrollEl, keepAnchor);
+    resumeRelayReply();
   }
+
+  // 받는 중에 나갔던 답변을 구글 스크립트에서 가져온다. 결과만 묻기 때문에 새로 결제되지 않는다.
+  const relayTried = new Set();
+  function resumeRelayReply() {
+    const room = state.nav === 'chatroom' ? state.rooms.find((r) => r.id === state.activeRoomId) : null;
+    const idx = (room?.turns || []).length - 1;
+    const jobId = room?.turns?.[idx]?.failure?.relayJob;
+    if (!jobId || state.busyAbort || document.visibilityState === 'hidden' || relayTried.has(jobId)) return;
+    relayTried.add(jobId);
+    setTimeout(() => executeChatTurn({ rerollTurnIdx: idx, relayOnly: true }), 0);
+  }
+  const retryRelayReply = () => {
+    relayTried.clear();
+    resumeRelayReply();
+  };
+  document.addEventListener('visibilitychange', retryRelayReply);
+  window.addEventListener('online', retryRelayReply);
 
   // ---------- 대화 스크롤 ----------
   // chatStick이 켜져 있는 동안에는 이미지, 글꼴, 스트리밍, 키보드로 높이가 바뀌어도 최하단을 유지한다.
@@ -4549,6 +4567,8 @@
         return { title: '답변을 받는 중에 앱이 닫혔어요.', desc: '보낸 메시지는 그대로 남아 있습니다.' };
       case 'empty':
         return { title: 'AI가 빈 답변을 보냈어요.', desc: '다시 시도하거나 다른 모델로 바꿔 보세요.' };
+      case 'relay-gone':
+        return { title: '받아 둔 답변을 찾지 못했어요.', desc: '다시 시도하면 새로 요청합니다.' };
       case 'flex-busy':
         return {
           title: '반값 등급에 지금 자리가 없어요.',
@@ -4751,7 +4771,7 @@
     }
   }
 
-  async function executeChatTurn({ userText = '', isContinue = false, rerollTurnIdx = null, onStarted = null } = {}) {
+  async function executeChatTurn({ userText = '', isContinue = false, rerollTurnIdx = null, relayOnly = false, onStarted = null } = {}) {
     // 이미 생성 중이면 새 요청을 만들지 않는다. 중지는 보내기 버튼이 따로 처리한다.
     if (state.busyAbort) return;
     const ctxObj = getCurrentChatContext();
@@ -4801,6 +4821,7 @@
     const targetTurn = room.turns[targetTurnIndex];
     const prevActiveIdx = Math.max(0, Number(targetTurn.activeIdx) || 0);
     const hadReplies = (targetTurn.replies || []).length > 0;
+    const relayResumeId = targetTurn.failure?.relayJob || '';
     delete targetTurn.failure;
 
     // pending인 동안에는 답변으로 취급하지 않는다. 앱이 도중에 종료되면 다음에 열 때 실패 상태로 바뀐다.
@@ -4870,6 +4891,17 @@
         isContinue,
       });
       if (payloadRoomSnap._rpFullBase) room._rpFullBase = payloadRoomSnap._rpFullBase;
+      // 앱이 닫혀도 돌아와서 받을 수 있게 답변 번호를 방에 적어 둔다
+      if (relayResumeId) repObj.relayJob = relayResumeId;
+      Object.assign(payload, {
+        relayResumeId,
+        relayOnly,
+        onRelayJob: async (jobId) => {
+          if (jobId) repObj.relayJob = jobId;
+          else delete repObj.relayJob;
+          if (jobId) await S.saveRoom(room, { skipCloud: true }).catch(() => {});
+        },
+      });
       const slotEl = () => document.querySelector(`#aiCardBody_${targetTurnIndex} .ai-md-slot`);
       let lastPaint = 0;
 
@@ -4931,6 +4963,7 @@
       } else {
         removeReply(targetTurn, repObj, prevActiveIdx);
         targetTurn.failure = toGenFailure(streamErr, { partial, model: repObj.model, wasHidden });
+        if (repObj.relayJob && targetTurn.failure.kind === 'network') targetTurn.failure.relayJob = repObj.relayJob;
       }
     } else {
       repObj.content = cleanedReply;
@@ -17589,7 +17622,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.1')
+        .register('./sw.js?v=5.5.2')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
