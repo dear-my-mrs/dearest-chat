@@ -68,6 +68,7 @@
     { ...cue('구조', 1.1, '구해 ?[주줬준냈]|살려|목숨을'), event: true },
   ];
   const EVENTS = CUES.filter((c) => c.event);
+  const RE_WHO = /이름|나이|동갑|개월|학년|[가-힣\d] ?살(?:이|인|은|짜리|배기|[ .,!?]|$)/;
 
   const STOP = new Set(
     ('있었다 없었다 했다 였다 그리고 하지만 그러나 그래서 그런데 그때 이제 아직 다시 그저 마치 조금 정말 너무 아주 모든 어떤 무슨 그런 이런 저런 ' +
@@ -78,6 +79,8 @@
   );
   const RE_JOSA_END = /(?:으로부터|에게서|한테서|에서는|에게는|이라도|이라고|에서|에게|한테|으로|이나|이란|에는|에도|까지|부터|처럼|보다|은|는|이|가|을|를|의|에|로|와|과|도|만|야|아)$/;
   const RE_VERB_END = /(?:었었다|았었다|었다|았다|였다|했다|한다|는다|었던|았던|었어|았어|했어|하는|하고|하며|하던|하면|해서|했던|겠다|고|며|던|지|게|면|서|자|네|다)$/;
+
+  const SAME = { 애들: ['애들', '아이들'], 아이들: ['애들', '아이들'] };
 
   function termsOf(text) {
     const out = new Set();
@@ -116,7 +119,7 @@
     const cues = new Map(cuesOf(primary).map((c) => [c.key, { re: c.re, w: c.w, main: true }]));
     for (const c of cuesOf(side)) if (!cues.has(c.key)) cues.set(c.key, { re: c.re, w: c.w * 0.3, main: false });
     const terms = new Map();
-    for (const t of termsOf(primary)) if (!skip.has(t)) terms.set(t, { w: 0.75, main: true });
+    for (const t of termsOf(primary)) if (!skip.has(t)) for (const same of SAME[t] || [t]) terms.set(same, { w: 0.75, main: true });
     return { cues, terms };
   }
 
@@ -125,6 +128,7 @@
     const score = new Float64Array(n);
     const mainHits = new Uint8Array(n); // 지금 입력의 단서와 맞은 수
     const cueHits = new Uint8Array(n);
+    const rareHits = new Uint8Array(n); // 드물게 나오는 낱말(앞집, 사람 이름 등)과 맞은 수
     const use = (test, w, main, isCue) => {
       const hit = [];
       for (let i = 0; i < n; i++) if (test(docs[i])) hit.push(i);
@@ -132,15 +136,16 @@
       const ratio = hit.length / n;
       // 거의 모든 대화에 나오는 말은 단서가 되지 못한다
       if (n >= 20 && ratio > (isCue ? 0.7 : 0.15)) return;
+      const rare = hit.length <= Math.max(2, n * 0.08);
       const idf = Math.max(0.35, Math.log((n + 1) / (hit.length + 0.5)));
       for (const i of hit) {
         score[i] += w * idf;
-        if (main) { mainHits[i]++; if (isCue) cueHits[i]++; }
+        if (main) { mainHits[i]++; if (isCue) cueHits[i]++; else if (rare) rareHits[i]++; }
       }
     };
     for (const c of query.cues.values()) use((d) => c.re.test(d), c.w, c.main, true);
     for (const [t, m] of query.terms) use((d) => d.includes(t), m.w, m.main, false);
-    return { score, mainHits, cueHits };
+    return { score, mainHits, cueHits, rareHits };
   }
 
   /**
@@ -162,31 +167,41 @@
     const texts = turns.map((t) => `${t.user?.content || ''}\n${replyOf(t)?.content || ''}${moments.get(t.id) || ''}`);
 
     if (texts.length) {
-      const { score, mainHits, cueHits } = scoreCorpus(query, texts);
+      const { score, mainHits, cueHits, rareHits } = scoreCorpus(query, texts);
       const order = [...score.keys()].filter((i) => mainHits[i] > 0).sort((a, b) => score[b] - score[a] || b - a).slice(0, 60);
-      const cand = order
+      const all = order
         .map((i) => {
           // 단서가 나온 장면과 그 직후를 한 사건으로 본다. 다툼 뒤의 화해나 약속이 여기서 함께 잡힌다.
           const from = Math.max(0, i - 1);
           const to = Math.min(turns.length - 1, i + 4);
           const block = texts.slice(from, to + 1).join('\n');
           const events = EVENTS.filter((e) => e.re.test(block)).map((e) => e.key);
-          return { i, from, to, events, strong: cueHits[i] > 0 || mainHits[i] >= 2, total: score[i] * (1 + Math.min(1.5, events.length * 0.4)) };
-        })
-        .filter((c) => c.strong || c.events.length >= 2)
-        .sort((a, b) => b.total - a.total || b.i - a.i);
+          return { i, from, to, events, rare: rareHits[i], who: RE_WHO.test(texts[i]), strong: cueHits[i] > 0 || mainHits[i] >= 2, total: score[i] * (1 + Math.min(1.5, events.length * 0.4)) };
+        });
+      const cand = all.filter((c) => c.strong || c.events.length >= 2).sort((a, b) => b.total - a.total || b.i - a.i);
       const top = cand[0]?.total || 0;
       for (const c of cand) {
         if (result.episodes.length >= maxEpisodes || c.total < top * 0.5) break;
         if (result.episodes.some((e) => c.from <= e.to && e.from <= c.to)) continue;
         result.episodes.push(c);
       }
+      // 드문 낱말 하나만 맞은 장면은 하나까지만 더한다. 이름이나 나이를 말한 장면을 먼저 고른다
+      const byWord = all.filter((c) => c.rare && !cand.includes(c)).sort((a, b) => Number(b.who) - Number(a.who) || b.rare - a.rare || b.i - a.i).find((c) => !result.episodes.some((e) => c.from <= e.to && e.from <= c.to));
+      if (byWord && result.episodes.length < maxEpisodes) result.episodes.push({ ...byWord, from: byWord.i, to: byWord.i, word: true });
       for (const e of result.episodes) {
         e.startTurn = e.from + 1;
         e.endTurn = e.to + 1;
         e.score = e.total;
         const block = texts.slice(e.from, e.to + 1).join('\n');
         e.present = names.filter((nm) => nm && block.includes(nm));
+        if (e.word) {
+          // 이름이나 나이는 "클로이래."처럼 짧은 대답에 나오므로 문장으로 쪼개지 않고, 낱말이 나온 줄과 그 뒤의 대사를 함께 가져온다
+          const rows = visible(texts[e.i]).replace(/[*_`#>]/g, '').split(/\n+/).map((s) => s.trim()).filter((s) => s && !/^p\.\s*\d/i.test(s));
+          const at = rows.findIndex((s) => [...query.terms.keys()].some((t) => s.toLowerCase().includes(t)));
+          const after = rows.slice(at + 1).filter((s) => /["“”「」]/.test(s) || RE_WHO.test(s));
+          e.sentences = at < 0 ? [] : [rows[at], ...after.slice(0, 2)].map((s) => (s.length > 160 ? `${s.slice(0, 158)}…` : s));
+          continue;
+        }
         const picked = [];
         texts.slice(e.from, e.to + 1).forEach((t, k) => {
           const line = sentencesOf(t).map((s) => {

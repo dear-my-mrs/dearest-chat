@@ -1419,7 +1419,7 @@
     const byKey = new Map(entries.map((e) => [e.key, e]));
     const list = [...byKey.values()];
     const sizeOf = (arr) => arr.reduce((s, e) => s + e.line.length + 1, 0);
-    const sig = tinyHash(JSON.stringify([bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
+    const sig = tinyHash(JSON.stringify(['people-first', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
     const limit = Math.max(2000, cap);
     const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
 
@@ -1428,7 +1428,7 @@
     const usable = snap && snap.sig === sig && Object.keys(snap.sent).every((k) => byKey.has(k));
     if (usable) changed = changedFor(snap);
     if (!usable || snap.text.length + sizeOf(changed) > limit) {
-      const SECTIONS = [['card', '장기기억 카드'], ['rel', '인물 관계 및 인지 (독심 금지)'], ['fact', '확정 인지 사실'], ['actor', '등장인물 프로필'], ['speech', '호칭 / 말투 규칙'], ['timeline', '연표'], ['log', '사건 일지'], ['closed', '마무리된 복선 / 약속']];
+      const SECTIONS = [['card', '장기기억 카드'], ['rel', '인물 관계 및 인지 (독심 금지)'], ['fact', '확정 인지 사실'], ['actor', '등장인물 프로필 (이름·가족·나이·외모를 바꾸거나 지어내지 않는다)'], ['speech', '호칭 / 말투 규칙'], ['timeline', '연표'], ['log', '사건 일지'], ['closed', '마무리된 복선 / 약속']];
       const pool = list.filter((e) => !e.live);
       const of = (...secs) => pool.filter((e) => secs.includes(e.sec));
       let left = limit - header.length - footer.length - 300;
@@ -1445,7 +1445,15 @@
           left -= n;
         }
       };
-      const people = of('rel', 'fact', 'actor', 'speech');
+      // 원본 RP 도우미처럼 이름·가족·나이 같은 신상과 확정 사실은 상한이 차도 먼저 담는다.
+      // 상한이 작을 때 사건 기억이 통째로 밀려나지 않도록 절반까지만 먼저 쓴다.
+      let firstShare = Math.floor(left / 2);
+      for (const s of ['actor', 'speech', 'fact']) {
+        const before = left;
+        take(of(s), firstShare);
+        firstShare -= before - left;
+      }
+      const people = of('rel', 'fact', 'actor', 'speech').filter((e) => !taken.has(e.key));
       const cardPool = of('card');
       const cardShare = Math.min(sizeOf(cardPool), Math.max(Math.floor(left / 2), left - sizeOf(people)));
       take(cardPool, cardShare);
@@ -1598,12 +1606,19 @@
           })
         : { episodes: [], docScores: new Map(), cues: [] };
     const cardRecallScore = (c) => recall.docScores.get(cardKey(c)) || 0;
+    // 상한에 밀려 빠진 인물 프로필과 확정 사실도 같은 방법으로 찾는다. 여기서는 이름도 단서로 쓴다
+    const peopleLines = [];
+    if (mem && flags.useRelations) {
+      for (const a of mem.actors || []) if (a?.name && !a.isPlayer && (a.role || a.profile)) peopleLines.push({ id: `actor_${a.name}`, text: `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}` });
+      for (const f of mem.facts || []) if (f?.statement && f.enabled !== false) peopleLines.push({ id: `fact_${f.id || f.statement}`, text: `- ${resolveEnPackedText(mem, f.statement, useEnPack).text}`, find: f.statement });
+    }
+    const peopleScores = peopleLines.length && recallInput && global.DearestRecall ? global.DearestRecall.search({ room: null, input: recallInput, docs: peopleLines.map((l) => ({ id: l.id, text: l.find || l.text })), isCompletedTurn }).docScores : new Map();
     const RECALL_HEADING = '[지금 장면과 이어질 수 있는 지난 일] 장면에 자연스러울 때만 반영하고 억지로 언급하지 않는다. 그 자리에 없었고 전해 듣지도 않은 인물은 이 일을 모른다. 서로 다르면 뒤 턴의 기록이 맞다.';
     // 대화 원문에서 찾은 장면을 먼저 담고, 남는 자리에 연표와 사건 일지를 담는다
     // 전체 전달에서는 이미 보낸 연표·일지 줄(sentLines)을 다시 넣지 않고, 상한에 밀려 빠진 줄만 찾는다
     const FULL_RECALL_TOKENS = 900;
     const bare = (t) => String(t || '').replace(/^[-•]\s*/, '');
-    const buildRecallBlock = (capTok, sentLines = null) => {
+    const buildRecallBlock = (capTok, sentLines = null, sentText = '') => {
       const headTok = estimateMemoryTokens(RECALL_HEADING) + 2;
       if (capTok < headTok + 40) return { text: '', tok: 0, episodes: 0 };
       const lines = [];
@@ -1616,6 +1631,9 @@
         used += t;
         return true;
       };
+      for (const l of peopleLines.filter((x) => peopleScores.has(x.id) && !sentLines?.has(bare(x.text)) && !sentText.includes(bare(x.text))).sort((a, b) => peopleScores.get(b.id) - peopleScores.get(a.id)).slice(0, 4)) {
+        if (used - headTok + estimateMemoryTokens(l.text) < capTok * 0.4) add(l.text);
+      }
       for (const e of recall.episodes) {
         let ep = e;
         while (ep.sentences.length && !add(global.DearestRecall.formatEpisode(ep))) ep = { ...ep, sentences: ep.sentences.slice(0, -1) };
@@ -2043,7 +2061,7 @@
       let deltaAvailTok = Math.max(0, remainingForDelta - deltaWrapOverhead);
       const deltaParts = [];
       // 지금 장면과 이어지는 기억의 자리를 먼저 떼어 둔다. 나머지 항목이 예산을 다 써서 밀려나지 않게 한다.
-      const hasRecall = recall.episodes.length > 0 || recall.docScores.size > 0;
+      const hasRecall = recall.episodes.length > 0 || recall.docScores.size > 0 || peopleScores.size > 0;
       const recallReserve = hasRecall && !isSendAll ? Math.floor(deltaAvailTok * 0.6) : 0;
       deltaAvailTok -= recallReserve;
 
@@ -2143,7 +2161,7 @@
       }
 
       deltaAvailTok += recallReserve;
-      const recallBlock = hasRecall ? (isSendAll ? buildRecallBlock(FULL_RECALL_TOKENS, new Set(full.items.filter((x) => x.sent).map((x) => x.text))) : buildRecallBlock(Math.floor(deltaAvailTok * 0.75))) : { text: '', tok: 0, episodes: 0 };
+      const recallBlock = hasRecall ? (isSendAll ? buildRecallBlock(FULL_RECALL_TOKENS, new Set(full.items.filter((x) => x.sent).map((x) => x.text))) : buildRecallBlock(Math.floor(deltaAvailTok * 0.75), null, `${stableText}\n${deltaParts.join('\n')}`)) : { text: '', tok: 0, episodes: 0 };
       if (recallBlock.text) {
         deltaParts.push(recallBlock.text);
         deltaAvailTok -= recallBlock.tok;
@@ -2447,7 +2465,7 @@
             if (isRelevantFact) chosenFacts.push(fLine);
           }
           if (chosenFacts.length) {
-            tryPushCoreBlock('- 인지 및 은폐 사실:', chosenFacts.slice(-20).join('\n'), 0.12, true);
+            tryPushCoreBlock('- 인지 및 은폐 사실:', (isSendAll ? chosenFacts : chosenFacts.slice(-20)).join('\n'), 0.12, true);
           }
         }
       }
@@ -2485,7 +2503,7 @@
       }
     }
 
-    const recallBlock = recall.episodes.length || recall.docScores.size ? buildRecallBlock(isSendAll ? FULL_RECALL_TOKENS : Math.min(availableTokens, Math.floor(effectiveTokenBudget * 0.26)), isSendAll ? new Set(memoryLines.map((l) => bare(l.text))) : null) : { text: '', tok: 0, episodes: 0 };
+    const recallBlock = recall.episodes.length || recall.docScores.size || peopleScores.size ? buildRecallBlock(isSendAll ? FULL_RECALL_TOKENS : Math.min(availableTokens, Math.floor(effectiveTokenBudget * 0.26)), isSendAll ? new Set(memoryLines.map((l) => bare(l.text))) : null, acceptedCoreBlocks.join('\n')) : { text: '', tok: 0, episodes: 0 };
     if (recallBlock.text) {
       acceptedCoreBlocks.push(recallBlock.text);
       availableTokens = Math.max(0, availableTokens - recallBlock.tok);
@@ -4037,6 +4055,8 @@
     return out.join('\n');
   }
 
+  const REWRITABLE_CARDS = 10;
+
   function buildSummaryPromptForSlice({
     story,
     room,
@@ -4069,17 +4089,16 @@
       })
       .join('\n\n');
 
-    // 요약 모델 재전송 비용 70% 절감: 기존 전체 카드의 300자 원문을 매번 24장씩 다 보내는 대신,
-    // 전체 카드 제목 색인(supersedesTitle 연결용) + 최근/고정 10장 핵심 요약(96자)만 컴팩트하게 전달!
+    // 전체 카드는 제목만, 최근 카드는 본문까지 보낸다. 본문을 못 본 카드를 고쳐 쓰면 적혀 있던 사실이 사라지므로, 고치는 것은 본문을 보낸 카드만 허용한다.
     const allCardTitles = (prevMem.summaryCards || [])
       .filter((c) => c?.title)
       .slice(-48)
       .map((c) => (c.pinned || c.userEdited ? `[고정] ${c.title}` : c.title));
     const recentCardsForContext = (prevMem.summaryCards || [])
-      .slice(-10)
+      .slice(-REWRITABLE_CARDS)
       .map((c) => ({
         title: c.title,
-        digest: String(c.summary || '').slice(0, 96),
+        summary: String(c.summary || ''),
         pinned: Boolean(c.pinned || c.userEdited),
       }));
 
@@ -4090,6 +4109,12 @@
         ? '이번 요청 범위는 [인물만 정리]입니다. 사건 요약 카드는 출력하지 말고 등장인물(actors)·관계/호칭(relations)·인지 및 은폐 사실(facts)만 JSON으로 출력하세요.'
         : '이번 요청 범위는 [기억과 인물 전체 정리]입니다.';
 
+    const actorRule =
+      normScope === 'memory'
+        ? ''
+        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요.';
+    const cardRule =
+      normScope === 'observe' ? '' : '\n- 기존 카드를 갱신할 때는 그 카드에 적힌 이름·나이·약속 같은 사실을 빠뜨리지 마세요. 본문이 함께 오지 않은 카드는 갱신하지 말고 새 카드로 쓰세요.';
     const deltaHint = deltaEconomy
       ? '\n5. [비용 절감 델타 모드] currentSituation은 기존 문장 중 실제로 달라진 사항만 최소 수정하고 변화가 없으면 빈 문자열("")로 두세요.'
       : '';
@@ -4118,6 +4143,7 @@
             recentEventLog: String(prevMem.eventLog || '').split('\n').slice(-8).join('\n'),
             foreshadowing: prevMem.foreshadowing,
             timeline: String(prevMem.timeline || '').split('\n').slice(-8).join('\n'),
+            actors: slim(prevMem.actors),
             relations: slim(prevMem.relations),
           };
 
@@ -4140,12 +4166,13 @@
   "enForeshadowing": "telegraphic English bullets of foreshadowing (keep Korean proper nouns/numbers exact)"`
       : '';
 
+    const actorSchema = `"actors": [
+    { "name": "인물 이름", "role": "누구인지 한 줄: 가족·이웃 등 누구와 어떤 사이인지, 나이, 직업·소속, 고정 외모", "profile": "성향/특징 (기존 내용에 새로 확인된 것을 더한 전체)" }
+  ]`;
     const schemaJson =
       normScope === 'observe'
         ? `{
-  "actors": [
-    { "name": "인물 이름", "role": "역할/직책", "profile": "새로 확인된 성향/특징" }
-  ],
+  ${actorSchema},
   "relations": [
     {
       "from": "인물 이름",
@@ -4188,6 +4215,7 @@
   "newEventLog": "• 이번 대화에서 새로 일어난 핵심 사건만 시간순 불릿으로 작성",
   "foreshadowing": "• 현재 시점 기준 아직 회수되지 않은 열린 약속, 기한, 복선, 숨겨진 물증 전체 목록 (이미 해결된 복선은 제외)",
   "newTimeline": "• 날짜/회차 전환점이 새로 생겼을 때만 '[시점] 사건 : 요약' 불릿 작성"${enSitFsFields},
+  ${actorSchema},
   "relations": [
     {
       "from": "인물 이름",
@@ -4213,7 +4241,7 @@ ${scopeHeading}
 1. 이미 기존 기록에 정리된 사실을 표현만 바꿔 중복 생성하지 마세요.
 2. 신규 대화에서 기존 설정·관계·상황이 변경되었거나 오해가 풀렸다면 최신 확정 상태를 우선 반영하세요. 단, pinned가 true인 사용자 고정 항목은 절대 임의로 삭제하거나 왜곡하지 마세요.
 3. 기억 카드에는 핵심 사건·약속·관계 전환·중요 설정만(title 20자 이내 명사구, summary 300자 이내 한국어 평서문) 작성하세요. 사건 카드에는 나중에 떠올릴 단서가 되도록 함께 있던 인물, 장소, 시간대나 날씨, 원인과 결과 중 대화에 나온 것을 포함하세요. 대화에 없는 내용은 만들지 마세요.
-4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${deltaHint}${enPackHint}
+4. 등장인물마다 '직접 보고 들어 아는 사실(knows)'과 '아직 모르거나 오해 중인 비밀(secrets)', 관계 전환(trajectory), 남은 쟁점(unresolved)을 구분하세요.${actorRule}${cardRule}${deltaHint}${enPackHint}
 
 [기존 기록 요약본]
 ${JSON.stringify(contextObj)}
@@ -4273,6 +4301,15 @@ ${schemaJson}
     });
   }
 
+  // 새 글이 기존보다 눈에 띄게 짧으면 일부만 적은 것이므로, 기존 글을 지우지 않고 새 내용을 뒤에 더한다
+  function keepDetail(oldText, newText) {
+    const was = String(oldText || '').trim();
+    const now = String(newText || '').trim();
+    if (!was || !now) return now || was;
+    if (now.length >= was.length * 0.7) return now;
+    return was.includes(now) ? was : `${was}, ${now}`;
+  }
+
   function parseSummaryReplyToMemory(rawReply, rawPrevMem = createEmptyMemory(), totalTurns = 0, fromTurn = 0, opts = {}) {
     const normScope = opts?.scope === 'memory' ? 'memory' : opts?.scope === 'observe' ? 'observe' : 'all';
     const allowMemMerge = normScope === 'all' || normScope === 'memory';
@@ -4316,6 +4353,7 @@ ${schemaJson}
       mergedCards.length = 0;
     }
 
+    const rewritableFrom = mergedCards.length - REWRITABLE_CARDS;
     for (const rawC of incomingRaw) {
       if (!rawC || (!rawC.title && !rawC.summary)) continue;
       const cleanTitle = String(rawC.title || '기억').trim().slice(0, 28);
@@ -4333,8 +4371,8 @@ ${schemaJson}
       );
       if (exactDup) continue;
 
-      const targetIdx = mergedCards.findIndex((c) => {
-        if (c.pinned || c.userEdited) return false;
+      const targetIdx = mergedCards.findIndex((c, i) => {
+        if (c.pinned || c.userEdited || i < rewritableFrom) return false;
         const ck = normalizeCardKey(c.title);
         return (supKey && ck === supKey) || (titleKey && ck === titleKey);
       });
@@ -4377,8 +4415,8 @@ ${schemaJson}
         const hit = mergedActors.find((a) => String(a?.name || '').trim().toLowerCase() === nm.toLowerCase());
         if (hit) {
           if (!hit.pinned && !hit.userEdited) {
-            if (ia.role) hit.role = String(ia.role).trim();
-            if (ia.profile) hit.profile = String(ia.profile).trim();
+            hit.role = keepDetail(hit.role, ia.role);
+            hit.profile = keepDetail(hit.profile, ia.profile);
           }
         } else {
           mergedActors.push({

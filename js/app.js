@@ -17793,7 +17793,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.3')
+        .register('./sw.js?v=5.5.4')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
