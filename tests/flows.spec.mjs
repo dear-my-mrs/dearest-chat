@@ -150,10 +150,12 @@ test('최근 대화를 선택하고 해제할 수 있다', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await openApp(page);
   await click(page, '#btnToggleSideRoomSelect');
-  const item = page.locator('.room-item[data-open-room="room1"]').first();
-  await item.evaluate((el) => el.click());
+  const row = '.room-item[data-open-room="room1"]';
+  const item = page.locator(row).first();
+  const pick = () => page.evaluate((q) => document.querySelector(q).click(), row); // 찾고 누르는 사이에 목록이 다시 그려지면 누름이 사라진다
+  await pick();
   await expect(item).toHaveClass(/is-selected/);
-  await item.evaluate((el) => el.click());
+  await pick();
   await expect(item).not.toHaveClass(/is-selected/);
   await expect(page.locator('#viewChatRoom')).toBeHidden();
 });

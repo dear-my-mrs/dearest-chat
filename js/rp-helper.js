@@ -1067,11 +1067,13 @@
     return v;
   }
 
+  // 정리 지점은 isCompletedTurn으로 센다. 표시가 없는 첫 글은 이미 한 턴으로 세어져 있으므로, 표시가 있는 프롤로그만 한 칸 건너뛴다
+  const leadOf = (turns) => (turns?.[0]?.prologue ? 1 : 0);
+
   function extractRecentAnchor(room) {
     const mem = room?.rpMemory || createEmptyMemory();
     const turns = room?.turns || [];
-    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
-    const startIdx = Math.max(0, (hasPrologue ? 1 : 0) + (Number(mem.lastSummarizedTurn) || 0));
+    const startIdx = Math.max(0, leadOf(turns) + (Number(mem.lastSummarizedTurn) || 0));
     const unsummarized = turns.slice(Math.min(startIdx, Math.max(0, turns.length - 1)));
     if (!unsummarized.length) return '';
 
@@ -4454,7 +4456,7 @@
     const normScope = scope === 'memory' ? 'memory' : scope === 'observe' ? 'observe' : 'all';
     const visible = (content) => R.applyMacros(R.splitVisibleAndComments(content || '').visible || '', ctx).trim();
     const rowOf = (t) => ({ user: visible(t.user?.content), reply: visible((t.replies || [])[t.activeIdx || 0]?.content) });
-    const done = (room?.turns || []).filter((t, i) => isCompletedTurn(t) || (i === 0 && (t?.prologue || !t?.user)));
+    const done = (room?.turns || []).filter((t, i) => isCompletedTurn(t) || (i === 0 && t?.prologue));
 
     const births = normScope === 'memory' ? null : birthHints(room, prevMem, ctx);
     const { system, user, refs } = O.buildRequest({
@@ -4501,8 +4503,8 @@
     const obsCur = Math.max(0, Number(prevMem.lastObserveSummarizedTurn ?? prevMem.lastSummarizedTurn) || 0);
     const prevSumTurn =
       normScope === 'memory' ? memCur : normScope === 'observe' ? obsCur : Math.min(memCur, obsCur);
-    const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
-    const turnOffset = hasPrologue ? 1 : 0;
+    const turnOffset = leadOf(turns);
+    const hasPrologue = turnOffset > 0;
     // 미확정 최신 턴(아직 답변이 비어 있는 마지막 턴)은 집계·요약 대상에서 제외
     const confirmedTurnsArr = turns.filter((t, idx) => (idx === 0 && hasPrologue) || isCompletedTurn(t));
     const rawStartIdx = prevSumTurn > 0 ? Math.max(0, turnOffset + prevSumTurn) : 0;
@@ -5239,8 +5241,8 @@
 
     const execRebuild = async () => {
       const allTurns = room?.turns || [];
-      const turns = allTurns.filter((t, i) => isCompletedTurn(t) || (i === 0 && (t?.prologue || !t?.user)));
-      const realTurns = turns.filter(isCompletedTurn).filter((t, i) => !(i === 0 && t === allTurns[0] && !t.user));
+      const turns = allTurns.filter((t, i) => isCompletedTurn(t) || (i === 0 && t?.prologue));
+      const realTurns = turns.filter(isCompletedTurn);
       if (!realTurns.length) throw new Error('정리할 대화가 없습니다.');
 
       const chosenChannel = String(channelOverride || prefs?.rpSummarizerModel || 'auto_cheap').trim();
@@ -5264,8 +5266,8 @@
         workingMem = preservePinned ? startOver(oldMem, scope) : createEmptyMemory();
       }
 
-      const hasPrologue = Boolean(turns[0]?.prologue || (turns[0] && !turns[0].user));
-      const turnOffset = hasPrologue ? 1 : 0;
+      const turnOffset = leadOf(turns);
+      const hasPrologue = turnOffset > 0;
       const step = Math.max(8, Math.min(30, Number(chunkSizeTurns) || 20));
       const segments = [];
       for (let rIdx = Math.max(0, startFromRealTurn); rIdx < realTurns.length && segments.length < maxSegments; rIdx += step) {

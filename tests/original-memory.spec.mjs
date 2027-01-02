@@ -314,3 +314,26 @@ test('영문 압축은 원본 기본값인 꺼짐으로 한 번만 되돌리고,
   const on = await page.evaluate(() => { const s = window.__dearestPainterBridge.state; return [s.prefs.rpEnPackEnabled, s.prefs._v5511EnPackOff]; });
   expect(on).toEqual([false, true]);
 });
+
+test('첫 글에 프롤로그 표시가 없는 방도 정리할 때 빠지는 턴이 없다', async ({ page }) => {
+  const turns = makeTurns(30);
+  turns[0].prologue = false; // 크랙에서 가져온 방 가운데 이런 방이 있다
+  await openApp(page, { turns, prefs: full() });
+  await enterRoom(page);
+  const rpOf = (scope, back) => page.evaluate(({ scope, back }) => {
+    const { state } = window.__dearestPainterBridge;
+    const RP = window.DearestRpHelper;
+    const room = { ...state.rooms.find((r) => r.id === 'room1') };
+    const total = RP.countConfirmedRoomTurns(room);
+    const at = total - back;
+    room.rpMemory = { ...room.rpMemory, lastSummarizedTurn: at, lastMemorySummarizedTurn: at, lastObserveSummarizedTurn: at };
+    const k = RP.buildSummaryPromptForRoom({ story: state.stories[0], room, persona: state.personas[0], scope, prefs: state.prefs });
+    return [total, k.summarizedRangeCount];
+  }, { scope, back });
+  expect(await rpOf('observe', 2)).toEqual([31, 2]);
+  expect(await rpOf('memory', 4)).toEqual([31, 4]);
+  expect(await rpOf('all', 25)).toEqual([31, 25]);
+  // 표시가 있는 방은 전과 같다
+  await page.evaluate(() => { window.__dearestPainterBridge.state.rooms.find((r) => r.id === 'room1').turns[0].prologue = true; });
+  expect(await rpOf('observe', 2)).toEqual([30, 2]);
+});
