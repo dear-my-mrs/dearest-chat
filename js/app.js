@@ -536,6 +536,53 @@
     state.rooms = live ? rooms.map((r) => (r.id === live.id ? live : r)) : rooms;
   }
 
+  // 다른 기기에서 온 대화를 지금 쓰는 기록에 넣는다. 진행 중인 작업이 들고 있는 방과 대화 객체는 바꾸지 않는다.
+  window.addEventListener('dearest:room-arrived', (ev) => {
+    const incoming = S.normalizeRoomGenerationState(ev.detail.room);
+    if (state.busyAbort && (!state.liveGenRoom || state.liveGenRoom.id === incoming.id)) {
+      ev.detail.applied = false;
+      return;
+    }
+    const room = state.rooms.find((r) => r.id === incoming.id);
+    if (room) {
+      const mine = new Map((room.turns || []).map((t) => [t.id, t]));
+      const turns = (incoming.turns || []).map((t) => {
+        const own = t.id && mine.get(t.id);
+        return own && JSON.stringify(own) === JSON.stringify(t) ? own : t;
+      });
+      Object.assign(room, incoming, { turns });
+    }
+    upsertRoomInState(room || incoming);
+    renderSidebarAndCounts();
+    if (state.nav === 'chats') renderChatRoomsView();
+    else if (state.nav === 'chatroom' && state.activeRoomId === incoming.id) renderActiveChatRoom();
+  });
+
+  // 폰이 아직 올리는 중이었을 수 있으므로, 새 내용이 없으면 잠시 뒤 두 번 더 확인한다.
+  let pullAgainTimer = 0;
+  function pullFromOtherDevice(targetRoomId, later = [8000, 20000]) {
+    clearTimeout(pullAgainTimer);
+    S.pullLatestFromCloudDelta({ targetRoomId })
+      .then(async (res) => {
+        if (res?.changed) {
+          if (!res.others || state.busyAbort) return;
+          await reloadAllData();
+          if (state.nav === 'stories') renderStoriesGrid();
+          else if (state.nav === 'chats') renderChatRoomsView();
+          else if (state.nav === 'chatroom') renderActiveChatRoom();
+          return;
+        }
+        if (!res?.ok || !later.length) return;
+        clearTimeout(pullAgainTimer);
+        pullAgainTimer = setTimeout(() => {
+          const still = state.nav === 'chatroom' ? state.activeRoomId || '' : '';
+          if (document.visibilityState === 'hidden' || state.busyAbort || still !== targetRoomId) return;
+          pullFromOtherDevice(targetRoomId, later.slice(1));
+        }, later[0]);
+      })
+      .catch(() => {});
+  }
+
   function upsertRoomInState(savedRoom) {
     if (!savedRoom?.id) return;
     const idx = state.rooms.findIndex((r) => r.id === savedRoom.id);
@@ -1552,17 +1599,7 @@
         // 다른 기기(PC <-> 모바일)에서 진행한 최신 대화/기억이 있으면 입장 시 즉시 증분 동기화
         if (S.isGDriveConfigured() && !state.busyAbort) {
           const enteringRoomId = state.activeRoomId;
-          S.pullLatestFromCloudDelta?.({ targetRoomId: enteringRoomId })
-            .then(async (res) => {
-              if (res?.changed && !state.busyAbort) {
-                await refreshRooms();
-                renderSidebarAndCounts();
-                if (state.nav === 'chatroom' && state.activeRoomId === enteringRoomId) {
-                  renderActiveChatRoom();
-                }
-              }
-            })
-            .catch(() => {});
+          pullFromOtherDevice(enteringRoomId);
         }
       }
     }
@@ -17793,7 +17830,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.4')
+        .register('./sw.js?v=5.5.5')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }
@@ -17827,17 +17864,16 @@
       if (document.visibilityState === 'hidden' || state.busyAbort || !S.isAnyCloudReady()) return;
       if (Date.now() - lastVisSyncAt < 4000) return;
       lastVisSyncAt = Date.now();
-      S.pullLatestFromCloudDelta({ targetRoomId: state.activeRoomId || '' })
-        .then((res) => {
-          if (!res?.changed || state.busyAbort) return;
-          return reloadAllData().then(() => {
-            if (state.nav === 'stories') renderStoriesGrid();
-            else if (state.nav === 'chats') renderChatRoomsView();
-            else if (state.nav === 'chatroom') renderActiveChatRoom();
-          });
-        })
-        .catch(() => {});
+      pullFromOtherDevice(state.nav === 'chatroom' ? state.activeRoomId || '' : '');
     };
+    // 켜 둔 화면으로 돌아와 손을 대면 확인한다
+    let lastTouchAt = Date.now();
+    const onBackToScreen = () => {
+      const away = Date.now() - lastTouchAt;
+      lastTouchAt = Date.now();
+      if (away > 60000) runFastFocusDeltaSync();
+    };
+    for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel']) window.addEventListener(type, onBackToScreen, { passive: true });
     document.addEventListener('visibilitychange', runFastFocusDeltaSync);
     window.addEventListener('focus', runFastFocusDeltaSync);
 

@@ -1016,7 +1016,7 @@
 
     const uidNow = currentUserId(); // 'gd:<userId>'
     const sess = loadGDriveSession();
-    const idx = await gdriveCall('index');
+    const idx = await fetchCloudIndex();
     const tombstones = idx.tombstones || {};
 
     if (idx.theme && sess && sess.theme !== idx.theme) {
@@ -1064,6 +1064,8 @@
     const freshPersonas = (await idbGetAll('personas')).filter((p) => p.ownerId === uidNow);
 
     const toDownloadFileIds = [];
+    const roomsToGet = [];
+    noteSeenRooms(idx, freshRooms);
 
     for (const rem of idx.stories || []) {
       const loc = freshStories.find((x) => x.id === rem.id);
@@ -1075,9 +1077,7 @@
     const remRoomMap = new Map((idx.rooms || []).map((x) => [x.id, x]));
     for (const rem of idx.rooms || []) {
       const loc = freshRooms.find((x) => x.id === rem.id);
-      if (!loc || Number(rem.updatedAt || 0) > Number(loc.updatedAt || 0)) {
-        toDownloadFileIds.push(rem.fileId);
-      }
+      if (!loc || Number(rem.updatedAt || 0) > Number(loc.updatedAt || 0)) roomsToGet.push(rem);
     }
 
     const remPersonaMap = new Map((idx.personas || []).map((x) => [x.id, x]));
@@ -1095,8 +1095,15 @@
       toDownloadFileIds.push(idx.prefs.fileId);
     }
 
+    // 마지막으로 하던 대화를 먼저 따로 받아 바로 보여 준다. 나머지는 기다리지 않고 동시에 받는다.
+    roomsToGet.sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    const pulled = toDownloadFileIds.length + roomsToGet.length;
+    const roomJobs = [roomsToGet.slice(0, 1), roomsToGet.slice(1)].filter((l) => l.length).map(async (list) => {
+      for (const item of await gdriveFetchFilesInBatches(list.map((r) => r.fileId))) await storeIncomingRoom(item);
+    });
+
     if (toDownloadFileIds.length > 0) {
-      const downloaded = await gdriveFetchFilesInBatches(toDownloadFileIds);
+      const [downloaded] = await Promise.all([gdriveFetchFilesInBatches(toDownloadFileIds), ...roomJobs]);
       const gd = loadGDriveConfig();
       for (const item of downloaded) {
         if (!item || !item.payload) continue;
@@ -1112,11 +1119,6 @@
             isShared: vis.isShared,
             updatedAt: Number(item.updatedAt || Date.now()),
           });
-        } else if (item.kind === 'room') {
-          const rid = item.id || item.payload.id;
-          const existing = await idbGet('rooms', rid);
-          const incoming = { ...item.payload, id: rid, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) };
-          await idbPut('rooms', existing ? mergeRoomRecords(existing, incoming) : incoming);
         } else if (item.kind === 'persona') {
           await idbPut('personas', { ...item.payload, id: item.id || item.payload.id, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) });
         } else if (item.kind === 'prefs') {
@@ -1137,6 +1139,7 @@
         await idbPut('kv', { key: prefKey, value: { ...curPrefVal, theme: idx.theme }, updatedAt: localPrefsAt });
       }
     }
+    await Promise.all(roomJobs);
 
     // 내 계정 소유 항목 중 더 최신인 것만 업로드
     for (const loc of freshStories) {
@@ -1159,12 +1162,8 @@
     for (const loc of freshRooms) {
       const rem = remRoomMap.get(loc.id);
       if (!rem || Number(loc.updatedAt || 0) > Number(rem.updatedAt || 0)) {
-        await gdriveCall('put', {
-          kind: 'room',
-          id: loc.id,
-          updatedAt: Number(loc.updatedAt || Date.now()),
-          payload: loc,
-        });
+        const now = await idbGet('rooms', loc.id);
+        if (now) await pushRoomToCloud(now);
       }
     }
 
@@ -1186,7 +1185,7 @@
 
     const syncedAt = Date.now();
     saveGDriveConfig({ lastSyncedAt: syncedAt });
-    return { ok: true, mode: 'gdrive', syncedAt, pulled: toDownloadFileIds.length };
+    return { ok: true, mode: 'gdrive', syncedAt, pulled };
   }
 
   // ==================== 3. 계정별 완전 분리 API 키 저장소 & 선택형 Supabase ====================
@@ -1417,6 +1416,93 @@
     }
   }
 
+  // 이 기기의 사본에 들어 있는 서버본의 시각. 서버본이 이보다 새로우면 다른 기기가 그 뒤에 올린 것이다.
+  const CLOUD_SEEN_LS_PREFIX = 'dearest_cloud_seen_v1:';
+
+  function loadSeenRooms() {
+    try {
+      return JSON.parse(localStorage.getItem(`${CLOUD_SEEN_LS_PREFIX}${currentUserId()}`)) || {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function setSeenRooms(patch) {
+    try {
+      localStorage.setItem(`${CLOUD_SEEN_LS_PREFIX}${currentUserId()}`, JSON.stringify({ ...loadSeenRooms(), ...patch }));
+    } catch (_) {}
+  }
+
+  function noteSeenRooms(idx, localRooms) {
+    const seen = loadSeenRooms();
+    const patch = {};
+    for (const rem of idx.rooms || []) {
+      const at = Number(localRooms.find((r) => r.id === rem.id)?.updatedAt || 0);
+      const remAt = Number(rem.updatedAt || 0);
+      if (!at) continue;
+      if (at === remAt && seen[rem.id] !== remAt) patch[rem.id] = remAt;
+      else if (!seen[rem.id] && remAt > at) patch[rem.id] = at;
+    }
+    if (Object.keys(patch).length) setSeenRooms(patch);
+  }
+
+  // 목록을 묻는 요청이 이미 가 있으면 그 답을 같이 쓴다
+  const indexInFlight = new Map();
+  function fetchCloudIndex() {
+    const who = currentUserId();
+    if (!indexInFlight.has(who)) indexInFlight.set(who, gdriveCall('index').finally(() => indexInFlight.delete(who)));
+    return indexInFlight.get(who);
+  }
+
+  // 받은 대화를 화면이 쓰는 기록에도 넣는다. 그 방에서 답변을 받는 중이면 넣지 않고 false를 돌려준다.
+  function deliverRoom(room) {
+    const detail = { room, applied: true };
+    global.dispatchEvent(new CustomEvent('dearest:room-arrived', { detail }));
+    return detail.applied;
+  }
+
+  async function storeIncomingRoom(item) {
+    if (!item?.payload) return false;
+    const rid = item.id || item.payload.id;
+    const remAt = Number(item.updatedAt || Date.now());
+    const existing = await idbGet('rooms', rid);
+    const incoming = { ...item.payload, id: rid, ownerId: currentUserId(), updatedAt: remAt };
+    const unsent = Boolean(existing && loadDirtySyncMap()[`room:${rid}`]);
+    const record = existing ? mergeRoomRecords(existing, incoming, { bothChanged: unsent }) : incoming;
+    if (unsent) record.updatedAt = Math.max(Date.now(), remAt + 1);
+    if (!deliverRoom(record)) {
+      // 답변이 끝나고 저장할 때 서버본과 합치게 한다
+      if (!loadSeenRooms()[rid]) setSeenRooms({ [rid]: Number(existing?.updatedAt) || 1 });
+      return false;
+    }
+    await idbPut('rooms', record);
+    setSeenRooms({ [rid]: remAt });
+    return true;
+  }
+
+  // 다른 기기가 그사이 올린 대화가 있으면 덮어쓰지 않고 합쳐서 올린다
+  async function pushRoomToCloud(room) {
+    let record = room;
+    let applied = true;
+    const idx = await fetchCloudIndex();
+    const rem = (idx.rooms || []).find((r) => r.id === room.id);
+    const seenAt = Number(loadSeenRooms()[room.id] || 0);
+    if (rem && seenAt && Number(rem.updatedAt || 0) > seenAt) {
+      const [item] = await gdriveFetchFilesInBatches([rem.fileId]);
+      if (!item?.payload) throw new Error('서버의 대화를 읽지 못해 올리기를 미룹니다.');
+      const remAt = Number(item.updatedAt || rem.updatedAt);
+      const latest = (await idbGet('rooms', room.id)) || room;
+      record = mergeRoomRecords(latest, { ...item.payload, id: room.id, ownerId: currentUserId(), updatedAt: remAt }, { bothChanged: true });
+      record.updatedAt = Math.max(Date.now(), remAt + 1);
+      applied = deliverRoom(record);
+      if (applied) await idbPut('rooms', record);
+    }
+    await gdriveCall('put', { kind: 'room', id: record.id, updatedAt: Number(record.updatedAt || Date.now()), payload: record });
+    // 화면에 넣지 못했으면 본 것으로 치지 않는다. 답변이 끝나고 저장할 때 다시 합친다
+    if (applied) setSeenRooms({ [record.id]: Number(record.updatedAt) });
+    return record;
+  }
+
   // PC <-> 모바일 간 대화방 충돌 시 데이터 손실 방지 병합 (더 많은 턴/최신 상태 유지 + 고정 기억 보존)
   // 지운 대화와 기억의 표시. 다른 기기의 예전 사본과 합칠 때 되살아나지 않게 한다.
   const turnKeyOf = (t) => String(t?.id || t?.messageId || '');
@@ -1426,7 +1512,27 @@
     if (cards.length) room.deletedCardIds = add(room.deletedCardIds, cards.map((c) => c?.id));
   }
 
-  function mergeRoomRecords(localRoom, remoteRoom) {
+  const replyTimeOf = (t) => Math.max(0, ...(t?.replies || []).map((r) => Number(r?.createdAt) || 0));
+  const turnTimeOf = (t) => Number(t?.user?.createdAt) || Number(t?.replies?.[0]?.createdAt) || 0;
+
+  // 두 기기에서 따로 이어 간 대화를 시간 순서대로 모두 남긴다. 같은 대화는 나중에 받은 답변이 있는 쪽을 쓴다.
+  function joinTurns(mine, other) {
+    const byKey = new Map(other.map((t) => [turnKeyOf(t), t]));
+    const own = mine.map((t) => {
+      const o = turnKeyOf(t) && byKey.get(turnKeyOf(t));
+      return o && replyTimeOf(o) > replyTimeOf(t) ? o : t;
+    });
+    const have = new Set(mine.map(turnKeyOf));
+    const extra = other.filter((t) => turnKeyOf(t) && !have.has(turnKeyOf(t)));
+    if (!extra.length) return own;
+    let same = 0;
+    while (same < own.length && turnKeyOf(own[same]) === turnKeyOf(other[same])) same++;
+    const tail = [...own.slice(same), ...extra];
+    if (tail.every(turnTimeOf)) tail.sort((a, b) => turnTimeOf(a) - turnTimeOf(b));
+    return [...own.slice(0, same), ...tail];
+  }
+
+  function mergeRoomRecords(localRoom, remoteRoom, { bothChanged = false } = {}) {
     if (!localRoom) return remoteRoom;
     if (!remoteRoom) return localRoom;
     const locAt = Number(localRoom.updatedAt || 0);
@@ -1449,7 +1555,8 @@
     const sTurns = alive(secondary.turns);
     merged.turns = pTurns;
     // 한쪽에 턴이 더 많이 진행된 내역이 있으면 긴 쪽 대화 내역 보존
-    if (sTurns.length > pTurns.length) {
+    if (bothChanged) merged.turns = joinTurns(pTurns, sTurns);
+    else if (sTurns.length > pTurns.length) {
       const sameStart = pTurns.every((t, i) => turnKeyOf(t) && turnKeyOf(t) === turnKeyOf(sTurns[i]));
       if (sameStart) merged.turns = [...pTurns, ...sTurns.slice(pTurns.length)];
       else if (Math.abs(remAt - locAt) < 120000) merged.turns = sTurns;
@@ -1571,12 +1678,7 @@
         return;
       }
       loc = await uploadInlineRoomIllustrationsIfNeeded(loc);
-      await gdriveCall('put', {
-        kind: 'room',
-        id: loc.id,
-        updatedAt: loc.updatedAt,
-        payload: loc,
-      });
+      await pushRoomToCloud(loc);
       clearEntityDirtyForCloud('room', item.id, loc.updatedAt);
       return;
     }
@@ -1601,7 +1703,7 @@
         clearEntityDirtyForCloud('prefs', 'main', item.updatedAt);
         return;
       }
-      const idx = await gdriveCall('index');
+      const idx = await fetchCloudIndex();
       const stamp = await pushMergedPrefs(uidNow, idx.prefs);
       clearEntityDirtyForCloud('prefs', 'main', Math.max(stamp, Number(item.updatedAt) || 0));
     }
@@ -1622,10 +1724,10 @@
     syncQueueRunning = true;
     emitSyncStatus('syncing');
     try {
-      for (let pass = 0; pass < 3; pass++) {
-        const map = loadDirtySyncMap(uidNow);
-        const entries = Object.values(map);
-        if (!entries.length) break;
+      // 올리는 동안 새로 바뀐 것도 이어서 올린다. 대화를 가장 먼저 올린다.
+      for (let fails = 0; fails < 3; ) {
+        const entries = Object.values(loadDirtySyncMap(uidNow)).sort((a, b) => (b.kind === 'room') - (a.kind === 'room'));
+        if (!entries.length || currentUserId() !== uidNow) break;
         let hadErr = false;
         for (const item of entries) {
           try {
@@ -1638,8 +1740,7 @@
             activeCloudPushCount = Math.max(0, activeCloudPushCount - 1);
           }
         }
-        if (!hadErr) break;
-        await new Promise((r) => setTimeout(r, 1400 * (pass + 1)));
+        if (hadErr) await new Promise((r) => setTimeout(r, 1400 * ++fails));
       }
       const left = Object.keys(loadDirtySyncMap(uidNow)).length;
       emitSyncStatus(left === 0 ? 'synced' : 'pending');
@@ -1651,15 +1752,17 @@
   // 다른 기기(PC <-> 모바일)에서 진행된 최신 대화·장기기억·설정을 빠르게 증분 수신
   async function pullLatestFromCloudDelta({ targetRoomId = '' } = {}) {
     if (!isGDriveConfigured()) return { ok: false, changed: false };
-    await flushPendingCloudQueue().catch(() => {});
+    // 올릴 것이 남아 있어도 기다리지 않는다. 아직 못 올린 방은 올리는 쪽에서 서버본과 합친다.
+    flushPendingCloudQueue().catch(() => {});
     const uidNow = currentUserId();
+    const idx = await fetchCloudIndex();
     const dirtyMap = loadDirtySyncMap(uidNow);
-    const idx = await gdriveCall('index');
     const toFetch = [];
 
     if (targetRoomId) {
       const remTarget = (idx.rooms || []).find((r) => r.id === targetRoomId);
       const locTarget = await idbGet('rooms', targetRoomId);
+      if (locTarget) noteSeenRooms(idx, [locTarget]);
       if (
         remTarget &&
         !dirtyMap[`room:${targetRoomId}`] &&
@@ -1674,6 +1777,7 @@
         idbGetAll('personas'),
         idbGet('kv', `appPrefs:${uidNow}`),
       ]);
+      noteSeenRooms(idx, locRooms);
       for (const rem of idx.stories || []) {
         if (dirtyMap[`story:${rem.id}`]) continue;
         const loc = locStories.find((x) => x.id === rem.id);
@@ -1704,8 +1808,10 @@
     emitSyncStatus('syncing');
     const downloaded = await gdriveFetchFilesInBatches(toFetch);
     const gd = loadGDriveConfig();
+    let others = 0;
     for (const item of downloaded) {
       if (!item || !item.payload) continue;
+      if (item.kind !== 'room') others++;
       if (item.kind === 'story') {
         const vis = normalizeStoryVisibilityRecord(item.payload);
         await idbPut('stories', {
@@ -1716,10 +1822,7 @@
           updatedAt: Number(item.updatedAt || Date.now()),
         });
       } else if (item.kind === 'room') {
-        const rid = item.id || item.payload.id;
-        const existing = await idbGet('rooms', rid);
-        const incoming = { ...item.payload, id: rid, ownerId: uidNow, updatedAt: Number(item.updatedAt || Date.now()) };
-        await idbPut('rooms', existing ? mergeRoomRecords(existing, incoming) : incoming);
+        await storeIncomingRoom(item);
       } else if (item.kind === 'persona') {
         await idbPut('personas', {
           ...item.payload,
@@ -1736,7 +1839,7 @@
     }
     saveGDriveConfig({ lastSyncedAt: Date.now() });
     emitSyncStatus('synced');
-    return { ok: true, changed: true, pulled: downloaded.length };
+    return { ok: true, changed: true, pulled: downloaded.length, others };
   }
 
   if (typeof window !== 'undefined') {

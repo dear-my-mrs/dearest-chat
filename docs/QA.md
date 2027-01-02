@@ -18,6 +18,7 @@ npx playwright test
 | `chat-ui.spec.mjs` | 스크롤, 화면 폭 8종, 하단 액션, 형광펜 |
 | `memory.spec.mjs` | 20~500턴 전 회상, 전체 전달, 자동 정리, 대사 형식 |
 | `flows.spec.mjs` | 모든 창과 탭, 뒤로 가기, 테마 8종, 키보드 위치, 동기화 병합, 백업 |
+| `devices.spec.mjs` | 폰과 컴퓨터를 오갈 때 대화가 뜨는지, 서로 지우지 않는지 |
 | `cache.spec.mjs` | 카본 요청 앞부분 유지, 전체 전달 상한, 자동 정리 반복 방지 |
 | `original-parity.spec.mjs` | 전체 전달 기본값, 옮겨 온 RP 도우미 도구 |
 | `ambient.spec.mjs` | 날씨·시간대·음악 창과 효과 |
