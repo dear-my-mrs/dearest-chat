@@ -5239,7 +5239,8 @@
           room._rpNeedsRefresh = false;
           room._rpRetryPending = false;
           room._rpRetryCount = 0;
-          room._rpRetryAtTurn = 0;
+          // 덜 받은 부분은 원래 정리할 차례에 이어서 한다. 매 턴 다시 요청하면 그만큼 비용이 든다
+          room._rpRetryAtTurn = res.cut ? autoPlan.confirmedTurns + Math.min(autoPlan.rules.observeEvery, autoPlan.rules.memoryEvery) : 0;
           await S.saveRoom(room);
           if (state.nav === 'chatroom' && state.activeRoomId === room.id) {
             renderActiveChatRoom();
@@ -7823,7 +7824,8 @@
         await S.saveRoom(room);
         renderActiveChatRoom();
         paintRph();
-        toast(
+        if (res.cut) toast(res.memory.lastSummaryMeta.errorMessage, 'warn', 4200);
+        else toast(
           fullRebuild
             ? `전체 대화 ${res.segmentsCount || 1}구간 재정리 완료 (${res.usedChannel})`
             : `${scopeLabel} 정리 완료 (${res.usedChannel})`
@@ -17830,7 +17832,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.5')
+        .register('./sw.js?v=5.5.6')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

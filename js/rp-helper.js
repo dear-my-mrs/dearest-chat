@@ -3765,27 +3765,27 @@
         bodyObj.reasoning = { enabled: false };
       }
 
-      let res = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(bodyObj),
-        signal,
-      });
-      if (!res.ok && res.status === 400 && bodyObj.reasoning) {
-        delete bodyObj.reasoning;
-        res = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(bodyObj),
-          signal,
-        });
-      }
-      if (!res.ok) {
+      const post = () => fetch(endpoint, { method: 'POST', headers, body: JSON.stringify(bodyObj), signal });
+      const failure = async () => {
         const ej = await res.json().catch(() => ({}));
         const err = new Error(ej?.error?.message || `${targetSpec.providerName || 'API'} 오류 (HTTP ${res.status})`);
         err.status = res.status;
-        throw err;
+        return err;
+      };
+      let res = await post();
+      let err = res.ok ? null : await failure();
+      // 길이 한도가 모델이나 남은 잔액에 비해 크다고 거절하면 한도를 줄여 다시 보낸다. 거절된 요청은 과금되지 않는다
+      if (err && (err.status === 400 || err.status === 402) && bodyObj.max_tokens > 5120 && /max_tokens|max_completion_tokens|maximum|valid range|less than/i.test(err.message)) {
+        bodyObj.max_tokens = 5120;
+        res = await post();
+        err = res.ok ? null : await failure();
       }
+      if (err && err.status === 400 && bodyObj.reasoning) {
+        delete bodyObj.reasoning;
+        res = await post();
+        err = res.ok ? null : await failure();
+      }
+      if (err) throw err;
       const rawRespText = await res.text();
       let data = null;
       let sseAccum = '';
@@ -4112,7 +4112,7 @@
     const actorRule =
       normScope === 'memory'
         ? ''
-        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요.';
+        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요. relations와 facts도 새로 생겼거나 달라진 것만 출력하세요. 출력하지 않은 것은 기존 기록에 그대로 남습니다.';
     const cardRule =
       normScope === 'observe' ? '' : '\n- 기존 카드를 갱신할 때는 그 카드에 적힌 이름·나이·약속 같은 사실을 빠뜨리지 마세요. 본문이 함께 오지 않은 카드는 갱신하지 말고 새 카드로 쓰세요.';
     const deltaHint = deltaEconomy
@@ -4306,10 +4306,113 @@ ${schemaJson}
     const was = String(oldText || '').trim();
     const now = String(newText || '').trim();
     if (!was || !now) return now || was;
-    if (now.length >= was.length * 0.7) return now;
-    return was.includes(now) ? was : `${was}, ${now}`;
+    if (was.includes(now)) return was;
+    return now.length >= was.length * 0.7 ? now : `${was}, ${now}`;
   }
 
+  // 정리 답변(JSON)을 읽는다. 괄호나 쉼표가 빠진 답변은 고쳐 읽고, 중간에 잘린 답변은 온전히 받은 항목까지만 읽고 cut으로 알린다.
+  function readSummaryReply(rawReply) {
+    const text = String(rawReply || '').trim();
+    const strict = text.match(/```(?:json)?\s*([\s\S]*?)```/i) || text.match(/(\{[\s\S]*\})/);
+    if (strict) {
+      try {
+        const data = JSON.parse(strict[1]);
+        if (data && typeof data === 'object') return { data, cut: false };
+      } catch (_) {}
+    }
+    const src = text.slice(Math.max(0, text.indexOf('{')));
+    let i = 0;
+    let cut = false;
+    const skip = (re) => {
+      while (i < src.length && re.test(src[i])) i++;
+      if (i >= src.length) cut = true;
+      return src[i];
+    };
+    const readString = () => {
+      let out = '';
+      for (i++; i < src.length; i++) {
+        const c = src[i];
+        if (c === '\\') {
+          const esc = src[i + 1] === 'u' ? src.slice(i, i + 6) : src.slice(i, i + 2);
+          try {
+            out += JSON.parse(`"${esc}"`);
+          } catch (_) {
+            out += esc.slice(1);
+          }
+          i += esc.length - 1;
+        } else if (c === '"' && /^\s*([,:}\]]|$)/.test(src.slice(i + 1, i + 40))) {
+          i++;
+          return out;
+        } else {
+          out += c; // 줄바꿈이나 대사의 따옴표를 그대로 적은 경우
+        }
+      }
+      cut = true;
+      return out;
+    };
+    const readValue = () => {
+      const c = skip(/\s/);
+      if (c === '"') return readString();
+      if (c === '{') {
+        const obj = {};
+        i++;
+        while (!cut) {
+          const k = skip(/[\s,]/);
+          if (cut) break;
+          if (k === '}') {
+            i++;
+            break;
+          }
+          if (k === ']') break; // 닫는 중괄호가 빠졌다
+          if (k !== '"') throw new Error('bad key');
+          const key = readString();
+          if (cut || skip(/\s/) !== ':') {
+            if (cut) break;
+            throw new Error('no colon');
+          }
+          i++;
+          const v = readValue();
+          if (!cut || (v && typeof v === 'object')) obj[key] = v;
+        }
+        return obj;
+      }
+      if (c === '[') {
+        const arr = [];
+        i++;
+        while (!cut) {
+          const k = skip(/[\s,]/);
+          if (cut) break;
+          if (k === ']') {
+            i++;
+            break;
+          }
+          if (k === '}') break; // 닫는 대괄호가 빠졌다
+          const at = i;
+          const v = readValue();
+          if (cut) break; // 쓰다 만 항목은 버린다
+          if (typeof v === 'string' && /^\s*:/.test(src.slice(i))) {
+            i = at; // 대괄호가 닫히지 않은 채 다음 항목 이름이 나왔다
+            break;
+          }
+          arr.push(v);
+        }
+        return arr;
+      }
+      const lit = (src.slice(i).match(/^(true|false|null|-?\d+(?:\.\d+)?)/) || [])[1];
+      if (!lit) throw new Error('bad value');
+      i += lit.length;
+      return JSON.parse(lit);
+    };
+    let data = null;
+    try {
+      if (src[0] === '{') data = readValue();
+    } catch (_) {}
+    const hasContent = data && Object.values(data).some((v) => (Array.isArray(v) ? v.length : String(v ?? '').trim()));
+    if (!hasContent) throw new Error('정리 답변을 읽지 못했어요. 기존 기억은 그대로예요.');
+    return { data, cut };
+  }
+
+  // opts.onCut을 주면 잘린 답변도 받은 데까지 반영한다. 덜 받은 범위의 정리 지점은 옮기지 않아서 다음 정리 때 다시 본다.
   function parseSummaryReplyToMemory(rawReply, rawPrevMem = createEmptyMemory(), totalTurns = 0, fromTurn = 0, opts = {}) {
     const normScope = opts?.scope === 'memory' ? 'memory' : opts?.scope === 'observe' ? 'observe' : 'all';
     const allowMemMerge = normScope === 'all' || normScope === 'memory';
@@ -4324,12 +4427,11 @@ ${schemaJson}
         nextEnPackMap[tinyHash(ko)] = en;
       }
     };
-    const cleaned = String(rawReply || '').trim();
-    const jsonMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i) || cleaned.match(/(\{[\s\S]*\})/);
-    if (!jsonMatch) {
-      throw new Error('요약 결과(JSON)를 읽지 못했습니다. 기존 기억은 안전하게 보존됩니다.');
-    }
-    const parsed = JSON.parse(jsonMatch[1]);
+    const { data: parsed, cut } = readSummaryReply(rawReply);
+    if (cut && !opts?.onCut) throw new Error('정리 답변이 중간에 잘려 있어요. 기존 기억은 그대로예요.');
+    // 기억 항목이 인물 항목보다 먼저 오므로, 인물 항목이 시작됐으면 기억 쪽은 다 받은 것이다
+    const memCut = cut && !parsed.actors && !parsed.relations && !parsed.facts;
+    if (cut) opts.onCut({ memory: allowMemMerge && memCut, observe: allowObsMerge });
 
     // 1) 기존 카드 복제 (인물만 정리일 때는 기존 기억 카드·상황·일지·복선·연표 100% 그대로 유지!)
     const mergedCards = (Array.isArray(prevMem.summaryCards) ? prevMem.summaryCards : [])
@@ -4570,10 +4672,10 @@ ${schemaJson}
     }
 
     const nextTimelineList = allowMemMerge ? parseTimelineTextToList(nextTimeline) : prevMem.timelineList || [];
-    const nextMemCursor = allowMemMerge
+    const nextMemCursor = allowMemMerge && !memCut
       ? Math.max(Number(prevMem.lastMemorySummarizedTurn ?? prevMem.lastSummarizedTurn) || 0, Number(totalTurns) || 0)
       : Math.max(0, Number(prevMem.lastMemorySummarizedTurn ?? prevMem.lastSummarizedTurn) || 0);
-    const nextObsCursor = allowObsMerge
+    const nextObsCursor = allowObsMerge && !cut
       ? Math.max(Number(prevMem.lastObserveSummarizedTurn ?? prevMem.lastSummarizedTurn) || 0, Number(totalTurns) || 0)
       : Math.max(0, Number(prevMem.lastObserveSummarizedTurn ?? prevMem.lastSummarizedTurn) || 0);
 
@@ -4698,26 +4800,29 @@ ${schemaJson}
           prefs,
           secrets,
           // 한도에서 잘리면 결과 전체를 못 쓰게 되므로 넉넉히 둔다. 비용은 실제로 쓴 만큼만 든다.
-          maxTokens: normScope === 'observe' ? 5120 : 8192,
+          maxTokens: normScope === 'all' ? 16384 : 8192,
           temperature: 0.2,
           onStatus,
           signal,
         });
 
-        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope });
+        let cut = null;
+        const nextMemory = parseSummaryReplyToMemory(res.text, prevMem, totalTurns, fromTurn, { scope: normScope, onCut: (c) => (cut = c) });
         const lastTurn = turns[turns.length - 1];
         const lastRep = (lastTurn?.replies || [])[lastTurn?.activeIdx || 0];
         if (lastRep?.messageId || lastTurn?.messageId) {
           const msgIdStr = String(lastRep?.messageId || lastTurn?.messageId);
-          if (normScope === 'all' || normScope === 'memory') nextMemory.memoryCursorMessageId = msgIdStr;
-          if (normScope === 'all' || normScope === 'observe') nextMemory.observeCursorMessageId = msgIdStr;
+          if ((normScope === 'all' || normScope === 'memory') && !cut?.memory) nextMemory.memoryCursorMessageId = msgIdStr;
+          if ((normScope === 'all' || normScope === 'observe') && !cut?.observe) nextMemory.observeCursorMessageId = msgIdStr;
         }
-        completedOrganizeSignatures.add(`${room?.id || 'room'}:${normScope}:${fromTurn}->${totalTurns}`);
+        const cutMsg = cut ? '정리 답변이 중간에 잘려서 받은 데까지만 반영했어요. 나머지는 다음 정리 때 이어서 해요.' : '';
+        if (cut) recordRpError(normScope === 'observe' ? '인물 정리' : normScope === 'memory' ? '기억 정리' : '기억·인물 정리', new Error(cutMsg), { scope: normScope, roomId: room?.id, roomTitle: room?.title || story?.title });
+        else completedOrganizeSignatures.add(`${room?.id || 'room'}:${normScope}:${fromTurn}->${totalTurns}`);
 
         const effPlan = res.plan || plan;
         const u = res.usage || null;
         nextMemory.lastSummaryMeta = {
-          status: 'success',
+          status: cut ? 'error' : 'success',
           scope: normScope,
           summarizedAt: Date.now(),
           attemptedAt: Date.now(),
@@ -4739,7 +4844,7 @@ ${schemaJson}
           estimated: Boolean(u?.estimated),
           fallbackUsed: Boolean(effPlan.fallbackUsed),
           fallbackReason: effPlan.fallbackReason || '',
-          errorMessage: '',
+          errorMessage: cutMsg,
         };
 
         if (prefs?.rpEnPackEnabled !== false) {
@@ -4760,6 +4865,7 @@ ${schemaJson}
         return {
           memory: nextMemory,
           scope: normScope,
+          cut: Boolean(cut),
           usedChannel: res.channelLabel,
           summaryMeta: nextMemory.lastSummaryMeta,
         };
@@ -4914,7 +5020,7 @@ ${schemaJson}
             story,
             prefs,
             secrets,
-            maxTokens: 8192,
+            maxTokens: 16384,
             temperature: 0.2,
             onStatus: (s) => onStatus?.(`${label} ${s}`),
             signal,
