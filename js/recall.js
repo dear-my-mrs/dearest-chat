@@ -61,6 +61,7 @@
     { ...cue('이별', 1.2, '헤어지|헤어졌|이별|작별|떠났|떠나겠|떠나 버'), event: true },
     { ...cue('재회', 1.3, '재회|다시 만났|다시 만난'), event: true },
     { ...cue('부상', 1.0, '다쳤|다친|피를 흘|쓰러졌|쓰러진|붕대|고열|열이 나'), event: true },
+    { ...cue('탄생', 1.3, '태어(?:나(?!서? ?처음)|[났난날남])|출산|분만|진통이|산부인과|산후조리|신생아|갓난|탯줄|낳았|낳은|낳던|출생'), event: true },
     { ...cue('죽음', 1.1, '죽었|죽은|죽음|장례|유언|무덤'), event: true },
     { ...cue('선물', 1.1, '선물'), event: true },
     { ...cue('처음', 0.9, '처음 만|첫 ?만남|첫 ?키스|처음으로'), event: true },
@@ -154,9 +155,10 @@
    * @param recent 바로 앞 답변
    * @param names 인물 이름들 (항상 나오는 이름은 단서로 쓰지 않는다)
    * @param beforeTurn 이 턴 번호부터는 이미 대화 원문으로 전달되므로 찾지 않는다
+   * @param dense 질문에 답할 때 쓴다. 지나가듯 한 번 말한 대화보다 그 일을 길게 다룬 장면을 먼저 고른다
    * @param docs 저장된 기억 [{id, text, start, end}]
    */
-  function search({ room, input = '', recent = '', names = [], beforeTurn = Infinity, docs = [], isCompletedTurn, maxEpisodes = 3 }) {
+  function search({ room, input = '', recent = '', names = [], beforeTurn = Infinity, docs = [], isCompletedTurn, maxEpisodes = 3, dense = false }) {
     const query = buildQuery(input, recent, names);
     const result = { episodes: [], docScores: new Map(), cues: [...query.cues].filter(([, c]) => c.main).map(([k]) => k), terms: [...query.terms.keys()] };
     if (!query.cues.size && !query.terms.size) return result;
@@ -168,6 +170,11 @@
 
     if (texts.length) {
       const { score, mainHits, cueHits, rareHits } = scoreCorpus(query, texts);
+      if (dense) {
+        const counters = [...query.cues.values()].filter((c) => c.main).map((c) => new RegExp(c.re.source, 'g'));
+        const own = texts.map((t, i) => (mainHits[i] ? counters.reduce((n, re) => n + (t.match(re) || []).length, 0) : 0));
+        for (const i of score.keys()) if (mainHits[i]) score[i] *= 1 + Math.min(3, ((own[i - 1] || 0) + own[i] * 2 + (own[i + 1] || 0)) * 0.12);
+      }
       const order = [...score.keys()].filter((i) => mainHits[i] > 0).sort((a, b) => score[b] - score[a] || b - a).slice(0, 60);
       const all = order
         .map((i) => {
@@ -181,7 +188,7 @@
       const cand = all.filter((c) => c.strong || c.events.length >= 2).sort((a, b) => b.total - a.total || b.i - a.i);
       const top = cand[0]?.total || 0;
       for (const c of cand) {
-        if (result.episodes.length >= maxEpisodes || c.total < top * 0.5) break;
+        if (result.episodes.length >= maxEpisodes || c.total < top * (dense ? 0.3 : 0.5)) break;
         if (result.episodes.some((e) => c.from <= e.to && e.from <= c.to)) continue;
         result.episodes.push(c);
       }
@@ -208,12 +215,13 @@
             let v = 0;
             for (const c of query.cues.values()) if (c.main && c.re.test(s)) v += 2.2;
             for (const t2 of query.terms.keys()) if (s.includes(t2)) v += 1;
-            for (const ev of EVENTS) if (ev.re.test(s)) v += 2;
+            for (const ev of EVENTS) if (ev.re.test(s)) v += dense ? 0.5 : 2;
             return { s, v };
           });
+          const base = line.map((x) => x.v);
           line.forEach(({ s, v }, j) => {
             // 사건 바로 옆의 대사는 단서가 없어도 그 사건의 내용이다
-            const near = Math.max(line[j - 1]?.v || 0, line[j + 1]?.v || 0);
+            const near = Math.max(...(dense ? [-3, -2, -1, 1, 2, 3] : [-1, 1]).map((g) => base[j + g] || 0));
             const quote = /["“”'‘’「」]/.test(s);
             if (!v && near >= 2 && quote) v = near * 0.7;
             // 짧은 감탄보다 무슨 일이었는지 드러나는 문장을 고른다
@@ -227,8 +235,10 @@
           const best = picked.filter((p) => !keep.has(p) && (!ev || ev.re.test(p.s))).sort((a, b) => b.v - a.v)[0];
           if (best && keep.size < 5) keep.add(best);
         }
-        for (const p of picked.sort((a, b) => b.v - a.v)) if (keep.size < 5) keep.add(p);
-        e.sentences = [...keep].sort((a, b) => a.at - b.at).map((p) => p.s);
+        for (const p of picked.sort((a, b) => b.v - a.v)) if (keep.size < (dense ? 8 : 5)) keep.add(p);
+        const kept = [...keep].sort((a, b) => a.at - b.at);
+        e.sentences = kept.map((p) => p.s);
+        e.sentenceTurns = kept.map((p) => e.from + Math.floor(p.at / 1000) + 1); // 문장마다 몇 턴의 글인지
       }
       result.episodes = result.episodes.filter((e) => e.sentences.length);
     }
