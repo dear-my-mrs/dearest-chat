@@ -11676,6 +11676,7 @@
             persona,
             question: q,
             composerDraft: ($('chatInput')?.value || '').trim(),
+            prefs: state.prefs,
           });
           talkManualPkg = { prompt: pkg.fullText, question: q };
           try {
