@@ -4637,6 +4637,7 @@
       else streamEl.insertBefore(n, at);
     }
     chatRows = { roomId, map };
+    if (state.editingMsg) fitEditors(streamEl);
   }
 
   // ---------- 대화 스크롤 ----------
@@ -7911,7 +7912,7 @@
                                 .map(([k, lbl]) => `<option value="${k}" ${t.kind === k ? 'selected' : ''}>${lbl}</option>`)
                                 .join('')}
                             </select>
-                            <input class="sw-inp" data-th-title="${idx}" value="${esc(t.title || '')}" placeholder="약속 / 복선 제목" style="flex:1;min-width:140px;font-weight:700">
+                            <textarea class="sw-inp sw-fit" data-th-title="${idx}" rows="1" placeholder="약속 / 복선 제목" style="flex:1;min-width:140px;font-weight:700">${esc(t.title || '')}</textarea>
                             <button type="button" class="ltm-pin-btn ${t.pinned ? 'is-pinned' : ''}" data-th-pin="${idx}">${t.pinned ? '★ 고정' : '☆ 고정'}</button>
                             <button type="button" class="sw-btn" data-th-close="${idx}">${t.status === 'closed' ? '다시 열기' : '회수 완료'}</button>
                             <button type="button" class="sw-btn danger" data-th-del="${idx}">삭제</button>
@@ -7920,7 +7921,7 @@
                             <input class="sw-inp" data-th-who="${idx}" value="${esc((t.who || []).join(', '))}" placeholder="관련 인물 (쉼표 구분)">
                             <input class="sw-inp" data-th-due="${idx}" value="${esc(t.due || '')}" placeholder="기한 / 예정 시점 (선택)">
                           </div>
-                          <input class="sw-inp" data-th-detail="${idx}" value="${esc(t.detail || '')}" placeholder="세부 정황이나 단서 메모 (선택)">
+                          <textarea class="sw-inp sw-fit" data-th-detail="${idx}" rows="1" placeholder="세부 정황이나 단서 메모 (선택)">${esc(t.detail || '')}</textarea>
                         </div>`
                         )
                         .join('')
@@ -8532,10 +8533,10 @@
                                   <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                                     <input type="checkbox" class="sw-sw" data-tl-on="${idx}" ${tl.enabled !== false ? 'checked' : ''}>
                                     <input class="sw-inp" data-tl-when="${idx}" value="${esc(tl.when || '')}" placeholder="시점 (예: 11월 2일)" style="width:130px;font-weight:700">
-                                    <input class="sw-inp" data-tl-title="${idx}" value="${esc(tl.title || '')}" placeholder="전환점 제목" style="flex:1;min-width:140px;font-weight:700">
+                                    <textarea class="sw-inp sw-fit" data-tl-title="${idx}" rows="1" placeholder="전환점 제목" style="flex:1;min-width:140px;font-weight:700">${esc(tl.title || '')}</textarea>
                                     <button type="button" class="sw-btn danger" data-tl-del="${idx}">삭제</button>
                                   </div>
-                                  <input class="sw-inp" data-tl-line="${idx}" value="${esc(tl.line || '')}" placeholder="한 줄 요약 설명">
+                                  <textarea class="sw-inp sw-fit" data-tl-line="${idx}" rows="1" placeholder="한 줄 요약 설명">${esc(tl.line || '')}</textarea>
                                 </div>`
                                 )
                                 .join('')
@@ -8869,16 +8870,16 @@
                                   </div>
                                   ${
                                     cogSub === 'people'
-                                      ? `<input class="sw-inp" data-rrel-knows="${idx}" value="${esc(r.knows || '')}" placeholder="아는 사실: 직접 보거나 들어서 아는 것">
-                                         <input class="sw-inp" data-rrel-sec="${idx}" value="${esc(r.secrets || '')}" placeholder="모르는 비밀 / 은폐: 아직 몰라서 알아채면 안 되는 것">`
+                                      ? `<textarea class="sw-inp sw-fit" data-rrel-knows="${idx}" rows="1" placeholder="아는 사실: 직접 보거나 들어서 아는 것">${esc(r.knows || '')}</textarea>
+                                         <textarea class="sw-inp sw-fit" data-rrel-sec="${idx}" rows="1" placeholder="모르는 비밀 / 은폐: 아직 몰라서 알아채면 안 되는 것">${esc(r.secrets || '')}</textarea>`
                                       : cogSub === 'speech'
-                                      ? `<input class="sw-inp" data-rrel-sp="${idx}" value="${esc(r.speech || '')}" placeholder="부르는 호칭 / 높임 / 말투 (예: 선배라고 부름 / 공손한 존댓말)">`
+                                      ? `<textarea class="sw-inp sw-fit" data-rrel-sp="${idx}" rows="1" placeholder="부르는 호칭 / 높임 / 말투 (예: 선배라고 부름 / 공손한 존댓말)">${esc(r.speech || '')}</textarea>`
                                       : `<textarea class="sw-inp" data-rrel-desc="${idx}" rows="2" placeholder="현재 태도와 관계 요약">${esc(
                                           r.relation || ''
                                         )}</textarea>
                                          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-                                           <input class="sw-inp" data-rrel-traj="${idx}" value="${esc(r.trajectory || '')}" placeholder="핵심 감정 전환 (선택)">
-                                           <input class="sw-inp" data-rrel-unres="${idx}" value="${esc(r.unresolved || '')}" placeholder="남은 갈등 / 쟁점 (선택)">
+                                           <textarea class="sw-inp sw-fit" data-rrel-traj="${idx}" rows="1" placeholder="핵심 감정 전환 (선택)">${esc(r.trajectory || '')}</textarea>
+                                           <textarea class="sw-inp sw-fit" data-rrel-unres="${idx}" rows="1" placeholder="남은 갈등 / 쟁점 (선택)">${esc(r.unresolved || '')}</textarea>
                                          </div>`
                                   }
                                 </div>`
@@ -8902,11 +8903,11 @@
                                       <div class="sw-row sw-stack">
                                         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                                           <input class="sw-inp" data-ract-name="${aIdx}" value="${esc(a.name || '')}" placeholder="이름" style="max-width:150px;font-weight:700">
-                                          <input class="sw-inp" data-ract-role="${aIdx}" value="${esc(a.role || '')}" placeholder="역할 / 소속" style="max-width:150px">
+                                          <textarea class="sw-inp sw-fit" data-ract-role="${aIdx}" rows="1" placeholder="역할 / 소속" style="max-width:150px">${esc(a.role || '')}</textarea>
                                           <input class="sw-inp" data-ract-alias="${aIdx}" value="${esc((a.aliases || []).join(', '))}" placeholder="별칭 (쉼표 구분)" style="flex:1;min-width:120px">
                                           <button type="button" class="sw-btn danger" data-ract-del="${aIdx}">삭제</button>
                                         </div>
-                                        <input class="sw-inp" data-ract-prof="${aIdx}" value="${esc(a.profile || '')}" placeholder="핵심 인물 메모">
+                                        <textarea class="sw-inp sw-fit" data-ract-prof="${aIdx}" rows="1" placeholder="핵심 인물 메모">${esc(a.profile || '')}</textarea>
                                       </div>`
                                       )
                                       .join('')
@@ -12404,6 +12405,23 @@
     return vals.join('||');
   }
 
+  // 수정 칸을 글 길이만큼 늘린다. PC에서는 한 줄 칸(.sw-fit)만, 폰에서는 여러 줄 칸과 답변 수정 칸까지 늘린다
+  const FIT_SEL = '.rph-sw-body .sw-stack textarea.sw-inp, #inpInlineMsgEdit';
+  function fitEditors(rootEl = document, only = null) {
+    const phone = window.matchMedia('(max-width: 860px)').matches;
+    const els = (only ? [only] : [...rootEl.querySelectorAll(FIT_SEL)]).filter((el) => phone || el.classList.contains('sw-fit'));
+    if (!els.length) return;
+    const sc = els[0].closest('.rph-sw-body, #chatScrollArea');
+    const top = sc ? sc.scrollTop : 0;
+    for (const el of els) el.style.height = 'auto';
+    const sizes = els.map((el) => el.scrollHeight + el.offsetHeight - el.clientHeight);
+    els.forEach((el, i) => { if (sizes[i] > 0) el.style.height = `${sizes[i]}px`; });
+    // 칸이 늘어 스크롤 막대가 생기면 폭이 줄어 줄이 더 늘 수 있다. 모자란 만큼 더 늘린다
+    const more = els.map((el) => el.scrollHeight - el.clientHeight);
+    els.forEach((el, i) => { if (sizes[i] > 0 && more[i] > 0) el.style.height = `${sizes[i] + more[i]}px`; });
+    if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+  }
+
   function bindCloseModalButtons(rootEl) {
     rootEl.querySelectorAll('[data-close-modal]').forEach((b) => {
       b.onclick = () => closeModal({ reason: 'button' });
@@ -12429,6 +12447,7 @@
       if (opts.onReturn !== undefined) top.onReturn = opts.onReturn;
       if (opts.onBeforeClose !== undefined) top.onBeforeClose = opts.onBeforeClose;
       bindCloseModalButtons(root);
+      fitEditors(root);
       restoreModalScrollMap(root, prevScrolls);
       top.initialSnap = snapshotModalFormInputs(root);
       return;
@@ -12446,6 +12465,7 @@
     root.innerHTML = html;
     root.hidden = false;
     bindCloseModalButtons(root);
+    fitEditors(root);
     modalStack.push({
       key,
       canClose: opts.canClose !== false,
@@ -16154,7 +16174,8 @@
         renderActiveChatRoom();
         if (sc) sc.scrollTop = prevTop;
         const ta = $('inpInlineMsgEdit');
-        if (ta) {
+        // 폰에서는 답변 전체가 펼쳐지므로 커서를 끝에 두면 보던 곳에서 밀려난다. 고칠 곳을 직접 누르게 둔다
+        if (ta && !(role === 'assistant' && window.matchMedia('(max-width: 860px)').matches)) {
           ta.focus();
           try { ta.setSelectionRange(ta.value.length, ta.value.length); } catch (_) {}
         }
@@ -16675,6 +16696,29 @@
       document.addEventListener('focusout', queueSync);
       window.addEventListener('orientationchange', queueSync);
     }
+
+    // 수정 칸: 쓰는 동안 높이를 맞춘다. 한 줄 칸이던 곳에는 줄바꿈이 들어가지 않게 한다
+    document.addEventListener('beforeinput', (e) => {
+      if (e.target.classList?.contains('sw-fit') && /^insert(LineBreak|Paragraph)$/.test(e.inputType)) e.preventDefault();
+    });
+    document.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!el.matches?.(FIT_SEL)) return;
+      if (el.classList.contains('sw-fit') && /^insertFrom/.test(e.inputType || '') && el.value.includes('\n')) {
+        const at = el.value.slice(0, el.selectionStart).replace(/\s*\n\s*/g, ' ').length;
+        el.value = el.value.replace(/\s*\n\s*/g, ' ');
+        el.setSelectionRange(at, at);
+      }
+      fitEditors(document, el);
+    }, true);
+    // 글꼴이 늦게 뜨면 줄 수가 달라질 수 있다
+    document.fonts?.addEventListener?.('loading', () => document.fonts.ready.then(() => requestAnimationFrame(() => fitEditors())));
+    let fitWidth = window.innerWidth;
+    window.addEventListener('resize', () => {
+      if (window.innerWidth === fitWidth) return;
+      fitWidth = window.innerWidth;
+      fitEditors();
+    });
 
     // 04. 공통 DIM 백드롭 클릭/터치 닫기 & 최상단부터 순차적으로 닫는 ESC 처리 (내부 드래그 오작동 방지)
     // 저장·생성·삭제 버튼을 빠르게 두 번 눌러도 한 번만 처리한다
@@ -17835,7 +17879,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.7')
+        .register('./sw.js?v=5.5.8')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

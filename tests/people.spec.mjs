@@ -138,3 +138,57 @@ test('인물 칸에서 나이를 고치면 다음 요청에 바로 들어가고 
   expect(sent).toContain('앞집 아이, 만 3세');
   expect(sent).not.toContain('앞집 아이, 다섯 살');
 });
+
+test('생일로 이야기 속 날짜의 만 나이를 센다', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(() => {
+    const { withAge, storyToday } = window.DearestRpHelper;
+    const turn = (content) => ({ user: { content: '말' }, activeIdx: 0, replies: [{ content }] });
+    const age = (text, ...d) => withAge(text, d).slice(text.length);
+    return {
+      before: age('쌍둥이, 2023년 5월 3일생', 2027, 5, 2),
+      on: age('쌍둥이, 2023년 5월 3일생', 2027, 5, 3),
+      next: age('쌍둥이, 2023년 5월 3일생', 2028, 12, 31),
+      month: age('쌍둥이, 2023년 5월생', 2027, 1, 2),
+      dot: age('생일: 2023.05.03 / 낯을 가린다', 2027, 1, 2),
+      dash: age('2023-05-03생', 2027, 1, 2),
+      baby: age('막내, 2026년 11월 20일생', 2027, 1, 2),
+      none: [age('쌍둥이, 만 3세', 2027, 1, 2), age('2023년생', 2027, 1, 2), age('2023년 5월 3일 생각이 났다', 2027, 1, 2), age('2030년 5월 3일생', 2027, 1, 2), withAge('2023년 5월 3일생', null)],
+      today: [
+        storyToday({ turns: [turn('p. 1\n2026년 12월 30일 수요일 · PM 3시\n집'), turn('p. 2\n**2027년 1월 2일 토요일 · AM 9시**\n집\n\n2019년 3월 5일의 사고가 떠올랐다.')] }, {}),
+        storyToday({ turns: [turn('2027.01.02 (토)\n집'), turn('그가 웃었다.\n\n그해 2019년 3월 5일이었다.')] }, {}),
+        storyToday({ turns: [turn('그가 웃었다.')] }, { currentSituation: '밤, 2027년 2월 1일. 거실이다.' }),
+        storyToday({ turns: [turn('그가 웃었다.')] }, {}),
+      ],
+    };
+  });
+  expect(r).toEqual({
+    before: ' (지금 만 3세)', on: ' (지금 만 4세)', next: ' (지금 만 5세)', month: ' (지금 만 3세)', dot: ' (지금 만 3세)', dash: ' (지금 만 3세)', baby: ' (지금 생후 1개월)',
+    none: ['', '', '', '', '2023년 5월 3일생'],
+    today: [[2027, 1, 2], [2027, 1, 2], [2027, 2, 1], null],
+  });
+});
+
+for (const [name, prefs] of [['전체 전달', full(50000)], ['골라 보내기', smart]]) {
+  test(`이야기 속 생일이 지나면 보내는 나이가 저절로 바뀐다 (${name})`, async ({ page }) => {
+    const head = (d) => `p. 1\n2027년 5월 ${d}일 · PM 3시\n집\n\n그가 웃었다.`;
+    const turns = makeTurns(40, { ai: () => head(1) });
+    const m = { summaryCards: [], relations: [], actors: [{ id: 'a', name: '클로이', role: '딸, 2023년 5월 3일생', userEdited: true }, { id: 'b', name: '노아', role: '아들, 2023년 5월 3일생' }] };
+    const api = await openApp(page, { turns, room: { rpMemory: m }, prefs });
+    await enterRoom(page);
+    await api.set({ reply: head(2) });
+    const first = await requestFor(page, api, '클로이와 노아를 불렀다.');
+    expect(first).toContain('딸, 2023년 5월 3일생 (지금 만 3세)');
+    expect(first).toContain('아들, 2023년 5월 3일생 (지금 만 3세)');
+    const second = await requestFor(page, api, '클로이와 노아를 재웠다.');
+    const base = (s) => s.slice(0, s.indexOf('사용자 메시지'));
+    expect(base(second)).toBe(base(first)); // 생일 전에는 날짜가 바뀌어도 앞부분이 그대로라 캐시가 깨지지 않는다
+    await api.set({ reply: head(4) });
+    await requestFor(page, api, '이틀이 지났다.');
+    const after = await requestFor(page, api, '클로이와 노아의 생일이 지났다.');
+    expect(after).toContain('딸, 2023년 5월 3일생 (지금 만 4세)');
+    expect(after).toContain('아들, 2023년 5월 3일생 (지금 만 4세)');
+    expect(after).not.toContain('지금 만 3세');
+    expect((await storedRoom(page)).rpMemory.actors.map((a) => a.role)).toEqual(['딸, 2023년 5월 3일생', '아들, 2023년 5월 3일생']);
+  });
+}

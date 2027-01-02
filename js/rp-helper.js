@@ -1092,7 +1092,40 @@
   }
 
   // 나이는 영어로 줄이면 '만'이 빠져 한국식 나이로 다시 세는 일이 생긴다. 나이가 적힌 글은 원문 그대로 보낸다
-  const RE_AGE = /만\s*\d+|\d+\s*(?:세(?![대기])|살|개월)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른|마흔|쉰|예순)[가-힣]{0,2}\s*살|나이|동갑/;
+  const RE_AGE = /만\s*\d+|\d+\s*(?:세(?![대기])|살|개월)|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|스무|스물|서른|마흔|쉰|예순)[가-힣]{0,2}\s*살|나이|동갑|생일|생년|\d+[년월일]\s*생/;
+
+  const DATE_SRC = '(\\d{4})\\s*[년.\\-/]\\s*(\\d{1,2})\\s*[월.\\-/]\\s*(\\d{1,2})(?!\\d)\\s*일?';
+  const toDate = (y, m, d) => (Number(m) >= 1 && Number(m) <= 12 && Number(d) >= 0 && Number(d) <= 31 ? [Number(y), Number(m), Number(d)] : null);
+
+  // 이야기 속 오늘 날짜. 답변 머리글의 날짜를 최근 것부터 찾고, 없으면 현재 상황에 적힌 날짜를 쓴다.
+  // 본문에 나오는 옛날 날짜를 오늘로 잘못 알지 않도록, 앞부분에서 날짜로 시작하는 줄만 본다.
+  function storyToday(room, mem) {
+    const head = new RegExp(`^[^\\d\\n가-힣]{0,12}${DATE_SRC}`, 'm');
+    const turns = (room?.turns || []).filter(isCompletedTurn);
+    for (const t of turns.slice(-30).reverse()) {
+      const rep = t.replies[Math.min(t.replies.length - 1, Math.max(0, Number(t.activeIdx) || 0))];
+      const m = String(rep?.content || '').slice(0, 400).match(head);
+      const d = m && toDate(m[1], m[2], m[3]);
+      if (d) return d;
+    }
+    const m = String(mem?.currentSituation || '').match(new RegExp(DATE_SRC));
+    return m ? toDate(m[1], m[2], m[3]) : null;
+  }
+
+  // 생일이 적힌 글 뒤에 이야기 속 오늘의 만 나이를 붙인다. 저장된 글은 바꾸지 않는다.
+  function withAge(text, today) {
+    const src = String(text || '');
+    if (!today || !/생/.test(src)) return src;
+    const m =
+      src.match(new RegExp(`${DATE_SRC}\\s*(?:생(?!각|활|산|존)|출생|태어)`)) ||
+      src.match(new RegExp(`(?:생일|생년월일|출생일?)\\s*(?:은|는|이|:|=)?\\s*${DATE_SRC}`)) ||
+      src.match(/(\d{4})\s*년\s*(\d{1,2})\s*월\s*(?:생(?!각|활|산|존)|출생|태어)/);
+    const born = m && toDate(m[1], m[2], m[3] || 0);
+    if (!born) return src;
+    const months = (today[0] - born[0]) * 12 + today[1] - born[1] - (today[2] < born[2] ? 1 : 0);
+    if (months < 0 || months > 150 * 12) return src;
+    return `${src} (지금 ${months < 12 ? `생후 ${months}개월` : `만 ${Math.floor(months / 12)}세`})`;
+  }
 
   function resolveEnPackedText(mem, rawText, useEnPack) {
     const clean = String(rawText || '').trim();
@@ -1387,6 +1420,7 @@
     const entries = [];
     const add = (sec, key, line, extra = {}) => entries.push({ sec, key: `${sec}:${key}`, line, hash: tinyHash(line), ...extra });
     const isLive = (turn) => milestone > 0 && Number(turn) > milestone;
+    const today = storyToday(room, mem);
     if (flags.useRelations) {
       for (const r of mem.relations || []) {
         if (!r || (!r.from && !r.relation && !r.knows)) continue;
@@ -1399,11 +1433,11 @@
         if (!f || f.enabled === false || !f.statement) continue;
         const t = resolveEnPackedText(mem, f.statement, useEnPack);
         if (t.packed) packed = true;
-        add('fact', f.id || tinyHash(f.statement), `- ${t.text}`, { pin: f.pinned || f.userEdited, live: isLive(f.updatedTurn) });
+        add('fact', f.id || tinyHash(f.statement), `- ${withAge(t.text, today)}`, { pin: f.pinned || f.userEdited, live: isLive(f.updatedTurn) });
       }
       for (const a of mem.actors || []) {
         if (!a?.name || a.isPlayer || (!a.role && !a.profile)) continue;
-        add('actor', a.name, `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`, { pin: a.pinned || a.userEdited });
+        add('actor', a.name, `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${withAge([a.role, a.profile].filter(Boolean).join(' / '), today)}`, { pin: a.pinned || a.userEdited });
       }
       for (const s of mem.speechRows || []) {
         if (!s?.from || (!s.address && !s.reg && !s.note)) continue;
@@ -1422,7 +1456,7 @@
     const byKey = new Map(entries.map((e) => [e.key, e]));
     const list = [...byKey.values()];
     const sizeOf = (arr) => arr.reduce((s, e) => s + e.line.length + 1, 0);
-    const sig = tinyHash(JSON.stringify(['people-first-2', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash)]));
+    const sig = tinyHash(JSON.stringify(['people-first-2', bucket, cap > 0 ? Math.round(cap / 20000) : 0, flags, useEnPack, list.filter((e) => e.pin).map((e) => e.hash), list.map((e) => (e.line.match(/\(지금 (?:만|생후) \d+[^)]*\)$/) || [''])[0]).filter(Boolean)]));
     const limit = Math.max(2000, cap);
     const changedFor = (snap) => list.filter((e) => !e.live && snap.sent[e.key] !== e.hash && snap.left_out[e.key] !== e.hash);
 
@@ -1611,9 +1645,10 @@
     const cardRecallScore = (c) => recall.docScores.get(cardKey(c)) || 0;
     // 상한에 밀려 빠진 인물 프로필과 확정 사실도 같은 방법으로 찾는다. 여기서는 이름도 단서로 쓴다
     const peopleLines = [];
+    const today = mem ? storyToday(room, mem) : null;
     if (mem && flags.useRelations) {
-      for (const a of mem.actors || []) if (a?.name && !a.isPlayer && (a.role || a.profile)) peopleLines.push({ id: `actor_${a.name}`, text: `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${[a.role, a.profile].filter(Boolean).join(' / ')}` });
-      for (const f of mem.facts || []) if (f?.statement && f.enabled !== false) peopleLines.push({ id: `fact_${f.id || f.statement}`, text: `- ${resolveEnPackedText(mem, f.statement, useEnPack).text}`, find: f.statement });
+      for (const a of mem.actors || []) if (a?.name && !a.isPlayer && (a.role || a.profile)) peopleLines.push({ id: `actor_${a.name}`, text: `- ${a.name}${a.aliases?.length ? ` (별칭: ${a.aliases.join(', ')})` : ''}: ${withAge([a.role, a.profile].filter(Boolean).join(' / '), today)}` });
+      for (const f of mem.facts || []) if (f?.statement && f.enabled !== false) peopleLines.push({ id: `fact_${f.id || f.statement}`, text: `- ${withAge(resolveEnPackedText(mem, f.statement, useEnPack).text, today)}`, find: f.statement });
     }
     const peopleScores = peopleLines.length && recallInput && global.DearestRecall ? global.DearestRecall.search({ room: null, input: recallInput, docs: peopleLines.map((l) => ({ id: l.id, text: l.find || l.text })), isCompletedTurn }).docScores : new Map();
     const RECALL_HEADING = '[지금 장면과 이어질 수 있는 지난 일] 장면에 자연스러울 때만 반영하고 억지로 언급하지 않는다. 그 자리에 없었고 전해 듣지도 않은 인물은 이 일을 모른다. 서로 다르면 뒤 턴의 기록이 맞다.';
@@ -2372,9 +2407,9 @@
               (Array.isArray(a.aliases) && a.aliases.some((al) => activeActors.has(String(al || '').trim().toLowerCase())));
             const aliasTxt = Array.isArray(a.aliases) && a.aliases.length ? ` (별칭: ${a.aliases.join(', ')})` : '';
             if (isInScene) {
-              actorLines.push(`  - ${a.name}${aliasTxt}: ${[a.role, a.profile].filter(Boolean).join(' / ')}`);
+              actorLines.push(`  - ${a.name}${aliasTxt}: ${withAge([a.role, a.profile].filter(Boolean).join(' / '), today)}`);
             } else if (a.role) {
-              actorLines.push(`  - ${a.name}: ${a.role}`);
+              actorLines.push(`  - ${a.name}: ${withAge(a.role, today)}`);
             }
           }
           if (actorLines.length) tryPushCoreBlock('- 등장인물 프로필:', actorLines.join('\n'), 0.12, false);
@@ -2454,7 +2489,7 @@
               Array.isArray(f.concealments) && f.concealments.length
                 ? ` [은폐: ${f.concealments.map((c) => `${c.hider || '?'}→${c.target || '상대'}(${c.strategy || '숨김'})`).join(', ')}]`
                 : '';
-            const fLine = `  - ${f.statement}${conc}`;
+            const fLine = `  - ${withAge(f.statement, today)}${conc}`;
             const fActors = [...(f.knows || []), ...(f.doesNotKnow || []), ...((f.concealments || []).flatMap((c) => [c?.hider, c?.target]))]
               .map((x) => String(x || '').trim().toLowerCase())
               .filter(Boolean);
@@ -4115,7 +4150,7 @@
     const actorRule =
       normScope === 'memory'
         ? ''
-        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 나이는 "만"까지 포함해 적힌 그대로 옮기고 한국식 나이로 바꾸지 마세요. 나이가 서로 다르게 적혀 있으면 사용자가 쓴 글이 맞고, 거기에 없으면 기존 role이 맞습니다. 기존 facts 중 틀린 것이 있으면 facts에 바른 문장을 쓰고 replaces에 틀린 기존 문장을 그대로 적으세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요. relations와 facts도 새로 생겼거나 달라진 것만 출력하세요. 출력하지 않은 것은 기존 기록에 그대로 남습니다.';
+        : '\n- 인물 신상: 자녀, 이웃, 가족처럼 잠깐 나오거나 이름만 언급된 인물도 이름이 나오면 actors에 넣고, role에 누구와 어떤 사이인지와 나이·직업·고정 외모 중 대화에 나온 것을 적으세요(예: "앞집에 사는 아이, 세 살"). 이름이 나오지 않은 인물은 만들지 마세요. 나이는 "만"까지 포함해 적힌 그대로 옮기고 한국식 나이로 바꾸지 마세요. 생일이 나오면 "2023년 5월 3일생"처럼 연도까지 적고, 생일이 적힌 인물은 나이를 따로 적지 마세요. 나이가 서로 다르게 적혀 있으면 사용자가 쓴 글이 맞고, 거기에 없으면 기존 role이 맞습니다. 기존 facts 중 틀린 것이 있으면 facts에 바른 문장을 쓰고 replaces에 틀린 기존 문장을 그대로 적으세요. 기존 role과 profile에 적힌 사실은 대화에서 실제로 바뀐 것이 아니면 빠뜨리지 말고, 답변이 이름이나 나이를 기존과 다르게 잘못 쓴 것이면 기존 값을 유지하세요. 달라진 것이 없는 인물은 출력하지 마세요. relations와 facts도 새로 생겼거나 달라진 것만 출력하세요. 출력하지 않은 것은 기존 기록에 그대로 남습니다.';
     const cardRule =
       normScope === 'observe' ? '' : '\n- 기존 카드를 갱신할 때는 그 카드에 적힌 이름·나이·약속 같은 사실을 빠뜨리지 마세요. 나이는 "만"까지 포함해 적힌 그대로 옮기고 한국식 나이로 바꾸지 마세요. 본문이 함께 오지 않은 카드는 갱신하지 말고 새 카드로 쓰세요.';
     const deltaHint = deltaEconomy
@@ -6832,6 +6867,8 @@ ${draftContent}
     extractEmbeddedRpHelperCarrier,
     buildRepeatedPhraseGuard,
     compressMemoryObjectToEnglish,
+    storyToday,
+    withAge,
     createEmptyMemory,
     ensureRichMemory,
     ensureRoomRpFields,

@@ -2975,3 +2975,31 @@ html body #cawf-panel.cawm, html body #cawf-panel.cawm[data-theme="light"] {
   --m-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --m-ring: color-mix(in srgb, var(--accent) 35%, transparent);
 }
+
+/* 수정 칸: 글 길이만큼 늘어난다 (높이는 fitEditors) */
+.rph-sw-shell textarea.sw-fit { display: block; resize: none; overflow: hidden; line-height: 1.45; }
+@media (max-width: 860px) {
+  .rph-sw-shell .sw-stack textarea.sw-inp { line-height: 1.5; resize: none; }
+  .rph-sw-shell .sw-stack textarea.sw-inp:not(.sw-fit) { max-height: 60vh; }
+  /* 제목과 역할은 스위치와 버튼 아래에서 한 줄을 다 쓴다 */
+  .rph-sw-shell .sw-stack [data-ltm-title],
+  .rph-sw-shell .sw-stack [data-th-title],
+  .rph-sw-shell .sw-stack [data-tl-title],
+  .rph-sw-shell .sw-stack [data-ract-role] { order: 1; flex: 1 1 100% !important; max-width: none !important; }
+  .rph-sw-shell .sw-stack [data-ltm-pin],
+  .rph-sw-shell .sw-stack [data-tl-del] { margin-left: auto; }
+  .rph-sw-shell .sw-stack [data-th-kind] { flex: 0 0 96px !important; width: 96px !important; }
+  .rph-sw-shell .sw-stack > div:has(> [data-rrel-traj]) { grid-template-columns: 1fr !important; }
+  /* 기록 검색을 누르면 제목 자리까지 넓어진다 */
+  .rph-sw-shell .rph-sw-tb:has(.rph-sw-search-inp:focus) .rph-sw-tbl { display: none; }
+  .rph-sw-shell .rph-sw-tb:has(.rph-sw-search-inp:focus) .rph-sw-tbr,
+  .rph-sw-shell .rph-sw-tb:has(.rph-sw-search-inp:focus) .rph-sw-search-wrap { flex: 1 1 auto; width: auto; }
+
+  /* 답변 수정: 글 전체를 펼치고 저장 줄은 화면 아래에 붙여 둔다 */
+  #viewChatRoom .msg-inline-editor textarea { max-height: none; resize: none; overflow: hidden; }
+  #viewChatRoom .msg-inline-editor { padding: 8px; }
+  #viewChatRoom .msg-inline-editor-foot { position: sticky; bottom: -14px; z-index: 1; padding: 6px 0 4px; background: var(--panel-2); }
+  #viewChatRoom .msg-inline-editor-foot .btn { min-height: 36px; }
+  #viewChatRoom:has(.msg-inline-editor) #btnScrollBottom { display: none; }
+  html.kb-open #viewChatRoom:has(.msg-inline-editor:focus-within) .composer-wrap { display: none; }
+}

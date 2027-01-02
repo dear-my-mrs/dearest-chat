@@ -1,4 +1,4 @@
-const CACHE_NAME = 'dearest-chat-v5.5.7';
+const CACHE_NAME = 'dearest-chat-v5.5.8';
 const PONKKU_CACHE = 'dearest-ponkku-pwa-v1';
 const PX_ICON_NAMES = [
   'px_stream.png',
