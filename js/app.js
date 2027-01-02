@@ -1159,6 +1159,9 @@
     });
   }
 
+  // 실제로 보낼 때(llm.js)와 같은 기준. 두 설정이 어긋나게 저장된 계정이 있다
+  const sendsAllMemory = (p = state.prefs) => p.rpMemorySelectionMode === 'all' || p.rpBudgetOverflowPolicy === 'all' || Boolean(p.rpSendAllMemory);
+
   function setRoomSelectMode(nextOn) {
     if (nextOn && !state.rooms.length) {
       toast('선택할 대화 내역이 아직 없습니다.', 'warn');
@@ -8358,7 +8361,7 @@
             <div class="sw-row sw-stack">
               <div class="sw-rm">
                 <div class="sw-t">기억 전달 분량 상한 (최대 10만자)</div>
-                <div class="sw-sub">${state.prefs.rpMemorySelectionMode === 'all' ? 'AI에게 붙여 보내는 장기기억의 최대 글자 수 / 3,000~100,000자 (기본 50,000자)' : "'전체 기억 전달'일 때의 한도입니다. 지금은 관련 기억만 골라 보내는 방식이라 쓰이지 않습니다"}</div>
+                <div class="sw-sub">${sendsAllMemory() ? 'AI에게 붙여 보내는 장기기억의 최대 글자 수 / 3,000~100,000자 (기본 50,000자)' : "'전체 기억 전달'일 때의 한도입니다. 지금은 관련 기억만 골라 보내는 방식이라 쓰이지 않습니다"}</div>
               </div>
               <div class="rph-cap-bar">
                 <span class="rph-cap-chips">
@@ -9869,8 +9872,8 @@
                        <div class="sw-sub">상한을 넘으면 중요 표시한 기억과 최근 기억부터 보냅니다</div>
                      </div>
                      <div class="rph-cap-chips" style="flex-wrap:wrap">
-                       <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode !== 'smart' ? 'is-on' : ''}" data-rph-sel-mode="all">전부 보내기 (최대 ${mainCap.toLocaleString()}자)</button>
-                       <button type="button" class="rph-cap-chip ${state.prefs.rpMemorySelectionMode === 'smart' ? 'is-on' : ''}" data-rph-sel-mode="smart">관련 기억만 골라 보내기 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</button>
+                       <button type="button" class="rph-cap-chip ${sendsAllMemory() ? 'is-on' : ''}" data-rph-sel-mode="all">전부 보내기 (최대 ${mainCap.toLocaleString()}자)</button>
+                       <button type="button" class="rph-cap-chip ${sendsAllMemory() ? '' : 'is-on'}" data-rph-sel-mode="smart">관련 기억만 골라 보내기 (약 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</button>
                      </div>
                    </div>
                    <div class="sw-row">
@@ -9885,7 +9888,7 @@
                      </select>
                    </div>
                    ${
-                     state.prefs.rpMemorySelectionMode === 'smart'
+                     !sendsAllMemory()
                        ? `<div class="sw-row sw-stack">
                             <div class="sw-rm">
                               <div class="sw-t">턴당 기억 토큰 예산 하드 상한 (현재 ${(Number(state.prefs.rpMemoryTokenBudget) || 1850).toLocaleString()}토큰)</div>
@@ -9934,7 +9937,7 @@
                    <div class="sw-row sw-stack">
                      <div class="sw-rm">
                        <div class="sw-t">AI에게 전송하는 기억 분량 상한 (현재 최대 ${mainCap.toLocaleString()}자)</div>
-                       <div class="sw-sub">${state.prefs.rpMemorySelectionMode === 'all' ? '장기기억·인물 관계·복선·자료집 합산 주입 한도입니다 (최대 100,000자 지원)' : "위에서 '전체 기억 전달'을 골랐을 때의 한도입니다. 지금은 관련 기억만 골라 보내므로 쓰이지 않습니다"}</div>
+                       <div class="sw-sub">${sendsAllMemory() ? '장기기억·인물 관계·복선·자료집 합산 주입 한도입니다 (최대 100,000자 지원)' : "위에서 '전체 기억 전달'을 골랐을 때의 한도입니다. 지금은 관련 기억만 골라 보내므로 쓰이지 않습니다"}</div>
                      </div>
                      <div class="rph-cap-chips" style="flex-wrap:wrap">
                        ${[15000, 30000, 50000, 80000, 100000]
@@ -17782,7 +17785,7 @@
         location.reload();
       });
       navigator.serviceWorker
-        .register('./sw.js?v=5.5.16')
+        .register('./sw.js?v=5.5.17')
         .then((reg) => reg.update().catch(() => {}))
         .catch(() => {});
     }

@@ -192,6 +192,47 @@ test('정리 답이 어디서 잘려도 온전한 항목만 받고, 있던 기�
   expect(r.saved).toBeGreaterThan(1500);
 });
 
+test('정리 답에 인물 항목이 통째로 빠지면 기억만 받고 인물은 다음에 이어서 정리한다', async ({ page }) => {
+  await openApp(page);
+  const r = await page.evaluate(({ reply, mem }) => {
+    const RP = window.DearestRpHelper;
+    const prev = { ...mem, lastSummarizedTurn: 10, lastMemorySummarizedTurn: 10, lastObserveSummarizedTurn: 10 };
+    const run = (data, opts = {}) => {
+      let cut = null;
+      const out = RP.parseSummaryReplyToMemory(JSON.stringify(data), JSON.parse(JSON.stringify(prev)), 20, 10, { onCut: (c) => (cut = c), ...opts });
+      return { at: [out.lastMemorySummarizedTurn, out.lastObserveSummarizedTurn], cut, cards: out.summaryCards.length, facts: out.facts.length };
+    };
+    const { observe, ...noPeople } = reply;
+    const { memory, ...noMemory } = reply;
+    const empty = { ...reply, observe: { people_upsert: [], facts_upsert: [], speech_upsert: [], concealment_changes: [], relationship_upsert: [] } };
+    let pasted = '';
+    try { run(noPeople, { onCut: null }); } catch (e) { pasted = e.message; }
+    return { whole: run(reply), noPeople: run(noPeople), blank: run({ ...reply, observe: {} }), noMemory: run(noMemory), empty: run(empty), memoryOnly: run(noPeople, { scope: 'memory' }), nothing: run({ schema_version: '1' }), pasted, before: [mem.summaryCards.length, mem.facts.length] };
+  }, { reply: REPLY, mem: memory() });
+  expect(r.whole.at).toEqual([20, 20]);
+  expect(r.whole.cut).toBeNull();
+  expect(r.noPeople.at).toEqual([20, 10]);
+  expect(r.noPeople.cut).toEqual({ memory: false, observe: true, missing: true });
+  expect(r.noPeople.cards).toBe(r.whole.cards);
+  expect(r.noPeople.facts).toBe(r.before[1]);
+  expect(r.blank.at).toEqual([20, 10]);
+  expect(r.noMemory.at).toEqual([10, 20]);
+  expect(r.empty.at).toEqual([20, 20]);
+  expect(r.memoryOnly.at).toEqual([20, 10]);
+  expect(r.memoryOnly.cut).toBeNull();
+  expect(r.nothing.at).toEqual([10, 10]);
+  expect(r.pasted).toContain('인물 항목이 빠져');
+});
+
+test('전달 방식 표시는 실제로 보내는 방식과 같다', async ({ page }) => {
+  await openApp(page, { turns: makeTurns(6), prefs: { ...full(), rpMemorySelectionMode: 'smart', _v55FullMemoryRestored: true }, room: { rpMemory: memory() } });
+  await enterRoom(page);
+  await page.evaluate(() => document.getElementById('btnRpHelperMonitor').click());
+  await page.evaluate(() => document.getElementById('qBtnOpenFullRph').click());
+  await expect(page.getByText('AI에게 붙여 보내는 장기기억의 최대 글자 수').first()).toBeAttached();
+  await expect(page.getByText('골라 보내는 방식이라 쓰이지 않습니다')).toHaveCount(0);
+});
+
 test('전체 전달이면 그사이 바뀐 사실이 몇 개든 모두 보낸다', async ({ page }) => {
   const api = await openApp(page, { turns: makeTurns(20), prefs: full(), room: { rpMemory: memory() } });
   await enterRoom(page);

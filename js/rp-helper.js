@@ -4660,12 +4660,12 @@
     const finishMemory = (next) => {
       const memWas = Math.max(0, Number(prevMem.lastMemorySummarizedTurn ?? prevMem.lastSummarizedTurn) || 0);
       const obsWas = Math.max(0, Number(prevMem.lastObserveSummarizedTurn ?? prevMem.lastSummarizedTurn) || 0);
-      const memAt = allowMemMerge && !memCut ? Math.max(memWas, Number(totalTurns) || 0) : memWas;
-      const obsAt = allowObsMerge && !cut ? Math.max(obsWas, Number(totalTurns) || 0) : obsWas;
+      const memAt = allowMemMerge && !lost.memory ? Math.max(memWas, Number(totalTurns) || 0) : memWas;
+      const obsAt = allowObsMerge && !lost.observe ? Math.max(obsWas, Number(totalTurns) || 0) : obsWas;
       const hints = allowObsMerge ? opts?.births : null;
       return ensureRichMemory({
         ...next,
-        ...(hints && !cut ? { birthScan: { key: hints.key, n: prevMem.birthScan?.key === hints.key ? prevMem.birthScan.n + 1 : 1 } } : {}),
+        ...(hints && !lost.observe ? { birthScan: { key: hints.key, n: prevMem.birthScan?.key === hints.key ? prevMem.birthScan.n + 1 : 1 } } : {}),
         lastMemorySummarizedTurn: memAt,
         lastObserveSummarizedTurn: obsAt,
         lastSummarizedTurn: Math.max(Number(prevMem.lastSummarizedTurn) || 0, memAt, obsAt),
@@ -4678,7 +4678,13 @@
     // 기억 항목이 인물 항목보다 먼저 오므로, 인물 항목이 시작됐으면 기억 쪽은 다 받은 것이다
     const rich = O.isReply(parsed);
     const memCut = cut && (rich ? !parsed.observe : !parsed.actors && !parsed.relations && !parsed.facts);
-    if (cut) opts.onCut({ memory: allowMemMerge && memCut, observe: allowObsMerge });
+    // 잘리지 않았어도 맡긴 쪽이 답에 통째로 없으면 정리된 것이 아니다 (원본은 이런 답을 오류로 돌려보낸다)
+    const has = rich || parsed?.schema_version ? O.partsOf(parsed) : { memory: true, observe: true };
+    const lost = { memory: allowMemMerge && (memCut || !has.memory), observe: allowObsMerge && (cut || !has.observe) };
+    if (cut || lost.memory || lost.observe) {
+      if (!opts?.onCut) throw new Error(`정리 답변에 ${lost.memory ? '기억' : '인물'} 항목이 빠져 있어요. 기존 기억은 그대로예요.`);
+      opts.onCut({ ...lost, missing: !cut });
+    }
 
     if (rich) {
       const applied = O.apply(parsed, prevMem, {
@@ -5102,7 +5108,7 @@
           if ((normScope === 'all' || normScope === 'memory') && !cut?.memory) nextMemory.memoryCursorMessageId = msgIdStr;
           if ((normScope === 'all' || normScope === 'observe') && !cut?.observe) nextMemory.observeCursorMessageId = msgIdStr;
         }
-        const cutMsg = cut ? '정리 답변이 중간에 잘려서 받은 데까지만 반영했어요. 나머지는 다음 정리 때 이어서 해요.' : '';
+        const cutMsg = !cut ? '' : cut.missing ? `정리 답변에 ${cut.memory ? '기억' : '인물'} 항목이 빠져서 받은 것만 반영했어요. 나머지는 다음 정리 때 이어서 해요.` : '정리 답변이 중간에 잘려서 받은 데까지만 반영했어요. 나머지는 다음 정리 때 이어서 해요.';
         if (cut) recordRpError(normScope === 'observe' ? '인물 정리' : normScope === 'memory' ? '기억 정리' : '기억·인물 정리', new Error(cutMsg), { scope: normScope, roomId: room?.id, roomTitle: room?.title || story?.title });
         else completedOrganizeSignatures.add(`${room?.id || 'room'}:${normScope}:${fromTurn}->${totalTurns}`);
 

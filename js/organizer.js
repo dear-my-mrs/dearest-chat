@@ -523,6 +523,13 @@
     return { ...p, memory, observe };
   }
 
+  // 답에 기억 쪽과 인물 쪽이 들어 있는지. 바뀐 것이 없다는 빈 목록은 들어 있는 것으로 본다
+  const partsOf = (p) => {
+    const r = normalizeReply(p);
+    const some = (x, keys) => Boolean(x && typeof x === 'object' && keys.some((k) => x[k] && typeof x[k] === 'object'));
+    return { memory: some(r.memory, ['events', 'state', 'threads', 'references', 'timeline']), observe: some(r.observe, ['people_upsert', 'facts_upsert', 'speech_upsert', 'concealment_changes', 'relationship_upsert']) };
+  };
+
   const num = (ref, name) => {
     const m = str(ref).match(new RegExp(`^${name}[\\s_-]*(\\d+)$`, 'i'));
     return m ? Number(m[1]) : -1;
@@ -921,6 +928,7 @@
     KNOW_RULE,
     buildRequest,
     isReply,
+    partsOf,
     apply,
     readSections,
     writeSections,
